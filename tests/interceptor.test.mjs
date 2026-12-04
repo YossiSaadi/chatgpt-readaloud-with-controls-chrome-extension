@@ -1,0 +1,254 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { setImmediate } from 'node:timers/promises';
+import test from 'node:test';
+import vm from 'node:vm';
+import ts from 'typescript';
+
+const code = ts.transpileModule(readFileSync(new URL('../src/interceptor.ts', import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+}).outputText;
+
+function loadInterceptor(fetch) {
+  const messages = [];
+  const elements = [];
+  const blobs = [];
+  class TestURL extends URL {
+    static createObjectURL(blob) {
+      blobs.push(blob);
+      return `blob:test-${blobs.length}`;
+    }
+    static revokeObjectURL() {}
+  }
+  const window = {
+    fetch,
+    location: { origin: 'https://chatgpt.com' },
+    postMessage: (message) => messages.push(message),
+  };
+  const document = {
+    getElementById: (id) => elements.find((element) => element.id === id),
+    createElement: () => {
+      const element = {
+        src: '', style: {}, isConnected: false,
+        play: async () => {},
+        remove() { elements.splice(elements.indexOf(this), 1); this.isConnected = false; },
+      };
+      return element;
+    },
+    body: { appendChild: (element) => { elements.push(element); element.isConnected = true; } },
+    addEventListener: (type, listener) => clickListeners.push(listener),
+  };
+  const clickListeners = [];
+  // Stands in for HTMLMediaElement so the interceptor can patch play()
+  class TestMediaElement {
+    constructor() { this.id = ''; this.tagName = 'AUDIO'; this.srcObject = null; }
+    play() { return Promise.resolve(); }
+  }
+  const clock = { now: 0 };
+  vm.runInNewContext(code, {
+    window, document, URL: TestURL, Response, Uint8Array, atob, exports: {},
+    HTMLMediaElement: TestMediaElement, Date: { now: () => clock.now },
+  });
+  // A click on a toolbar button of a message. The id holder sits in a sibling
+  // branch of a shared ancestor, as in ChatGPT's DOM.
+  const clickInMessage = (messageId) => {
+    const holder = { getAttribute: (name) => (name === 'data-chatgpt-selection-message-id' ? messageId : null) };
+    const turn = { matches: () => false, querySelector: () => holder, parentElement: null };
+    const bar = { matches: () => false, querySelector: () => null, parentElement: turn };
+    const button = { matches: () => false, querySelector: () => null, parentElement: bar, closest: () => button };
+    clickListeners.forEach((listener) => listener({ target: button }));
+  };
+  // ChatGPT starting its own playback (a replay from memory needs no request)
+  const chatGPTPlays = (props = {}) =>
+    TestMediaElement.prototype.play.call(Object.assign(new TestMediaElement(), props));
+  return { window, messages, blobs, elements, clickInMessage, chatGPTPlays, clock };
+}
+
+const audioResponse = () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/aac' } });
+const synthesizeUrl = (messageId) => `/backend-api/synthesize?message_id=${messageId}&format=aac`;
+const types = (messages) => messages.map((message) => message.type);
+
+test('finishes downloading audio before the caller can finish playback and abort its request', async () => {
+  const abort = new AbortController();
+  let stream;
+  const body = new ReadableStream({
+    start(controller) {
+      stream = controller;
+      abort.signal.addEventListener('abort', () => controller.error(abort.signal.reason));
+      controller.enqueue(new Uint8Array([1, 2]));
+    },
+  });
+  const app = loadInterceptor(async () => new Response(body, { headers: { 'content-type': 'audio/aac' } }));
+  let returnedEarly = false;
+  const result = app.window.fetch('/backend-api/synthesize', { signal: abort.signal }).then(async (response) => {
+    await response.arrayBuffer();
+    returnedEarly = app.blobs.length === 0;
+    abort.abort(); // caller cleanup after its replacement audio finishes
+    return response;
+  });
+  await setImmediate();
+  if (!abort.signal.aborted) {
+    stream.enqueue(new Uint8Array([3, 4]));
+    stream.close();
+  }
+  await result;
+  await setImmediate();
+  assert.equal(returnedEarly, false, 'silent playback finished while the real download was still pending');
+  assert.deepEqual([...new Uint8Array(await app.blobs[0].arrayBuffer())], [1, 2, 3, 4]);
+  assert.equal(app.messages.at(-1).type, 'SYNTHESIZE_REQUEST_COMPLETED');
+});
+
+test('reports a failed initial network request separately from a failed download', async () => {
+  const error = new TypeError('Failed to fetch');
+  const app = loadInterceptor(async () => { throw error; });
+  await assert.rejects(app.window.fetch('/backend-api/synthesize'), (caught) => caught === error);
+  assert.match(app.messages.at(-1).error, /Audio request failed before downloading/);
+});
+
+test('rejects and reports a stream failure instead of returning successful silent audio', async () => {
+  const error = new TypeError('Failed to fetch');
+  const body = new ReadableStream({ start(controller) { controller.error(error); } });
+  const app = loadInterceptor(async () => new Response(body, { headers: { 'content-type': 'audio/aac' } }));
+  await assert.rejects(app.window.fetch('/backend-api/synthesize'), (caught) => caught === error);
+  assert.match(app.messages.at(-1).error, /Audio download interrupted/);
+  assert.equal(app.blobs.length, 0);
+});
+
+test('passes non-audio and HTTP error responses through unchanged', async () => {
+  for (const response of [
+    new Response('{}', { headers: { 'content-type': 'application/json' } }),
+    new Response('unauthorized', { status: 401 }),
+  ]) {
+    const app = loadInterceptor(async () => response);
+    assert.equal(await app.window.fetch('/backend-api/synthesize'), response);
+    assert.equal(response.bodyUsed, false);
+    assert.equal(app.elements.length, 0);
+  }
+});
+
+test('does not intercept lookalike URLs or change request arguments', async () => {
+  for (const input of [
+    '/backend-api/conversation?path=/backend-api/synthesize',
+    'https://example.com/backend-api/synthesize',
+    '/backend-api/synthesize/extra',
+  ]) {
+    const init = { method: 'POST', body: 'unchanged' };
+    const response = new Response('original');
+    const app = loadInterceptor(async (actualInput, actualInit) => {
+      assert.equal(actualInput, input);
+      assert.equal(actualInit, init);
+      return response;
+    });
+    assert.equal(await app.window.fetch(input, init), response);
+    assert.equal(app.messages.length, 0);
+  }
+});
+
+test('replays the saved clip when ChatGPT replays a message from memory', async () => {
+  let networkCalls = 0;
+  const app = loadInterceptor(async () => { networkCalls++; return audioResponse(); });
+  await app.window.fetch(synthesizeUrl('m1'));
+  app.messages.length = 0;
+
+  app.clickInMessage('m1');
+  await app.chatGPTPlays();
+
+  assert.equal(networkCalls, 1);
+  assert.deepEqual(types(app.messages), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
+  assert.equal(app.elements.length, 1);
+  assert.equal(app.elements[0].src, 'blob:test-2'); // a fresh URL for the same saved clip
+  assert.equal(app.blobs[1], app.blobs[0]);
+});
+
+test('does not replay when the click sends a request (first play, or ChatGPT dropped its copy)', async () => {
+  const app = loadInterceptor(async () => audioResponse());
+  await app.window.fetch(synthesizeUrl('m1'));
+  app.messages.length = 0;
+
+  app.clickInMessage('m1');
+  await app.window.fetch(synthesizeUrl('m1'));
+  await app.chatGPTPlays(); // ChatGPT playing the silent clip we just returned
+
+  assert.deepEqual(types(app.messages), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
+});
+
+test('ignores clicks that never start playback (Copy, thumbs, Stop)', async () => {
+  const app = loadInterceptor(async () => audioResponse());
+  await app.window.fetch(synthesizeUrl('m1'));
+  app.messages.length = 0;
+
+  app.clickInMessage('m1');
+  app.clock.now += 5000; // much later, something else on the page plays audio
+  await app.chatGPTPlays();
+
+  assert.equal(app.messages.length, 0);
+});
+
+test('replays only once per click, and not for video or live streams', async () => {
+  const app = loadInterceptor(async () => audioResponse());
+  await app.window.fetch(synthesizeUrl('m1'));
+  app.messages.length = 0;
+
+  app.clickInMessage('m1');
+  await app.chatGPTPlays({ tagName: 'VIDEO' });
+  app.clickInMessage('m1');
+  await app.chatGPTPlays({ srcObject: {} });
+  assert.equal(app.messages.length, 0);
+
+  app.clickInMessage('m1');
+  await app.chatGPTPlays();
+  await app.chatGPTPlays();
+  assert.equal(app.messages.length, 2); // one INTERCEPTED + COMPLETED pair
+});
+
+test('does nothing for a message it has never played', async () => {
+  const app = loadInterceptor(async () => audioResponse());
+  app.clickInMessage('unknown');
+  await app.chatGPTPlays();
+  assert.equal(app.messages.length, 0);
+});
+
+test('a download that finishes after a newer read-aloud is saved but not played', async () => {
+  let release;
+  const slowBody = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array([1]));
+      release = () => controller.close();
+    },
+  });
+  const responses = [
+    new Response(slowBody, { headers: { 'content-type': 'audio/aac' } }),
+    audioResponse(),
+  ];
+  const app = loadInterceptor(async () => responses.shift());
+  const first = app.window.fetch(synthesizeUrl('m1'));
+  await setImmediate();
+  const firstElement = app.elements[0];
+  await app.window.fetch(synthesizeUrl('m2')); // replaces the element
+  release();
+  await first;
+
+  assert.equal(firstElement.src, ''); // never given the clip, so never played
+  assert.equal(app.elements.length, 1);
+  app.messages.length = 0;
+  app.clickInMessage('m1');
+  await app.chatGPTPlays();
+  assert.equal(app.messages.length, 2); // m1 was still saved
+});
+
+test('keeps the 20 most recently used clips', async () => {
+  const app = loadInterceptor(async () => audioResponse());
+  await app.window.fetch(synthesizeUrl('m0'));
+  for (let i = 1; i < 20; i++) await app.window.fetch(synthesizeUrl(`m${i}`));
+  app.clickInMessage('m0');
+  await app.chatGPTPlays(); // replaying m0 makes it the newest
+  await app.window.fetch(synthesizeUrl('m20')); // evicts m1, not m0
+  app.messages.length = 0;
+
+  app.clickInMessage('m1');
+  await app.chatGPTPlays();
+  assert.equal(app.messages.length, 0);
+  app.clickInMessage('m0');
+  await app.chatGPTPlays();
+  assert.equal(app.messages.length, 2);
+});

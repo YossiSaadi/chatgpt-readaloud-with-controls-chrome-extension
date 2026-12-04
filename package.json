@@ -1,6 +1,6 @@
 {
   "name": "chatgpt-readaloud-with-controls-chrome-extension",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Custom audio player controls for ChatGPT's read-aloud feature",
   "repository": {
     "type": "git",
@@ -8,14 +8,21 @@
   },
   "main": "index.js",
   "scripts": {
+    "test": "node --test tests/*.test.mjs",
     "dev": "vite build --watch",
     "clean": "rm -rf dist",
-    "build": "yarn clean && vite build",
-    "build:zip": "yarn build && zip -r chatgpt-readaloud-with-controls-chrome-extension.zip dist",
+    "build": "vite build",
+    "build:zip": "vite build && rm -rf .release && cp -R dist .release && node -e \"const f='.release/manifest.json',m=JSON.parse(require('fs').readFileSync(f));delete m.key;require('fs').writeFileSync(f,JSON.stringify(m,null,2))\" && cd .release && zip -r -FS ../chatgpt-readaloud-with-controls-chrome-extension-$npm_package_version.zip . && cd .. && rm -rf .release",
     "lint": "eslint src/**/*.ts",
     "type-check": "tsc --noEmit"
   },
-  "keywords": ["chrome-extension", "chatgpt", "audio", "read-aloud", "controls"],
+  "keywords": [
+    "chrome-extension",
+    "chatgpt",
+    "audio",
+    "read-aloud",
+    "controls"
+  ],
   "author": "YossiSaadi",
   "license": "MIT",
   "devDependencies": {
@@ -29,5 +36,6 @@
     "rollup-plugin-copy": "^3.5.0",
     "typescript": "^5.6.3",
     "vite": "^5.4.11"
-  }
+  },
+  "packageManager": "pnpm@10.12.1+sha512.f0dda8580f0ee9481c5c79a1d927b9164f2c478e90992ad268bbb2465a736984391d6333d2c327913578b2804af33474ca554ba29c04a8b13060a717675ae3ac"
 }

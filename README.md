@@ -20,7 +20,8 @@ A Chrome extension that enhances ChatGPT's read-aloud feature with a custom audi
 - **Speed Control**: Hover dropdown with 0.25x–2.0x options
 - **Progress Bar**: Click-to-seek with real-time position updates
 - **Volume Control**: Native slider with mute toggle button
-- **One-Click "Listen" Button**: Injected into every assistant message's action bar, so you don't have to open ChatGPT's "More actions" menu
+- **Download Audio**: Save the clip as an `.aac` file once it has loaded
+- **Instant Replay**: Read aloud the same message again — even after closing the player — without a page refresh or a new download
 - **Movable & Resizable Player**: Drag it by its header, resize it from the corner — position and size are remembered
 
 ### 🎯 **Intelligent Integration**
@@ -56,19 +57,21 @@ A Chrome extension that enhances ChatGPT's read-aloud feature with a custom audi
 2. **Install dependencies**:
 
    ```bash
-   yarn install
+   pnpm install
    ```
 
 3. **Build the extension**:
 
    ```bash
-   yarn build
+   pnpm build
    ```
 
 4. **Load in Chrome**:
    - Open Chrome and navigate to `chrome://extensions/`
    - Enable "Developer mode" (toggle in top-right)
    - Click "Load unpacked" and select the `dist` folder
+
+   The manifest keeps the Chrome Web Store extension ID, so the local build replaces an installed store copy instead of running a second audio interceptor alongside it.
 
 ## 🎮 **Usage Guide**
 
@@ -135,18 +138,26 @@ A Chrome extension that enhances ChatGPT's read-aloud feature with a custom audi
 ### Scripts
 
 ```bash
-yarn dev          # Development build with watch mode
-yarn build        # Production build
-yarn clean        # Clean build directory
-yarn lint         # Run ESLint
-yarn type-check   # Run TypeScript type checking
+pnpm dev          # Development build with watch mode
+pnpm build        # Production build (cleans dist automatically)
+pnpm build:zip    # Versioned ZIP for the Chrome Web Store
+pnpm clean        # Clean build directory
+pnpm test         # Run regression tests
+pnpm lint         # Run ESLint
+pnpm type-check   # Run TypeScript type checking
 ```
+
+`pnpm build:zip` creates `chatgpt-readaloud-with-controls-chrome-extension-<version>.zip`
+in the repository root, with `manifest.json` at the archive root. The ZIP's manifest has
+the `key` field removed (the Web Store rejects it); `dist/` keeps it so an unpacked build
+uses the store's extension ID. Keep the versions in
+`package.json` and `manifest.json` in sync before building a release.
 
 ### Project Structure
 
 ```
 ├── src/
-│   ├── index.ts           # Content script: player UI, inline Listen button
+│   ├── index.ts           # Content script: player UI and controls
 │   └── interceptor.ts     # MAIN-world script: captures the read-aloud audio
 ├── public/
 │   └── icons/            # Extension icons (16, 32, 48, 128px)
@@ -164,16 +175,16 @@ yarn type-check   # Run TypeScript type checking
 Runs in the page's MAIN world at `document_start` and patches `window.fetch`. When ChatGPT requests `/backend-api/synthesize` (its read-aloud audio), the interceptor:
 
 - Buffers the real `audio/aac` response into a Blob and plays it through a hidden `<audio>` element the player UI controls
-- Hands ChatGPT's own code a ~0.2s silent clip so its native playback ends immediately — no double audio, and ChatGPT's UI resets cleanly
+- Waits for the real audio download to finish before handing ChatGPT's own code a ~0.2s silent clip, so native playback cleanup cannot cut off that download
 - Notifies the content script via `window.postMessage` (request started / completed / failed)
+- Keeps the last 20 clips (up to 48 MB) per message. ChatGPT replays a message from memory without a new request — and the copy it keeps is the silent clip — so when ChatGPT starts playback right after a click in a message we hold, with no request sent, the interceptor replays the real clip. Detection is by behavior, not button labels, so it works in every UI language
 
-This replaced the old `<audio>`-element hijacking (ChatGPT now decodes read-aloud with Web Audio, so there is no element to hijack) and the old `webRequest` background worker (no longer needed — the extension has no background script and no `webRequest` permission).
+This replaced the old `<audio>`-element hijacking (ChatGPT's own audio element is detached from the page, so there is nothing to hijack) and the old `webRequest` background worker (no longer needed — the extension has no background script and no `webRequest` permission).
 
 #### **Content Script (`src/index.ts`)**
 
 - **ChatGPTReadAloudController**: Main class managing the entire player lifecycle
 - **Player UI**: Creates and manages the floating, draggable, resizable player
-- **Inline "Listen" Button**: Injects a one-click button into each assistant message's action bar (it drives ChatGPT's native Read Aloud menu item)
 - **Audio Binding**: Binds playback controls to the interceptor's audio element
 - **State Management**: Comprehensive state tracking, cleanup, and blob-URL lifecycle
 
@@ -183,7 +194,6 @@ This replaced the old `<audio>`-element hijacking (ChatGPT now decodes read-alou
 
 - `constructor()`: Initializes observers and creates player UI
 - `findAndBindInterceptedAudio()`: Locates the interceptor's audio element and binds to it
-- `observeAssistantTurns()`: Injects the inline Listen button into new messages
 - `resetToInitialState()`: Completely resets player between sessions
 - `makePlayerDraggable()`/`makePlayerResizable()`: Window management with persisted geometry
 - `showPlayer()`/`showPlayerDisabled()`: Controls player visibility and state
@@ -283,7 +293,21 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 
 ## 📝 **Changelog**
 
-### v2.0.0 (Latest)
+### v1.2.0 (Latest)
+
+- Fix Read Aloud doing nothing when replaying a message after closing the player (previously needed a page refresh). Works in every ChatGPT language.
+- Add a download button to save the audio as `.aac`, with a hint while it loads.
+- Make the player readable on ChatGPT's light theme (dark-tinted glass).
+- Prevent a late download from playing over a newer clip.
+- Remove the inline "Listen" button: ChatGPT's own Read Aloud is one click again.
+
+### v1.1.1
+
+- Fix Read Aloud downloads failing when native playback finishes before the audio stream is fully buffered.
+- Distinguish initial request failures from interrupted audio downloads.
+- Keep the existing extension ID when loading a local development build.
+
+### v1.1.0
 
 - ✨ Enhanced user interface and improved controls
 - ⚡ Smart control management (duration-dependent enabling)
