@@ -66,7 +66,10 @@ function t(key: string, fallback: string): string {
   }
 }
 
-// Loading tips: one per load, cycling. Shortcut tips show the user's actual
+const TIP_INTERVAL_MS = 6000;
+const TIP_FADE_MS = 250;
+
+// Tips: shown under the controls while the player is open, rotating. Shortcut tips show the user's actual
 // keys (from chrome.commands, via the service worker), so a changed or
 // unassigned key is never advertised wrongly.
 const SHORTCUT_TIPS = [
@@ -128,6 +131,8 @@ class ChatGPTReadAloudController {
   };
   private pendingRequestId: string | null = null;
   private tipIndex = Math.floor(Math.random() * (SHORTCUT_TIPS.length + 1));
+  private tips: LoadingTip[] | null = null;
+  private tipTimer: ReturnType<typeof setInterval> | null = null;
   private pollIntervalId: number | null = null;
 
   constructor() {
@@ -221,7 +226,6 @@ class ChatGPTReadAloudController {
           // disabled state until the clip has downloaded
           this.resetToInitialState();
           this.pendingRequestId = message.requestId;
-          this.showLoadingTip();
           this.showPlayerDisabled();
           break;
 
@@ -245,34 +249,60 @@ class ChatGPTReadAloudController {
     });
   }
 
-  // Shows the next tip (keys drawn as keycaps) next to the loading spinner
-  private showLoadingTip(): void {
-    const text = this.playerUI?.querySelector('.loading-text') as HTMLElement | null;
-    if (!text) return;
-    text.textContent = 'Loading…';
-    const index = this.tipIndex++;
-    let shortcuts: Promise<Record<string, string> | undefined>;
+  // Tips rotate while the player is open: the old one fades out downward, the
+  // next fades in upward. The keys are read once per opening, so a key changed
+  // at chrome://extensions/shortcuts shows the next time the player opens.
+  private startTips(): void {
+    if (this.tipTimer) return;
+    this.tips = null;
+    let assigned: Promise<Record<string, string> | undefined>;
     try {
-      shortcuts = chrome.runtime.sendMessage({ type: 'get-shortcuts' });
+      assigned = chrome.runtime.sendMessage({ type: 'get-shortcuts' });
     } catch {
-      shortcuts = Promise.resolve(undefined); // extension context invalidated
+      assigned = Promise.resolve(undefined); // extension context invalidated
     }
-    void Promise.resolve(shortcuts)
+    void Promise.resolve(assigned)
       .catch(() => undefined)
-      .then((assigned) => {
-        const tips = loadingTips(assigned ?? {});
-        const tip = tips[index % tips.length];
-        const keys = document.createElement('span');
-        keys.className = 'tip-keys';
-        for (const name of tip.keys) {
-          const kbd = document.createElement('kbd');
-          kbd.textContent = name;
-          keys.append(kbd);
-        }
-        const label = document.createElement('span');
-        label.textContent = tip.label;
-        text.replaceChildren(keys, label);
+      .then((shortcuts) => {
+        if (!this.tipTimer) return; // closed meanwhile
+        this.tips = loadingTips(shortcuts ?? {});
+        this.renderTip();
       });
+    this.tipTimer = setInterval(() => this.rotateTip(), TIP_INTERVAL_MS);
+  }
+
+  private stopTips(): void {
+    if (this.tipTimer) clearInterval(this.tipTimer);
+    this.tipTimer = null;
+  }
+
+  private rotateTip(): void {
+    const tip = this.playerUI?.querySelector('.tip') as HTMLElement | null;
+    if (!tip || !this.tips || document.hidden) return;
+    tip.classList.add('tip-out');
+    setTimeout(() => {
+      this.renderTip();
+      tip.classList.remove('tip-out');
+      tip.classList.add('tip-in');
+      void tip.offsetWidth; // apply the start position before animating from it
+      tip.classList.remove('tip-in');
+    }, TIP_FADE_MS);
+  }
+
+  private renderTip(): void {
+    const tip = this.playerUI?.querySelector('.tip') as HTMLElement | null;
+    if (!tip || !this.tips) return;
+    const { keys, label } = this.tips[this.tipIndex++ % this.tips.length];
+    const keycaps = document.createElement('span');
+    keycaps.className = 'tip-keys';
+    for (const name of keys) {
+      const kbd = document.createElement('kbd');
+      kbd.textContent = name;
+      keycaps.append(kbd);
+    }
+    const text = document.createElement('span');
+    text.textContent = label;
+    tip.replaceChildren(keycaps, text);
   }
 
   // Loading ended without a clip: say so, and stop claiming shortcut commands
@@ -613,9 +643,9 @@ class ChatGPTReadAloudController {
             </svg>
             <span class="error-text">Failed to load audio from OpenAI</span>
           </div>
-          <div class="loading-indicator" style="display: none;" aria-live="polite">
-            <span class="loading-spinner" aria-hidden="true"></span>
-            <span class="loading-text">Loading…</span>
+          <div class="loading-indicator" style="display: none;">
+            <span class="loading-spinner" role="status" aria-label="Loading audio"></span>
+            <span class="tip"></span>
           </div>
           <div class="rating-prompt" hidden>
             <span class="rating-text"></span>
@@ -723,20 +753,37 @@ class ChatGPTReadAloudController {
         font-size: 13px;
       }
 
-      .loading-text {
+      .tip {
         display: inline-flex;
         align-items: center;
         gap: 8px;
         flex-wrap: wrap;
+        min-height: 22px;
+        transition: opacity ${TIP_FADE_MS}ms ease, transform ${TIP_FADE_MS}ms ease;
       }
 
-      .loading-text .tip-keys {
+      .tip.tip-out {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+
+      .tip.tip-in {
+        opacity: 0;
+        transform: translateY(6px);
+        transition: none;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .tip, .tip.tip-out, .tip.tip-in { transform: none; }
+      }
+
+      .tip .tip-keys {
         display: inline-flex;
         gap: 4px;
       }
 
       /* Keycaps */
-      .loading-text kbd {
+      .tip kbd {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -1301,7 +1348,11 @@ class ChatGPTReadAloudController {
       if (progressContainer) progressContainer.style.display = 'block';
       if (volumeContainer) volumeContainer.style.display = 'flex';
       if (errorMessage) errorMessage.style.display = 'none';
-      if (loadingIndicator) loadingIndicator.style.display = isLoading ? 'flex' : 'none';
+      if (loadingIndicator) {
+        loadingIndicator.style.display = 'flex';
+        const spinner = loadingIndicator.querySelector('.loading-spinner') as HTMLElement | null;
+        if (spinner) spinner.style.display = isLoading ? '' : 'none';
+      }
     }
   }
 
@@ -1525,6 +1576,7 @@ class ChatGPTReadAloudController {
     if (this.playerUI) {
       this.playerUI.classList.add('visible');
       this.playerUI.classList.remove('hidden', 'disabled');
+      this.startTips();
       debugLog('[ChatGPT Read Aloud Controller]: Showing player with animation');
       
       // Focus the play button for accessibility
@@ -1536,6 +1588,7 @@ class ChatGPTReadAloudController {
     if (this.playerUI) {
       this.playerUI.classList.add('visible', 'disabled');
       this.playerUI.classList.remove('hidden');
+      this.startTips();
       debugLog('[ChatGPT Read Aloud Controller]: Showing player disabled with animation');
 
       // Surface the loading indicator while we wait for the audio
@@ -1562,6 +1615,7 @@ class ChatGPTReadAloudController {
     if (this.playerUI) {
       this.playerUI.classList.remove('visible');
       this.playerUI.classList.add('hidden');
+      this.stopTips();
       debugLog('[ChatGPT Read Aloud Controller]: Hiding player with animation');
     }
   }
