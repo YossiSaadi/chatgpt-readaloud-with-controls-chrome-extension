@@ -1,6 +1,7 @@
-// Service worker. Its only job: forward keyboard shortcuts (manifest
-// "commands") to the ChatGPT tab that holds the read-aloud audio. It wakes up
-// only when a shortcut is pressed, keeps no state, and stores or sends nothing.
+// Service worker. It forwards keyboard shortcuts (manifest "commands") to the
+// ChatGPT tab that holds the read-aloud audio, and tells the player which keys
+// are assigned (for its loading tips). It keeps no state, and stores or sends
+// nothing.
 //
 // A shortcut can fire while the user is in another tab, or — when set to
 // Global at chrome://extensions/shortcuts — in another app, so we can't target
@@ -18,6 +19,17 @@ const TIMED_OUT = Symbol('timed out');
 
 chrome.commands.onCommand.addListener((command) => {
   void sendToPlayer(command);
+});
+
+// The player asks for the user's actual shortcut keys, to show them as tips
+// while a clip loads (content scripts can't read chrome.commands)
+chrome.runtime.onMessage.addListener((message, sender, reply) => {
+  if (sender.id !== chrome.runtime.id || message?.type !== 'get-shortcuts') return;
+  chrome.commands
+    .getAll()
+    .then((commands) => reply(Object.fromEntries(commands.map((c) => [c.name ?? '', c.shortcut ?? '']))))
+    .catch(() => reply({}));
+  return true; // replies asynchronously
 });
 
 async function sendToPlayer(command: string): Promise<void> {

@@ -16,8 +16,17 @@ function loadWorker(tabs, reply) {
   const queries = [];
   const sent = [];
   let onCommand;
+  let onMessage;
   const chrome = {
-    commands: { onCommand: { addListener: (listener) => (onCommand = listener) } },
+    runtime: { id: 'our-extension', onMessage: { addListener: (listener) => (onMessage = listener) } },
+    commands: {
+      onCommand: { addListener: (listener) => (onCommand = listener) },
+      getAll: async () => [
+        { name: 'rewind', shortcut: '⌃⇧J' },
+        { name: 'play-pause', shortcut: '' }, // unassigned
+        { name: '_execute_action', shortcut: '' },
+      ],
+    },
     tabs: {
       query: async (filter) => {
         queries.push(JSON.parse(JSON.stringify(filter))); // out of the sandbox realm
@@ -34,7 +43,13 @@ function loadWorker(tabs, reply) {
     onCommand(command);
     for (let i = 0; i < 10; i++) await setImmediate();
   };
-  return { press, queries, sent };
+  // Returns the reply, or 'no reply' if the listener declined the message
+  const ask = (message, senderId = 'our-extension') =>
+    new Promise((resolve) => {
+      const async = onMessage(message, { id: senderId }, (value) => resolve(JSON.parse(JSON.stringify(value))));
+      if (async !== true) resolve('no reply');
+    });
+  return { press, queries, sent, ask };
 }
 
 test('asks only chatgpt.com tabs, to the top frame', async () => {
@@ -103,6 +118,21 @@ test('a busy playing tab is not skipped in favour of another tab', async () => {
   await new Promise((resolve) => setTimeout(resolve, 1600));
   for (let i = 0; i < 10; i++) await setImmediate();
   assert.deepEqual(worker.sent.map((s) => s.tabId), [1]);
+});
+
+test('tells the player which shortcut keys are assigned', async () => {
+  const worker = loadWorker([], () => true);
+  assert.deepEqual(await worker.ask({ type: 'get-shortcuts' }), {
+    rewind: '⌃⇧J',
+    'play-pause': '',
+    _execute_action: '',
+  });
+});
+
+test('ignores messages from anyone but the extension itself', async () => {
+  const worker = loadWorker([], () => true);
+  assert.equal(await worker.ask({ type: 'get-shortcuts' }, 'another-extension'), 'no reply');
+  assert.equal(await worker.ask({ type: 'something-else' }), 'no reply');
 });
 
 test('does nothing when no ChatGPT tab is open', async () => {

@@ -66,6 +66,44 @@ function t(key: string, fallback: string): string {
   }
 }
 
+// Loading tips: one per load, cycling. Shortcut tips show the user's actual
+// keys (from chrome.commands, via the service worker), so a changed or
+// unassigned key is never advertised wrongly.
+const SHORTCUT_TIPS = [
+  { command: 'rewind', key: 'cmdRewind', fallback: 'Rewind 10 seconds' },
+  { command: 'play-pause', key: 'cmdPlayPause', fallback: 'Play / pause' },
+  { command: 'forward', key: 'cmdForward', fallback: 'Forward 10 seconds' },
+] as const;
+const MEDIA_KEYS_TIP = { keys: ['⏮\uFE0E', '⏯\uFE0E', '⏭\uFE0E'], label: 'Media keys work too' };
+const MAC_KEY_NAMES: Record<string, string> = { '⌃': 'Ctrl', '⇧': 'Shift', '⌥': 'Option', '⌘': 'Cmd' };
+
+interface LoadingTip {
+  keys: string[];
+  label: string;
+}
+
+// Chrome reports shortcuts as "Alt+Shift+J", or on macOS as "⌃⇧J"
+function shortcutKeys(shortcut: string): string[] {
+  if (shortcut.includes('+')) return shortcut.split('+');
+  const keys: string[] = [];
+  let rest = '';
+  for (const char of shortcut) {
+    if (MAC_KEY_NAMES[char]) keys.push(MAC_KEY_NAMES[char]);
+    else rest += char;
+  }
+  if (rest) keys.push(rest);
+  return keys;
+}
+
+function loadingTips(shortcuts: Record<string, string>): LoadingTip[] {
+  const tips: LoadingTip[] = SHORTCUT_TIPS.filter((tip) => shortcuts[tip.command]).map((tip) => ({
+    keys: shortcutKeys(shortcuts[tip.command]),
+    label: t(tip.key, tip.fallback),
+  }));
+  tips.push(MEDIA_KEYS_TIP);
+  return tips;
+}
+
 interface PlayerGeometry {
   left?: number;
   top?: number;
@@ -89,6 +127,7 @@ class ChatGPTReadAloudController {
     isMuted: false,
   };
   private pendingRequestId: string | null = null;
+  private tipIndex = Math.floor(Math.random() * (SHORTCUT_TIPS.length + 1));
   private pollIntervalId: number | null = null;
 
   constructor() {
@@ -182,6 +221,7 @@ class ChatGPTReadAloudController {
           // disabled state until the clip has downloaded
           this.resetToInitialState();
           this.pendingRequestId = message.requestId;
+          this.showLoadingTip();
           this.showPlayerDisabled();
           break;
 
@@ -203,6 +243,36 @@ class ChatGPTReadAloudController {
           break;
       }
     });
+  }
+
+  // Shows the next tip (keys drawn as keycaps) next to the loading spinner
+  private showLoadingTip(): void {
+    const text = this.playerUI?.querySelector('.loading-text') as HTMLElement | null;
+    if (!text) return;
+    text.textContent = 'Loading…';
+    const index = this.tipIndex++;
+    let shortcuts: Promise<Record<string, string> | undefined>;
+    try {
+      shortcuts = chrome.runtime.sendMessage({ type: 'get-shortcuts' });
+    } catch {
+      shortcuts = Promise.resolve(undefined); // extension context invalidated
+    }
+    void Promise.resolve(shortcuts)
+      .catch(() => undefined)
+      .then((assigned) => {
+        const tips = loadingTips(assigned ?? {});
+        const tip = tips[index % tips.length];
+        const keys = document.createElement('span');
+        keys.className = 'tip-keys';
+        for (const name of tip.keys) {
+          const kbd = document.createElement('kbd');
+          kbd.textContent = name;
+          keys.append(kbd);
+        }
+        const label = document.createElement('span');
+        label.textContent = tip.label;
+        text.replaceChildren(keys, label);
+      });
   }
 
   // Loading ended without a clip: say so, and stop claiming shortcut commands
@@ -285,14 +355,7 @@ class ChatGPTReadAloudController {
         if (this.audioPlayer !== boundAudio) return;
         const duration = this.audioPlayer!.duration;
         debugLog('[ChatGPT Read Aloud Controller]: Audio metadata loaded, duration:', duration);
-        if (duration && isFinite(duration) && duration > 0) {
-          this.currentState.duration = duration;
-          this.currentState.isLoading = false;
-          this.currentState.isStreaming = false;
-          this.updateTimeDisplay();
-          this.enableDurationDependentControls();
-          debugLog('[ChatGPT Read Aloud Controller]: Audio fully loaded, duration:', duration);
-        }
+        if (duration && isFinite(duration) && duration > 0) this.markLoaded(duration);
       },
       { passive: true },
     );
@@ -316,12 +379,7 @@ class ChatGPTReadAloudController {
     // Start monitoring immediately if metadata is already loaded and valid
     const duration = this.audioPlayer.duration;
     if (duration && isFinite(duration) && duration > 0) {
-      this.currentState.duration = duration;
-      this.currentState.isLoading = false;
-      this.currentState.isStreaming = false;
-      this.updateTimeDisplay();
-      this.enableDurationDependentControls();
-      debugLog('[ChatGPT Read Aloud Controller]: Initial duration set to:', duration);
+      this.markLoaded(duration);
     } else {
       debugLog('[ChatGPT Read Aloud Controller]: Initial duration not ready:', duration);
       this.currentState.isLoading = true;
@@ -379,16 +437,23 @@ class ChatGPTReadAloudController {
           'to',
           duration,
         );
-        this.currentState.duration = duration;
-        this.currentState.isLoading = false;
-        this.currentState.isStreaming = false;
-        this.updateTimeDisplay();
-        this.updateProgress(); // Refresh progress with new duration
-        this.updatePlayerContent(); // Update UI to hide loader
-        this.enableDurationDependentControls();
+        this.markLoaded(duration);
       }
     }, 100);
     this.pollIntervalId = pollInterval;
+  }
+
+  // The clip's duration is known: leave the loading state. One place, so every
+  // path that learns the duration (event, bind, poll) also redraws the UI —
+  // the metadata event can fire before or after we bind, depending on timing.
+  private markLoaded(duration: number): void {
+    this.currentState.duration = duration;
+    this.currentState.isLoading = false;
+    this.currentState.isStreaming = false;
+    this.updateTimeDisplay();
+    this.updateProgress();
+    this.updatePlayerContent();
+    this.enableDurationDependentControls();
   }
 
   private handleAudioError(errorMessage: string): void {
@@ -550,7 +615,7 @@ class ChatGPTReadAloudController {
           </div>
           <div class="loading-indicator" style="display: none;" aria-live="polite">
             <span class="loading-spinner" aria-hidden="true"></span>
-            <span class="loading-text">Loading audio from OpenAI…</span>
+            <span class="loading-text">Loading…</span>
           </div>
           <div class="rating-prompt" hidden>
             <span class="rating-text"></span>
@@ -656,6 +721,36 @@ class ChatGPTReadAloudController {
         padding: 10px 12px;
         color: #cbd5e1;
         font-size: 13px;
+      }
+
+      .loading-text {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .loading-text .tip-keys {
+        display: inline-flex;
+        gap: 4px;
+      }
+
+      /* Keycaps */
+      .loading-text kbd {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 24px;
+        height: 22px;
+        padding: 0 6px;
+        box-sizing: border-box;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        border-bottom-width: 2px;
+        background: rgba(255, 255, 255, 0.1);
+        color: #f3f4f6;
+        font: 600 11px/1 ui-sans-serif, -apple-system, 'Segoe UI', sans-serif;
+        letter-spacing: 0.02em;
       }
 
       .loading-spinner {

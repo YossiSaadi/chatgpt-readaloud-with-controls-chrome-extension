@@ -201,7 +201,7 @@ This replaced the old `<audio>`-element hijacking (ChatGPT's own audio element i
 
 #### **Service Worker (`src/background.ts`)**
 
-Wakes only when a keyboard shortcut is pressed. It queries chatgpt.com tabs (allowed by the host permission alone — no `tabs` permission), tries the audible one first and then the most recently used, and sends the command to each until a content script that holds a clip replies. Commands are not declared `global`, so the extension never grabs keys system-wide unless the user opts in.
+Wakes when a keyboard shortcut is pressed, or when the player asks which keys are assigned (to show them as loading tips). For a shortcut, it queries chatgpt.com tabs (allowed by the host permission alone — no `tabs` permission), tries the audible one first and then the most recently used, and sends the command to each until a content script that holds a clip replies. Commands are not declared `global`, so the extension never grabs keys system-wide unless the user opts in.
 
 #### **Content Script (`src/index.ts`)**
 
@@ -255,7 +255,7 @@ The extension holds **no API permissions at all** — only host access to `chatg
 
 - **No Data Collection**: Extension doesn't collect any personal data; it stores only the player's on-screen position/size and the rating prompt's play counter, in chatgpt.com's site storage in your browser (never leaves your browser)
 - **Local Processing**: All audio capture and control happens locally in your browser tab
-- **Minimal Permissions**: No `webRequest`, no `storage`, no `tabs` — only chatgpt.com host access. The background worker only forwards keyboard shortcuts
+- **Minimal Permissions**: No `webRequest`, no `storage`, no `tabs` — only chatgpt.com host access. The background worker only forwards keyboard shortcuts and reports which keys are assigned
 - **Open Source**: Code is fully auditable - you can verify exactly what it does
 - **No External Communication**: Extension never sends data outside your browser
 
@@ -318,7 +318,8 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 
 ### v1.4.0 (Latest)
 
-- Keyboard shortcuts: rewind 10s, play/pause, forward 10s (<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd>/<kbd>K</kbd>/<kbd>L</kbd>; <kbd>Ctrl</kbd>+<kbd>Shift</kbd> on Mac). They work from any tab, and from any app when set to Global.
+- Keyboard shortcuts (on Mac, Ctrl instead of Alt): rewind 10s <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd>, play/pause <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>, forward 10s <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>. They work from any tab, and from any app when set to Global.
+- While a clip loads, the player shows a tip with your actual shortcut keys (or the media keys), drawn as keycaps.
 - Media keys and headset buttons control the player (⏮/⏭ skip 10 seconds).
 - Privacy: the system's Now Playing shows "ChatGPT Read Aloud" instead of your conversation's title.
 - Reliability: closing the player while a clip is loading now cancels it; long clips no longer show a false "timed out" error; ChatGPT's own Stop closes the player quietly; when read-alouds start close together, the latest one always plays.
