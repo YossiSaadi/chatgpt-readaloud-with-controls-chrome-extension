@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extName__",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "__MSG_extDescription__",
   "default_locale": "en",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAofmMNKxx/ZiNNAQokjBrymN9fVnOLpgXrpE7cU/TElwXBlC+I6WpwAJqkaDXGF5TqXHA7qLv+h0BLtzg1LRsYfP5fppioNGRxzKeTDCklpOvDD0lfXXEy24wo61h2hZdrwUyPpY4arIXm9BbT8oL4BNyudujRMHTOsmt1V7JUR1SUNz+NDjVTfT/y+eoJWIOqeeKyf9Wnv8ENi+ZceWD3eWHgs++QH4Wpy/kszJx4PslRkhFbr8aYZNcibJV77Xcugf9A6XBeFEx0V5XA2v2k+6P3sc4i5u+6qcADrL18wPV0CE2oNymxEl/rXCw4aXKYdyBN72/WbBNLcvBXMMwCwIDAQAB",

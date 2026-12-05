@@ -171,9 +171,13 @@ class ChatGPTReadAloudController {
     isMuted: false,
   };
   private pendingRequestId: string | null = null;
+  // Play/pause pressed while a clip loads: pause it as soon as it binds
+  private pauseWhenBound = false;
+  // The clip was started by continuous listening, not by the user
+  private autoAdvancing = false;
+  private focusToken = 0;
   // Continuous listening: the page button that started the current clip. Its
   // label (in the page's language) finds the next reply's Read aloud button.
-  private continuous = loadPrefs().continuous;
   private lastClicked: { button: HTMLButtonElement; label: string; at: number } | null = null;
   private currentSource: { button: HTMLButtonElement; label: string } | null = null;
   private tipIndex = Math.floor(Math.random() * (SHORTCUT_TIPS.length + 1));
@@ -199,7 +203,10 @@ class ChatGPTReadAloudController {
       if (!this.audioPlayer) {
         // Still loading here: claim the command, so it doesn't act on an
         // older clip in another tab
-        if (this.pendingRequestId) reply(true);
+        if (this.pendingRequestId) {
+          if (message?.command === 'play-pause') this.pauseWhenBound = !this.pauseWhenBound;
+          reply(true);
+        }
         return;
       }
       switch (message?.command) {
@@ -281,6 +288,9 @@ class ChatGPTReadAloudController {
           // disabled state until the clip has downloaded
           this.resetToInitialState();
           this.pendingRequestId = message.requestId;
+          this.pauseWhenBound = false;
+          this.focusToken++; // a pending focus move belonged to the old clip
+          this.announce(t('pLoading', 'Loading audio'));
           this.currentSource =
             this.lastClicked && Date.now() - this.lastClicked.at < CLICK_TO_REQUEST_MS ? this.lastClicked : null;
           this.showPlayerDisabled();
@@ -335,7 +345,8 @@ class ChatGPTReadAloudController {
 
   private rotateTip(): void {
     const tip = this.playerUI?.querySelector('.tip') as HTMLElement | null;
-    if (!tip || !this.tips || document.hidden) return;
+    // Hold still while the user is pointing at or using the player
+    if (!tip || !this.tips || document.hidden || this.playerUI?.matches(':hover, :focus-within')) return;
     tip.classList.add('tip-out');
     setTimeout(() => {
       this.renderTip();
@@ -360,6 +371,11 @@ class ChatGPTReadAloudController {
     const text = document.createElement('span');
     text.textContent = label;
     tip.replaceChildren(keycaps, text);
+  }
+
+  // The toggle shows the stored setting (another tab may have changed it)
+  private syncContinuousButton(): void {
+    this.playerUI?.querySelector('.continuous-button')?.setAttribute('aria-pressed', String(loadPrefs().continuous));
   }
 
   // Remember the last page button clicked (capture phase, before ChatGPT acts),
@@ -390,16 +406,17 @@ class ChatGPTReadAloudController {
         source.button.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING,
     );
     if (!next) return false;
-    next.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    // Keep the reply being read in view; no animation for reduced motion
+    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    next.scrollIntoView?.({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
+    this.autoAdvancing = true;
     next.click();
     return true;
   }
 
   private setContinuous(on: boolean): void {
-    this.continuous = on;
-    const button = this.playerUI?.querySelector('.continuous-button');
-    button?.setAttribute('aria-pressed', String(on));
-    this.rememberPrefs();
+    this.rememberPrefs({ continuous: on });
+    this.syncContinuousButton();
   }
 
   // Loading ended without a clip: say so, and stop claiming shortcut commands
@@ -422,7 +439,12 @@ class ChatGPTReadAloudController {
       this.failLoading();
       return;
     }
+    this.pendingRequestId = null;
     this.hijackAudioElement(audio);
+    // Play/pause pressed while it loaded: honour it now
+    if (this.pauseWhenBound) audio.pause();
+    this.pauseWhenBound = false;
+    this.autoAdvancing = false;
   }
 
   private hijackAudioElement(originalAudio: HTMLAudioElement): void {
@@ -450,7 +472,7 @@ class ChatGPTReadAloudController {
     this.setupAudioEventsNonDestructive();
 
     this.updateDownloadButton();
-    this.recordPlayForRating();
+    if (!this.autoAdvancing) this.recordPlayForRating();
     this.bindMediaSession();
 
     // Enable our custom player (it should already be visible from the immediate show)
@@ -503,12 +525,13 @@ class ChatGPTReadAloudController {
         debugLog('[ChatGPT Read Aloud Controller]: Audio playback ended');
         // Continuous listening: start the next reply. If nothing starts (no
         // next reply, or ChatGPT changed), fall through to closing below.
-        const continued = this.continuous && this.playNextReply();
+        // Read the setting now: another tab may have changed it (RT-34)
+        const continued = loadPrefs().continuous && this.playNextReply();
         // Auto-hide player when done — unless a newer read-aloud has started
         // in the meantime (stopAudio would revoke the new clip's blob)
         setTimeout(
           () => {
-            if (this.audioPlayer === boundAudio && boundAudio.ended && !this.pendingRequestId) this.stopAudio();
+            if (this.audioPlayer === boundAudio && boundAudio.ended) this.stopAudio();
           },
           continued ? CLICK_TO_REQUEST_MS : 1000,
         );
@@ -601,32 +624,14 @@ class ChatGPTReadAloudController {
   }
 
   private createPlayerUI(): void {
-    // Check if player already exists in DOM
-    const existingPlayer = document.getElementById('custom-chatgpt-audio-player');
-    if (existingPlayer) {
-      // Only adopt a node this extension created — a page script squatting on
-      // our id would otherwise become our player UI (missing children would
-      // then throw in the update methods). Replace anything foreign.
-      if ((existingPlayer as HTMLElement).dataset.raOwned === 'true') {
-        debugLog('[ChatGPT Read Aloud Controller]: Player UI already exists, using existing player');
-        this.playerUI = existingPlayer;
-
-        // Set up event listeners for the existing player
-        this.setupPlayerEventListeners();
-
-        // Initialize volume display
-        this.updateVolumeDisplay();
-
-        // Initialize speed selection
-        this.setPlaybackSpeed(1.0);
-        return;
-      }
-      existingPlayer.remove();
-    }
+    // A player left by an earlier copy of this script (extension reloaded) or
+    // a node squatting on our id: replace it, never adopt it
+    document.getElementById('custom-chatgpt-audio-player')?.remove();
 
     const player = document.createElement('div');
     player.id = 'custom-chatgpt-audio-player';
     player.dataset.raOwned = 'true';
+    player.inert = true; // closed until a clip starts
     const downloadPending = esc(t('pDownloadPending', 'Download will be available once the audio finishes loading'));
     const rewind = esc(t('cmdRewind', 'Rewind 10 seconds'));
     const forward = esc(t('cmdForward', 'Forward 10 seconds'));
@@ -639,7 +644,7 @@ class ChatGPTReadAloudController {
             <div class="header-controls">
               <div class="speed-selector" role="group" aria-label="${esc(t('pSpeed', 'Playback speed'))}">
                 <button class="speed-button" aria-label="${esc(t('pSpeedCurrent', 'Speed $1. Choose a different speed', ['1.0x']))}" aria-haspopup="listbox" aria-expanded="false">
-                  <span class="speed-text" aria-hidden="true">1.0x</span>
+                  <span class="speed-text" aria-hidden="true">1x</span>
                   <svg class="dropdown-arrow" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                     <path d="M7 10l5 5 5-5z"/>
                   </svg>
@@ -718,7 +723,7 @@ class ChatGPTReadAloudController {
           </section>
           <div class="error-message" role="alert" style="display: none;" aria-live="assertive">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="color: #ef4444;" aria-hidden="true">
-              <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-2 15l-5-5 1.41-1.41L10 14.17l7.59-7.59L19 8l-9 9z"/>
+              <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>
             </svg>
             <span class="error-text"></span>
           </div>
@@ -1549,8 +1554,8 @@ class ChatGPTReadAloudController {
     this.setupSpeedMenu();
 
     const continuousButton = this.playerUI.querySelector('.continuous-button');
-    continuousButton?.setAttribute('aria-pressed', String(this.continuous));
-    continuousButton?.addEventListener('click', () => this.setContinuous(!this.continuous));
+    this.syncContinuousButton();
+    continuousButton?.addEventListener('click', () => this.setContinuous(!loadPrefs().continuous));
 
     // Draggable / resizable window + restore any saved geometry
     this.makePlayerDraggable();
@@ -1743,7 +1748,7 @@ class ChatGPTReadAloudController {
     }
     if (Number.isFinite(geometry.left) && Number.isFinite(geometry.top)) {
       // Clamp to the current viewport in case it shrank since last session
-      const width = geometry.width || this.playerUI.getBoundingClientRect().width || 440;
+      const width = Number.isFinite(geometry.width) ? geometry.width! : this.playerUI.getBoundingClientRect().width || 440;
       const left = Math.max(0, Math.min(geometry.left!, Math.max(0, window.innerWidth - width)));
       const top = Math.max(0, Math.min(geometry.top!, Math.max(0, window.innerHeight - 60)));
       this.playerUI.classList.add('positioned');
@@ -1754,6 +1759,7 @@ class ChatGPTReadAloudController {
 
   private showPlayer(): void {
     if (this.playerUI) {
+      this.playerUI.inert = false;
       this.playerUI.classList.add('visible');
       this.playerUI.classList.remove('hidden', 'disabled');
       this.startTips();
@@ -1766,6 +1772,8 @@ class ChatGPTReadAloudController {
 
   private showPlayerDisabled(): void {
     if (this.playerUI) {
+      this.playerUI.inert = false;
+      this.syncContinuousButton();
       this.playerUI.classList.add('visible', 'disabled');
       this.playerUI.classList.remove('hidden');
       this.startTips();
@@ -1780,22 +1788,29 @@ class ChatGPTReadAloudController {
   }
 
   // Never take focus from where the user is typing (e.g. the message box)
+  // Moves focus to the play button when the user opened the player — never
+  // for an auto-advanced clip, never out of a text field, and never late for
+  // a clip that has since been replaced (checked when the delay fires)
   private focusPlayButton(): void {
-    const active = document.activeElement as HTMLElement | null;
-    if (active && (active.isContentEditable || active.matches('input, textarea, select'))) return;
-    if (this.playerUI) {
-      const playButton = this.playerUI.querySelector('.play-pause-button') as HTMLElement;
-      if (playButton) {
-        // Small delay to ensure animation has started
-        setTimeout(() => {
-          playButton.focus();
-        }, 100);
-      }
-    }
+    const token = ++this.focusToken;
+    if (this.autoAdvancing) return; // decided now: the flag clears once the clip binds
+    setTimeout(() => {
+      if (token !== this.focusToken) return;
+      const active = document.activeElement as HTMLElement | null;
+      const typing =
+        active?.isContentEditable ||
+        active?.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])') ||
+        active?.closest('[contenteditable]:not([contenteditable="false"])');
+      if (typing) return;
+      (this.playerUI?.querySelector('.play-pause-button') as HTMLElement | null)?.focus();
+    }, 100); // after the entry animation starts
   }
 
   private hidePlayer(): void {
     if (this.playerUI) {
+      // Out of the tab order and the accessibility tree while closed
+      if (this.playerUI.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+      this.playerUI.inert = true;
       this.playerUI.classList.remove('visible');
       this.playerUI.classList.add('hidden');
       this.stopTips();
@@ -2057,6 +2072,7 @@ class ChatGPTReadAloudController {
   }
 
   private setVolume(volume: number): void {
+    if (!this.audioPlayer) return; // no clip: keyboard on a hidden/disabled slider
     this.currentState.volume = volume;
     if (this.audioPlayer) {
       this.audioPlayer.volume = volume;
@@ -2067,7 +2083,7 @@ class ChatGPTReadAloudController {
       if (this.audioPlayer) this.audioPlayer.muted = false;
       this.updateVolumeDisplay();
     }
-    this.rememberPrefs();
+    this.rememberPrefs({ volume, muted: this.currentState.isMuted });
   }
 
   private updateProgress(): void {
@@ -2208,17 +2224,20 @@ class ChatGPTReadAloudController {
       speedButton.setAttribute('aria-label', t('pSpeedCurrent', 'Speed $1. Choose a different speed', [`${speed}x`]));
     }
 
-    if (remember) this.rememberPrefs();
+    if (remember) this.rememberPrefs({ speed });
     debugLog('[ChatGPT Read Aloud Controller]: Playback speed set to:', speed);
   }
 
-  private rememberPrefs(): void {
-    savePrefs({
-      speed: this.currentState.playbackRate,
-      volume: this.currentState.volume,
-      muted: this.currentState.isMuted,
-      continuous: this.continuous,
-    });
+  // Saves only the field the user changed, over what is stored: in-memory
+  // state can be a reset default (no clip bound) or stale (another tab)
+  private rememberPrefs(change: Partial<PlayerPrefs>): void {
+    savePrefs({ ...loadPrefs(), ...change });
+  }
+
+  // Screen-reader status line (polite)
+  private announce(text: string): void {
+    const status = this.playerUI?.querySelector('#playback-status');
+    if (status) status.textContent = text;
   }
 
   private skipBackward(): void {
@@ -2245,7 +2264,7 @@ class ChatGPTReadAloudController {
     this.currentState.isMuted = !this.currentState.isMuted;
     this.audioPlayer.muted = this.currentState.isMuted;
     this.updateVolumeDisplay();
-    this.rememberPrefs();
+    this.rememberPrefs({ muted: this.currentState.isMuted });
     debugLog('[ChatGPT Read Aloud Controller]: Toggled mute to:', this.currentState.isMuted);
   }
 

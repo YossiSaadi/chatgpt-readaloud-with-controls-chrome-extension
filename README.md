@@ -316,8 +316,11 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 
 ## 📝 **Changelog**
 
-### Unreleased
+### v1.5.0 (Latest)
 
+- The player closes by itself when a clip ends, hides fully from keyboard and screen readers when closed, and never moves your focus during continuous listening.
+- Play/pause pressed while a clip loads now pauses it when it arrives.
+- Settings can't be reset by accident (only the setting you change is saved).
 - **Continuous listening**: turn on the ≡▶ button in the player and, when a reply finishes, the next reply starts by itself — a long chat plays like an audiobook. Off by default; your choice is remembered.
 - Speed and volume (and mute) are remembered for the next clip.
 - Faster speeds: 2.5x and 3x.

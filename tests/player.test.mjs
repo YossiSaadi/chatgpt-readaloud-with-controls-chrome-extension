@@ -15,7 +15,7 @@ const SOURCE = 'chatgpt-read-aloud-controls';
 const AUDIO_ID = 'chatgpt-read-aloud-controls-audio';
 const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function loadPlayer({ getMessage = () => '' } = {}) {
+async function loadPlayer({ getMessage = () => '', geometry, runtimeId = 'test' } = {}) {
   const dom = new JSDOM('<!DOCTYPE html><body><textarea id="composer"></textarea></body>', {
     url: 'https://chatgpt.com/c/test',
     runScripts: 'outside-only',
@@ -26,7 +26,7 @@ async function loadPlayer({ getMessage = () => '' } = {}) {
   let onCommand;
   window.chrome = {
     runtime: {
-      id: 'test',
+      id: runtimeId,
       onMessage: { addListener: (listener) => (onCommand = listener) },
       sendMessage: async () => ({ rewind: 'Alt+Shift+J', 'play-pause': '', forward: 'Alt+Shift+L' }),
     },
@@ -46,6 +46,7 @@ async function loadPlayer({ getMessage = () => '' } = {}) {
   // Record what the player posts to the interceptor
   const postMessage = window.postMessage.bind(window);
   window.postMessage = (data, origin) => { posted.push(data); postMessage(data, origin); };
+  if (geometry) window.localStorage.setItem('chatgpt-read-aloud-controls:geometry', geometry);
   window.eval(code);
   // The page is still loading here; the script starts on DOMContentLoaded
   while (!window.document.getElementById('custom-chatgpt-audio-player')) await tick(1);
@@ -254,7 +255,11 @@ test('progress slider: keys seek and the slider reports the time', async (t) => 
 test('opening the player never takes focus from the message box', async (t) => {
   const app = await loadPlayer();
   t.after(app.close);
-  const composer = app.window.document.getElementById('composer');
+  // ChatGPT's message box is contenteditable, not a textarea
+  const composer = app.window.document.createElement('div');
+  composer.setAttribute('contenteditable', 'true');
+  composer.tabIndex = 0;
+  app.window.document.body.prepend(composer);
   composer.focus();
   await app.loadClip();
   await tick(150); // focus is moved after a short delay
@@ -410,4 +415,109 @@ test('continuous listening ignores clips not started from a page button', async 
   // e.g. started long after the last click: no source to continue from
   await end(app, await app.loadClip('ra-1'));
   assert.deepEqual(clicked, []);
+});
+
+test('the player closes about a second after a clip ends, and stops claiming shortcuts', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await app.loadClip();
+  assert.equal(await app.command('rewind'), true);
+  await end(app, audio);
+  await tick(1100);
+  assert.ok(app.player().classList.contains('hidden'));
+  assert.equal(await app.command('rewind'), 'no reply');
+});
+
+test('continuous listening with no next reply closes the player too', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { buttons } = addReplies(app);
+  app.$('.continuous-button').click();
+  buttons[2].click(); // the last reply: nothing after it
+  await end(app, await app.loadClip());
+  await tick(1100);
+  assert.ok(app.player().classList.contains('hidden'));
+});
+
+test('a keyboard change while no clip is bound never overwrites saved settings', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await app.loadClip('ra-1');
+  app.$('.speed-option[data-speed="2"]').click();
+  audio.volume = 0.4;
+  const volume = app.$('.volume-input');
+  volume.value = '40';
+  volume.dispatchEvent(new app.window.Event('input', { bubbles: true }));
+  app.$('.close-button').click(); // no clip now; state is reset to defaults
+
+  volume.value = '100';
+  volume.dispatchEvent(new app.window.Event('input', { bubbles: true }));
+  app.$('.continuous-button').click(); // toggling saves only its own field
+  const saved = JSON.parse(app.window.localStorage.getItem('chatgpt-read-aloud-controls:prefs'));
+  assert.deepEqual(saved, { speed: 2, volume: 0.4, muted: false, continuous: true });
+});
+
+test('continuous listening follows a change made in another tab', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { buttons, clicked } = addReplies(app);
+  app.$('.continuous-button').click();
+  buttons[0].click();
+  const audio = await app.loadClip('ra-1');
+  // another tab turns it off while this clip plays
+  app.window.localStorage.setItem('chatgpt-read-aloud-controls:prefs', JSON.stringify({ continuous: false }));
+  await end(app, audio);
+  assert.deepEqual(clicked, ['1']);
+});
+
+test('the closed player is inert, and closing returns focus to the page', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  assert.equal(app.player().inert, true, 'inert before any clip');
+  await app.loadClip();
+  assert.equal(app.player().inert, false);
+  app.$('.speed-button').focus();
+  app.$('.close-button').click();
+  assert.equal(app.player().inert, true);
+  assert.ok(!app.player().contains(app.window.document.activeElement));
+});
+
+test('auto-advance never moves focus into the player and is not counted for the rating', async (t) => {
+  const app = await loadPlayer({ runtimeId: 'bgilonanhcpkjfeldiaalcnmilafljac' }); // the store build counts plays
+  t.after(app.close);
+  const { buttons } = addReplies(app);
+  app.$('.continuous-button').click();
+  buttons[0].click();
+  await end(app, await app.loadClip('ra-1'));
+  const plays = () => JSON.parse(app.window.localStorage.getItem('chatgpt-read-aloud-controls:rating') ?? '{}').plays;
+  const before = plays();
+  assert.equal(before, 1, 'the user-started clip counted');
+  buttons[1].focus(); // where the user is
+  await app.loadClip('ra-2'); // started by continuous listening
+  await tick(150);
+  assert.equal(app.window.document.activeElement, buttons[1]);
+  assert.equal(plays(), before);
+});
+
+test('play/pause pressed while a clip loads pauses it as soon as it arrives', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1');
+  assert.equal(await app.command('play-pause'), true);
+  const audio = app.addAudio('ra-1');
+  await app.send('SYNTHESIZE_REQUEST_COMPLETED', 'ra-1');
+  assert.equal(audio.paused, true);
+});
+
+test('loading is announced to screen readers', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1');
+  assert.equal(app.$('#playback-status').textContent, 'Loading audio');
+});
+
+test('a corrupt saved width never yields a NaN position', async (t) => {
+  const app = await loadPlayer({ geometry: '{"width":"abc","left":50,"top":40}' });
+  t.after(app.close);
+  assert.equal(app.player().style.left, '50px'); // an invalid NaN value would leave it unset
 });
