@@ -4,7 +4,7 @@
     "description": "Extension name in the Chrome Web Store and browser (max 75 chars)"
   },
   "extDescription": {
-    "message": "Jeda, langkau ±10 saat, bar carian, kelajuan (0.25–2x), kelantangan dan muat turun audio untuk Baca Kuat ChatGPT. Percuma.",
+    "message": "Jeda, langkau ±10 saat, bar carian, kelajuan (0.25–3x), kelantangan dan muat turun audio untuk Baca Kuat ChatGPT. Percuma.",
     "description": "Short description in the Chrome Web Store (max 132 chars)"
   },
   "rateTitle": {

@@ -4,7 +4,7 @@ Last updated: 05/12/2026 (v1.5.0)
 
 ## Overview
 
-ChatGPT Read Aloud with Controls is a browser extension that enhances ChatGPT's read-aloud feature with professional audio controls. This extension is committed to protecting user privacy and does not collect, store, or transmit any personal information.
+ChatGPT Read Aloud with Controls is an independent browser extension, not affiliated with or endorsed by OpenAI. It enhances ChatGPT's read-aloud feature with professional audio controls. This extension is committed to protecting user privacy and does not collect, store, or transmit any personal information.
 
 ## Data Collection
 
@@ -14,6 +14,7 @@ This extension:
 - Does not transmit any information anywhere — there are no network requests to any server other than the audio requests ChatGPT itself makes
 - Does not use cookies or any tracking mechanisms
 - Only processes audio streams from ChatGPT to provide enhanced controls
+- If you turn on continuous listening (off by default), it clicks ChatGPT's own Read aloud button on the next reply when a clip ends, so ChatGPT fetches that reply's audio exactly as if you had clicked it; it stops when there is no next reply
 - Stores three small pieces of non-personal data in chatgpt.com's site storage (`localStorage`) in your browser, none of which ever leaves your browser:
   - the audio player's on-screen position and size (numeric values only), so the player stays where you placed it
   - a count of how many clips you've played and whether you've answered the "rate this extension" prompt, so the prompt appears once and never again after you rate or dismiss it
@@ -38,7 +39,7 @@ There are no other permissions — no browsing-history access, no access to any 
 
 ### Keyboard shortcuts and media keys
 
-The extension includes a small background script. It starts briefly when the extension is installed or updated, and otherwise does work only when you press one of its keyboard shortcuts, or when the player asks which keys you've assigned so it can show them as tips while a clip loads. It looks for your open chatgpt.com tabs and tells the one with the audio to rewind, play/pause or skip forward. It reads nothing from those tabs, stores nothing, and sends nothing anywhere.
+The extension includes a small background script. It starts briefly when the extension is installed or updated, and otherwise does work only when you press one of its keyboard shortcuts, or when the player asks which keys you've assigned so it can show them as tips while a clip loads. It looks for your open chatgpt.com tabs and tells the one with the audio to rewind, play/pause or skip forward. To pick the right tab it uses only whether each tab is playing sound and when it was last used; it reads nothing from the pages, stores nothing, and sends nothing anywhere.
 
 While a clip plays, your system's media controls (media keys, headset buttons, macOS Now Playing, the Windows media overlay) show the generic title "ChatGPT Read Aloud" — never your conversation's title or text.
 

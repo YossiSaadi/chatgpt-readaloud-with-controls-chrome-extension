@@ -23,3 +23,6 @@ jobs:
       - run: pnpm type-check
       - run: pnpm lint
       - run: pnpm build
+      # _locales must be exactly what the generator writes (no hand edits, no
+      # string past the store's limits)
+      - run: python3 -I scripts/gen_locales.py . && git diff --exit-code _locales

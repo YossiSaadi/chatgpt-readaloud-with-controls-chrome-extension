@@ -514,7 +514,7 @@ test('loading is announced to screen readers', async (t) => {
   const app = await loadPlayer();
   t.after(app.close);
   await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1');
-  assert.equal(app.$('#playback-status').textContent, 'Loading audio');
+  assert.equal(app.$('#chatgpt-ra-playback-status').textContent, 'Loading audio');
 });
 
 test('a corrupt saved width never yields a NaN position', async (t) => {
@@ -612,4 +612,73 @@ test('a shortcut that arrives after the worker gave up on this tab is ignored', 
   audio.currentTime = 20;
   assert.equal(await app.command('rewind', { deadline: Date.now() - 1 }), 'no reply');
   assert.equal(audio.currentTime, 20);
+});
+
+test('every player style rule is scoped to the player, so none reaches ChatGPT', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const sheet = [...app.window.document.styleSheets].find((s) =>
+    [...s.cssRules].some((r) => r.selectorText?.includes('#custom-chatgpt-audio-player')),
+  );
+  const unscoped = [];
+  const walk = (rules) => {
+    for (const rule of rules) {
+      if (rule.cssRules && !rule.selectorText) {
+        if (!rule.name) walk(rule.cssRules); // @media, not @keyframes (which has a name)
+        continue;
+      }
+      for (const selector of rule.selectorText.split(',')) {
+        if (!selector.trim().startsWith('#custom-chatgpt-audio-player')) unscoped.push(selector.trim());
+      }
+    }
+  };
+  walk(sheet.cssRules);
+  assert.deepEqual(unscoped, []);
+  assert.equal(app.window.document.getElementById('playback-status'), null, 'no generic global ids');
+});
+
+test('the speed menu opens upward when the player is near the bottom of the window', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.loadClip();
+  const button = app.$('.speed-button');
+  button.getBoundingClientRect = () => ({ top: app.window.innerHeight - 40, bottom: app.window.innerHeight - 10 });
+  button.click();
+  assert.ok(app.$('.speed-selector').classList.contains('menu-up'));
+  button.click(); // close
+  button.getBoundingClientRect = () => ({ top: 10, bottom: 40 });
+  button.click();
+  assert.ok(!app.$('.speed-selector').classList.contains('menu-up'));
+});
+
+test('the player can be resized from the keyboard, within its limits', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.loadClip();
+  const handle = app.$('.resize-handle');
+  assert.equal(handle.getAttribute('role'), 'slider');
+  app.player().getBoundingClientRect = () => ({ width: 400 });
+  app.key(handle, 'ArrowRight');
+  assert.equal(app.player().style.width, '420px');
+  app.key(handle, 'End');
+  assert.equal(app.player().style.width, '720px');
+  app.key(handle, 'Home');
+  assert.equal(app.player().style.width, '320px');
+  assert.match(app.window.localStorage.getItem('chatgpt-read-aloud-controls:geometry'), /"width":320/);
+});
+
+test('Escape closes the speed menu first, then the player', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.loadClip();
+  const button = app.$('.speed-button');
+  button.focus();
+  app.key(button, 'Enter');
+  button.click();
+  assert.ok(app.$('.speed-selector').classList.contains('open'));
+  app.key(app.window.document.activeElement, 'Escape');
+  assert.ok(!app.$('.speed-selector').classList.contains('open'));
+  assert.ok(!app.player().classList.contains('hidden'));
+  app.key(app.window.document.activeElement, 'Escape');
+  assert.ok(app.player().classList.contains('hidden'));
 });

@@ -1,5 +1,12 @@
 # Chrome Web Store Summary
 
+## What's New in 1.5.0
+
+- Continuous listening: turn on ≡▶ in the player and the next reply plays when a clip ends (off by default).
+- Speeds up to 3x, and your speed, volume and mute are remembered between clips.
+- The player is in your ChatGPT language (52 languages), works fully from the keyboard, and fits narrow windows.
+- Fixes: the player closes by itself when a clip ends, and the closed player no longer sits in the Tab order.
+
 ## What's New in 1.4.0
 
 - Keyboard shortcuts: rewind 10s, play/pause, forward 10s — from any tab, or from any app when set to Global at chrome://extensions/shortcuts.
@@ -23,40 +30,32 @@
 
 ## Short Description (132 characters max)
 
-Enhanced ChatGPT audio player with advanced controls, speed adjustment, and seamless playback management.
+Pause, skip ±10s, seek, change speed (0.25–3x), adjust volume and download audio for ChatGPT Read Aloud. Free and private.
 
-## Detailed Description
+## Detailed Description (plain text — the store shows no Markdown)
 
-**Transform your ChatGPT read-aloud experience with professional audio controls!**
+Add real playback controls to ChatGPT's Read Aloud.
 
-Replace ChatGPT's basic audio with a beautiful, fully-featured player that gives you complete control over your listening experience.
+ChatGPT on the web only gives you Play and Stop for Read Aloud. This extension adds a floating player with the controls you'd expect from any audio app:
 
-## Key Features
+- Play and pause without losing your place
+- Skip 10 seconds back or forward
+- Click-to-seek progress bar
+- Playback speed from 0.25x to 3x, remembered between clips
+- Volume and mute
+- Continuous listening: the next reply plays when a clip ends (off by default)
+- Download the audio as an .aac file
+- Keyboard shortcuts that work from any tab: rewind 10s Alt+Shift+J, play/pause Alt+Shift+K, forward 10s Alt+Shift+L (Ctrl instead of Alt on Mac)
+- Media keys and headset buttons control the player
+- Instant replay of messages you've already played, no page refresh needed
+- Movable, resizable player that remembers its position
+- In your ChatGPT language (52 languages), on light and dark themes
 
-**🎵 Enhanced Audio Player**
-• Floating interface with instant loading
-• Play/pause, -10/+10 skip controls
-• Variable speed (0.25x to 3x), remembered between clips
-• Click-to-seek progress bar
-• Volume control with mute
-• Download the audio as a file
-• Instant replay of messages you've already played
-• Movable & resizable player that remembers its position
+How it works: open ChatGPT, click Read Aloud on any message, and the player appears. No setup.
 
-**🔒 Privacy First**
-• No data collection - runs locally
-• Keyboard shortcuts & media keys - even from another app
-• Minimal permissions - only monitors ChatGPT audio
-• Open source & fully auditable
+Privacy first: no data collection, no analytics, everything runs locally in your browser. The only permission is access to chatgpt.com. Open source on GitHub (MIT).
 
-## How It Works
-
-1. Go to ChatGPT
-2. Click any read-aloud button
-3. Enhanced player appears instantly
-4. Enjoy professional audio controls!
-
-**No setup required** - just install and start using better audio controls immediately.
+Not affiliated with or endorsed by OpenAI.
 
 ---
 
