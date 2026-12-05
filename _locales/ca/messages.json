@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "Aquest clip ja no és a la memòria. Torna a carregar la pàgina per tornar-lo a escoltar.",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "Continua reproduint les respostes següents",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

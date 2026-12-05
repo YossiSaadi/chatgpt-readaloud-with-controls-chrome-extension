@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "Dette klip er ikke længere i hukommelsen. Genindlæs siden for at høre det igen.",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "Fortsæt med at afspille de næste svar",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

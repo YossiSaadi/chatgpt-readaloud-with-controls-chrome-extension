@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "Klippet finns inte längre i minnet. Läs in sidan igen för att höra det på nytt.",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "Fortsätt spela upp nästa svar",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

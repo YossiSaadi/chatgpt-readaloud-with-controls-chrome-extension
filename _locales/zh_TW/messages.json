@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "此片段已不在記憶體中。請重新載入頁面以再次收聽。",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "繼續播放後續回覆",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

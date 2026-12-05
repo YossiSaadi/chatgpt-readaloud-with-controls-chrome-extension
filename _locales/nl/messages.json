@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "Deze clip staat niet meer in het geheugen. Laad de pagina opnieuw om hem nog eens te horen.",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "Volgende antwoorden blijven afspelen",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

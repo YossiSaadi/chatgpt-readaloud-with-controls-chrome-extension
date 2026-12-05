@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "Tämä leike ei ole enää muistissa. Lataa sivu uudelleen kuullaksesi sen uudestaan.",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "Jatka seuraavien vastausten toistoa",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

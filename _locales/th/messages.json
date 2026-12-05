@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "คลิปนี้ไม่อยู่ในหน่วยความจำแล้ว โหลดหน้านี้ใหม่เพื่อฟังอีกครั้ง",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "เล่นคำตอบถัดไปต่อเนื่อง",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

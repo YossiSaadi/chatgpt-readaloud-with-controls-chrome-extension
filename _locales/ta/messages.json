@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "இந்தக் கிளிப் இனி நினைவகத்தில் இல்லை. மீண்டும் கேட்கப் பக்கத்தை மீண்டும் ஏற்றவும்.",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "அடுத்த பதில்களையும் தொடர்ந்து இயக்கு",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

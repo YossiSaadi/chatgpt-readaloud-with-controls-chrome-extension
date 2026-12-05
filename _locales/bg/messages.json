@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "Този откъс вече не е в паметта. Презаредете страницата, за да го чуете отново.",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "Продължаване със следващите отговори",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

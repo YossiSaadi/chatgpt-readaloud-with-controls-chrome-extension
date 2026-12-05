@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "Dieser Clip ist nicht mehr im Speicher. Lade die Seite neu, um ihn erneut anzuhören.",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "Nächste Antworten weiter abspielen",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

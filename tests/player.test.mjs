@@ -344,3 +344,70 @@ test('a replay of a dropped clip shows the reload hint', async (t) => {
   assert.ok(app.shown('.error-message'));
   assert.match(app.$('.error-text').textContent, /Reload the page/);
 });
+
+// Two replies, each with ChatGPT's own Read aloud button (label in the page's
+// language; the player never hard-codes it)
+function addReplies(app, label = 'הקראה בקול') {
+  const doc = app.window.document;
+  const buttons = [1, 2, 3].map((n) => {
+    const turn = doc.createElement('div');
+    const copy = doc.createElement('button');
+    copy.setAttribute('aria-label', 'Copy');
+    const read = doc.createElement('button');
+    read.setAttribute('aria-label', label);
+    read.dataset.reply = String(n);
+    turn.append(copy, read);
+    doc.body.insertBefore(turn, app.player());
+    return read;
+  });
+  const clicked = [];
+  for (const button of buttons) button.addEventListener('click', () => clicked.push(button.dataset.reply));
+  return { buttons, clicked };
+}
+
+const end = async (app, audio) => {
+  Object.defineProperty(audio, 'ended', { configurable: true, get: () => true });
+  audio.dispatchEvent(new app.window.Event('ended'));
+  await tick();
+};
+
+test('continuous listening: when on, the next reply starts after a clip ends', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { buttons, clicked } = addReplies(app);
+  app.$('.continuous-button').click();
+  assert.equal(app.$('.continuous-button').getAttribute('aria-pressed'), 'true');
+
+  buttons[0].click(); // the user starts reply 1
+  const audio = await app.loadClip('ra-1');
+  await end(app, audio);
+  assert.deepEqual(clicked, ['1', '2']);
+
+  // reply 2 plays, then 3, then there is nothing after it
+  await end(app, await app.loadClip('ra-2'));
+  assert.deepEqual(clicked, ['1', '2', '3']);
+  await end(app, await app.loadClip('ra-3'));
+  assert.deepEqual(clicked, ['1', '2', '3']);
+});
+
+test('continuous listening is off by default and remembered when turned on', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { buttons, clicked } = addReplies(app);
+  buttons[0].click();
+  await end(app, await app.loadClip('ra-1'));
+  assert.deepEqual(clicked, ['1'], 'off: nothing else starts');
+
+  app.$('.continuous-button').click();
+  assert.equal(JSON.parse(app.window.localStorage.getItem('chatgpt-read-aloud-controls:prefs')).continuous, true);
+});
+
+test('continuous listening ignores clips not started from a page button', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { clicked } = addReplies(app);
+  app.$('.continuous-button').click();
+  // e.g. started long after the last click: no source to continue from
+  await end(app, await app.loadClip('ra-1'));
+  assert.deepEqual(clicked, []);
+});

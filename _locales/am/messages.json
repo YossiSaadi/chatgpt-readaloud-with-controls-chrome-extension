@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "ይህ ቅንጥብ ከአሁን በኋላ በማህደረ ትውስታ ውስጥ የለም። እንደገና ለመስማት ገጹን ዳግም ይጫኑ።",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "ቀጣዮቹን ምላሾች ማጫወት ቀጥል",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

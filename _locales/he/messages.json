@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "הקטע הזה כבר לא נמצא בזיכרון. יש לטעון מחדש את הדף כדי לשמוע אותו שוב.",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "המשך הפעלה של התשובות הבאות",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

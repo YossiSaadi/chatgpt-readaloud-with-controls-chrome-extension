@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "ಈ ಕ್ಲಿಪ್ ಈಗ ಮೆಮೊರಿಯಲ್ಲಿ ಇಲ್ಲ. ಮತ್ತೆ ಕೇಳಲು ಪುಟವನ್ನು ರೀಲೋಡ್ ಮಾಡಿ.",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "ಮುಂದಿನ ಉತ್ತರಗಳನ್ನೂ ಪ್ಲೇ ಮಾಡುತ್ತಿರಿ",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

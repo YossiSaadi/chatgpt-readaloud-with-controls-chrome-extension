@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "Acest clip nu mai este în memorie. Reîncarcă pagina ca să-l asculți din nou.",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "Continuă redarea răspunsurilor următoare",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

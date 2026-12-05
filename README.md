@@ -318,6 +318,7 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 
 ### Unreleased
 
+- **Continuous listening**: turn on the ≡▶ button in the player and, when a reply finishes, the next reply starts by itself — a long chat plays like an audiobook. Off by default; your choice is remembered.
 - Speed and volume (and mute) are remembered for the next clip.
 - Faster speeds: 2.5x and 3x.
 - Read aloud on a message whose audio was dropped from memory (after about 48 MB of clips) now says to reload the page, instead of silently playing nothing.
