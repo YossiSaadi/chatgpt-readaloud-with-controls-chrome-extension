@@ -94,6 +94,17 @@ test('skips sleeping tabs and does not wait on a tab that never answers', async 
   assert.deepEqual(worker.sent.map((s) => s.tabId), [3, 4]);
 });
 
+test('a busy playing tab is not skipped in favour of another tab', async () => {
+  const worker = loadWorker(
+    [{ id: 1, audible: true }, { id: 2, lastAccessed: 999 }],
+    (tab) => (tab.id === 1 ? new Promise(() => {}) : true),
+  );
+  await worker.press('play-pause');
+  await new Promise((resolve) => setTimeout(resolve, 1600));
+  for (let i = 0; i < 10; i++) await setImmediate();
+  assert.deepEqual(worker.sent.map((s) => s.tabId), [1]);
+});
+
 test('does nothing when no ChatGPT tab is open', async () => {
   const worker = loadWorker([], () => true);
   await worker.press('rewind');

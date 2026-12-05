@@ -34,7 +34,8 @@ function loadInterceptor(fetch) {
     getElementById: (id) => elements.find((element) => element.id === id),
     createElement: () => {
       const element = {
-        src: '', style: {}, dataset: {}, isConnected: false,
+        src: '', style: {}, dataset: {}, isConnected: false, paused: false,
+        pause() { this.paused = true; },
         remove() { elements.splice(elements.indexOf(this), 1); this.isConnected = false; },
       };
       return element;
@@ -265,6 +266,15 @@ test('closing the player while loading keeps the clip but never plays it', async
   assert.equal(app.messages.length, 2); // replayable later
 });
 
+test('a cancel that arrives just after the clip started stops it', async () => {
+  const app = loadInterceptor(async () => audioResponse());
+  await app.window.fetch(synthesizeUrl('m1')); // finished and playing
+  const element = app.elements[0];
+  app.cancel('ra-1'); // the user pressed × a moment earlier
+  assert.equal(element.paused, true);
+  assert.equal(app.elements.length, 0);
+});
+
 test('a cancel for an older request does not stop the current one', async () => {
   const slow = slowAudio();
   const app = loadInterceptor(async () => slow.response);
@@ -294,6 +304,12 @@ test('flags an aborted request so the player can close quietly', async () => {
   const app = loadInterceptor(async () => { throw abort; });
   await assert.rejects(app.window.fetch(synthesizeUrl('m1')));
   assert.equal(app.messages.at(-1).aborted, true);
+
+  // ...and when the abort cuts off the download midway
+  const body = new ReadableStream({ start(controller) { controller.error(abort); } });
+  const midway = loadInterceptor(async () => new Response(body, { headers: { 'content-type': 'audio/aac' } }));
+  await assert.rejects(midway.window.fetch(synthesizeUrl('m1')));
+  assert.equal(midway.messages.at(-1).aborted, true);
 });
 
 test('keeps any number of small clips (no count cap)', async () => {

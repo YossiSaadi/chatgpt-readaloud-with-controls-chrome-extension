@@ -9,8 +9,12 @@
 // Querying by URL needs only our existing chatgpt.com host permission.
 
 const CHATGPT_TABS = 'https://chatgpt.com/*';
-// A tab that doesn't answer in time (e.g. frozen) is skipped
+// A tab that doesn't answer in time (e.g. frozen) is skipped. The playing tab
+// gets longer (its page may be busy streaming a reply), and if it still doesn't
+// answer we stop there rather than act on another tab's clip as well.
 const REPLY_TIMEOUT_MS = 300;
+const AUDIBLE_REPLY_TIMEOUT_MS = 1500;
+const TIMED_OUT = Symbol('timed out');
 
 chrome.commands.onCommand.addListener((command) => {
   void sendToPlayer(command);
@@ -29,11 +33,14 @@ async function sendToPlayer(command: string): Promise<void> {
     if (tab.id === undefined || tab.discarded || (tab as { frozen?: boolean }).frozen) continue;
     try {
       // The content script replies true only if it has a clip, or one loading
+      const audible = tab.audible === true;
       const handled = await Promise.race([
         chrome.tabs.sendMessage(tab.id, { command }, { frameId: 0 }),
-        new Promise((resolve) => setTimeout(resolve, REPLY_TIMEOUT_MS)),
+        new Promise((resolve) =>
+          setTimeout(() => resolve(TIMED_OUT), audible ? AUDIBLE_REPLY_TIMEOUT_MS : REPLY_TIMEOUT_MS),
+        ),
       ]);
-      if (handled === true) return;
+      if (handled === true || (handled === TIMED_OUT && audible)) return;
     } catch {
       // No content script there (opened before install/update)
     }

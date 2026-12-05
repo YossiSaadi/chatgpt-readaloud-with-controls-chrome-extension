@@ -198,11 +198,18 @@ class ChatGPTReadAloudController {
             // ChatGPT's own Stop (or a newer request) cancelled it: not an error
             this.stopAudio();
           } else {
-            this.handleAudioError("Couldn't load the audio. Try Read aloud again.");
+            this.failLoading();
           }
           break;
       }
     });
+  }
+
+  // Loading ended without a clip: say so, and stop claiming shortcut commands
+  // for this tab
+  private failLoading(): void {
+    this.pendingRequestId = null;
+    this.handleAudioError("Couldn't load the audio. Try Read aloud again.");
   }
 
   // The interceptor creates the element and sets its blob URL before it posts
@@ -215,6 +222,7 @@ class ChatGPTReadAloudController {
     // can't get our player bound to it (defense-in-depth; see red-team notes)
     if (!audio || audio.dataset.requestId !== requestId || !audio.src.startsWith('blob:')) {
       debugLog('[ChatGPT Read Aloud Controller]: No audio element for request', requestId);
+      this.failLoading();
       return;
     }
     this.hijackAudioElement(audio);

@@ -195,7 +195,7 @@ Runs in the page's MAIN world at `document_start` and patches `window.fetch`. Wh
 - Buffers the real `audio/aac` response into a Blob and plays it through a hidden `<audio>` element the player UI controls
 - Waits for the real audio download to finish before handing ChatGPT's own code a ~0.2s silent clip, so native playback cleanup cannot cut off that download
 - Notifies the content script via `window.postMessage` (request started / completed / failed)
-- Keeps the last 20 clips (up to 48 MB) per message. ChatGPT replays a message from memory without a new request — and the copy it keeps is the silent clip — so when ChatGPT starts playback right after a click in a message we hold, with no request sent, the interceptor replays the real clip. Detection is by behavior, not button labels, so it works in every UI language
+- Keeps recent clips per message, up to 48 MB in total (least recently used go first). ChatGPT replays a message from memory without a new request — and the copy it keeps is the silent clip — so when ChatGPT starts playback right after a click in a message we hold, with no request sent, the interceptor replays the real clip. Detection is by behavior, not button labels, so it works in every UI language
 
 This replaced the old `<audio>`-element hijacking (ChatGPT's own audio element is detached from the page, so there is nothing to hijack) and the old `webRequest` background worker (the extension has no `webRequest` permission).
 

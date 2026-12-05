@@ -187,8 +187,16 @@ function replayFromCache(messageId: string): void {
 // forge this message too, but it can only stop audio.
 window.addEventListener('message', (event: MessageEvent) => {
   if (event.source !== window || event.data?.source !== MESSAGE_SOURCE) return;
-  if (event.data.type === 'CANCEL_PLAYBACK' && event.data.requestId === latestRequestId) {
-    latestRequestId = null;
+  if (event.data.type !== 'CANCEL_PLAYBACK') return;
+  const { requestId } = event.data;
+  if (requestId === latestRequestId) latestRequestId = null;
+  // The download may have finished (and started playing) just before this
+  // message was delivered: stop that clip too
+  const audio = document.getElementById(AUDIO_ELEMENT_ID) as HTMLAudioElement | null;
+  if (audio && audio.dataset.requestId === requestId) {
+    audio.pause();
+    if (audio.src.startsWith('blob:')) URL.revokeObjectURL(audio.src);
+    audio.remove();
   }
 });
 
