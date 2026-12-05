@@ -745,11 +745,6 @@ class ChatGPTReadAloudController {
                   ).join('')}
                 </ul>
               </div>
-              <button class="continuous-button" type="button" aria-pressed="false" aria-label="${continuousLabel}" title="${continuousLabel}">
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path d="M3 6h12v2H3zm0 4h12v2H3zm0 4h8v2H3zm13-1v8l6-4z"/>
-                </svg>
-              </button>
               <button class="download-button pending" type="button" aria-disabled="true" aria-label="${downloadPending}" title="${downloadPending}">
                 <svg class="download-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/>
@@ -805,6 +800,14 @@ class ChatGPTReadAloudController {
             <input type="range" class="volume-input" min="0" max="100" value="100" aria-label="${esc(t('pVolume', 'Volume'))}" aria-describedby="chatgpt-ra-volume-description">
             <div id="chatgpt-ra-volume-description" class="sr-only">${esc(t('pVolumeHint', 'Use the left and right arrow keys to adjust the volume'))}</div>
           </section>
+          <!-- Continuous listening: a labelled switch, in plain sight -->
+          <button class="continuous-button" type="button" aria-pressed="false">
+            <svg class="continuous-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M3 6h12v2H3zm0 4h12v2H3zm0 4h8v2H3zm13-1v8l6-4z"/>
+            </svg>
+            <span class="continuous-label">${continuousLabel}</span>
+            <span class="continuous-switch" aria-hidden="true"><span class="continuous-knob"></span></span>
+          </button>
           <div class="error-message" role="alert" style="display: none;" aria-live="assertive">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="color: #ef4444;" aria-hidden="true">
               <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>
@@ -888,6 +891,8 @@ class ChatGPTReadAloudController {
       #custom-chatgpt-audio-player .player-header .download-button,
       #custom-chatgpt-audio-player .player-header .close-button {
         cursor: pointer;
+        height: 28px;
+        box-sizing: border-box;
       }
 
       #custom-chatgpt-audio-player .resize-handle {
@@ -1101,6 +1106,8 @@ class ChatGPTReadAloudController {
       }
 
       #custom-chatgpt-audio-player .speed-button {
+        height: 28px; /* same height as the other header buttons */
+        box-sizing: border-box;
         background: rgba(255, 255, 255, 0.1);
         border: 1px solid rgba(255, 255, 255, 0.2);
         color: #fff;
@@ -1261,28 +1268,72 @@ class ChatGPTReadAloudController {
         color: #fff;
       }
 
+      /* Continuous listening: a pill with a switch, its own row */
       #custom-chatgpt-audio-player .continuous-button {
-        display: inline-flex;
+        display: flex;
         align-items: center;
-        justify-content: center;
-        width: 28px;
-        height: 28px;
-        background: none;
-        border: none;
-        color: #e0e0e0;
-        border-radius: 4px;
+        gap: 8px;
+        margin: 2px auto 0;
+        max-width: 100%;
+        padding: 6px 10px 6px 12px;
+        border: 1px solid rgba(255, 255, 255, 0.25);
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.08);
+        color: #fff;
+        font-size: 13px;
+        font-weight: 500;
         cursor: pointer;
-        transition: color 0.2s, background-color 0.2s;
+        transition: background-color 0.2s, border-color 0.2s;
       }
 
       #custom-chatgpt-audio-player .continuous-button:hover {
-        color: #fff;
+        background: rgba(255, 255, 255, 0.16);
       }
 
-      /* Filled when on, so it never reads as disabled on a light page */
+      #custom-chatgpt-audio-player .continuous-label {
+        text-align: start;
+      }
+
+      #custom-chatgpt-audio-player .continuous-switch {
+        position: relative;
+        flex: none;
+        width: 30px;
+        height: 18px;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.3);
+        transition: background-color 0.2s;
+      }
+
+      #custom-chatgpt-audio-player .continuous-knob {
+        position: absolute;
+        top: 2px;
+        inset-inline-start: 2px;
+        width: 14px;
+        height: 14px;
+        border-radius: 50%;
+        background: #fff;
+        transition: inset-inline-start 0.2s;
+      }
+
+      /* On: filled, so it never reads as disabled on a light page */
       #custom-chatgpt-audio-player .continuous-button[aria-pressed='true'] {
-        color: #fff;
-        background: #10a37f;
+        background: rgba(16, 163, 127, 0.9);
+        border-color: #10a37f;
+      }
+
+      #custom-chatgpt-audio-player .continuous-button[aria-pressed='true'] .continuous-switch {
+        background: rgba(255, 255, 255, 0.45);
+      }
+
+      #custom-chatgpt-audio-player .continuous-button[aria-pressed='true'] .continuous-knob {
+        inset-inline-start: 14px;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        #custom-chatgpt-audio-player .continuous-knob,
+        #custom-chatgpt-audio-player .continuous-switch {
+          transition: none;
+        }
       }
 
       #custom-chatgpt-audio-player .download-button {
