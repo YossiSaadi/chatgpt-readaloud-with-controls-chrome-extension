@@ -31,10 +31,6 @@
     "message": "Umabante nang 10 segundo",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
   },
-  "pTitle": {
-    "message": "ChatGPT Audio Player",
-    "description": "Player UI. English: ChatGPT Audio Player"
-  },
   "pRegion": {
     "message": "Mga kontrol ng audio player",
     "description": "Player UI. English: Audio player controls"

@@ -31,10 +31,6 @@
     "message": "Pirmyn 10 sekundžių",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
   },
-  "pTitle": {
-    "message": "ChatGPT garso grotuvas",
-    "description": "Player UI. English: ChatGPT Audio Player"
-  },
   "pRegion": {
     "message": "Garso grotuvo valdikliai",
     "description": "Player UI. English: Audio player controls"

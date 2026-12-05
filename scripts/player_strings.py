@@ -1,7 +1,6 @@
 """Player UI strings per locale, merged into _locales by gen_locales.py."""
 PLAYER = {
     "en": {
-        "pTitle": "ChatGPT Audio Player",
         "pRegion": "Audio player controls",
         "pControls": "Playback controls",
         "pSpeed": "Playback speed",
@@ -32,7 +31,6 @@ PLAYER = {
         "pAutoplay": "Autoplay",
     },
     "am": {
-        "pTitle": "ChatGPT የድምፅ ማጫወቻ",
         "pRegion": "የድምፅ ማጫወቻ መቆጣጠሪያዎች",
         "pControls": "የማጫወት መቆጣጠሪያዎች",
         "pSpeed": "የማጫወት ፍጥነት",
@@ -63,7 +61,6 @@ PLAYER = {
         "pAutoplay": "ራስ-አጫውት",
     },
     "ar": {
-        "pTitle": "مشغّل الصوت لـ ChatGPT",
         "pRegion": "عناصر التحكم في مشغّل الصوت",
         "pControls": "عناصر التحكم في التشغيل",
         "pSpeed": "سرعة التشغيل",
@@ -94,7 +91,6 @@ PLAYER = {
         "pAutoplay": "تشغيل تلقائي",
     },
     "bg": {
-        "pTitle": "ChatGPT аудиоплейър",
         "pRegion": "Контроли на аудиоплейъра",
         "pControls": "Контроли за възпроизвеждане",
         "pSpeed": "Скорост на възпроизвеждане",
@@ -125,7 +121,6 @@ PLAYER = {
         "pAutoplay": "Автопускане",
     },
     "bn": {
-        "pTitle": "ChatGPT অডিও প্লেয়ার",
         "pRegion": "অডিও প্লেয়ার নিয়ন্ত্রণ",
         "pControls": "প্লেব্যাক নিয়ন্ত্রণ",
         "pSpeed": "প্লেব্যাকের গতি",
@@ -156,7 +151,6 @@ PLAYER = {
         "pAutoplay": "অটোপ্লে",
     },
     "ca": {
-        "pTitle": "Reproductor d'àudio de ChatGPT",
         "pRegion": "Controls del reproductor d'àudio",
         "pControls": "Controls de reproducció",
         "pSpeed": "Velocitat de reproducció",
@@ -187,7 +181,6 @@ PLAYER = {
         "pAutoplay": "Autoreproducció",
     },
     "cs": {
-        "pTitle": "Zvukový přehrávač ChatGPT",
         "pRegion": "Ovládání zvukového přehrávače",
         "pControls": "Ovládání přehrávání",
         "pSpeed": "Rychlost přehrávání",
@@ -218,7 +211,6 @@ PLAYER = {
         "pAutoplay": "Autopřehrávání",
     },
     "da": {
-        "pTitle": "ChatGPT-lydafspiller",
         "pRegion": "Betjening af lydafspilleren",
         "pControls": "Afspilningsknapper",
         "pSpeed": "Afspilningshastighed",
@@ -249,7 +241,6 @@ PLAYER = {
         "pAutoplay": "Autoafspil",
     },
     "de": {
-        "pTitle": "ChatGPT-Audioplayer",
         "pRegion": "Steuerung des Audioplayers",
         "pControls": "Wiedergabesteuerung",
         "pSpeed": "Wiedergabegeschwindigkeit",
@@ -280,7 +271,6 @@ PLAYER = {
         "pAutoplay": "Autoplay",
     },
     "el": {
-        "pTitle": "Πρόγραμμα αναπαραγωγής ήχου ChatGPT",
         "pRegion": "Στοιχεία ελέγχου προγράμματος αναπαραγωγής ήχου",
         "pControls": "Στοιχεία ελέγχου αναπαραγωγής",
         "pSpeed": "Ταχύτητα αναπαραγωγής",
@@ -311,7 +301,6 @@ PLAYER = {
         "pAutoplay": "Αυτόματη αναπαραγωγή",
     },
     "es": {
-        "pTitle": "Reproductor de audio de ChatGPT",
         "pRegion": "Controles del reproductor de audio",
         "pControls": "Controles de reproducción",
         "pSpeed": "Velocidad de reproducción",
@@ -342,7 +331,6 @@ PLAYER = {
         "pAutoplay": "Autorreproducción",
     },
     "et": {
-        "pTitle": "ChatGPT helimängija",
         "pRegion": "Helimängija juhtnupud",
         "pControls": "Taasesituse juhtnupud",
         "pSpeed": "Taasesituse kiirus",
@@ -373,7 +361,6 @@ PLAYER = {
         "pAutoplay": "Automaatesitus",
     },
     "fa": {
-        "pTitle": "پخش‌کننده صوتی ChatGPT",
         "pRegion": "کنترل‌های پخش‌کننده صوتی",
         "pControls": "کنترل‌های پخش",
         "pSpeed": "سرعت پخش",
@@ -404,7 +391,6 @@ PLAYER = {
         "pAutoplay": "پخش خودکار",
     },
     "fi": {
-        "pTitle": "ChatGPT-äänisoitin",
         "pRegion": "Äänisoittimen säätimet",
         "pControls": "Toiston säätimet",
         "pSpeed": "Toistonopeus",
@@ -435,7 +421,6 @@ PLAYER = {
         "pAutoplay": "Automaattitoisto",
     },
     "fil": {
-        "pTitle": "ChatGPT Audio Player",
         "pRegion": "Mga kontrol ng audio player",
         "pControls": "Mga kontrol sa pag-play",
         "pSpeed": "Bilis ng pag-play",
@@ -466,7 +451,6 @@ PLAYER = {
         "pAutoplay": "Autoplay",
     },
     "fr": {
-        "pTitle": "Lecteur audio ChatGPT",
         "pRegion": "Commandes du lecteur audio",
         "pControls": "Commandes de lecture",
         "pSpeed": "Vitesse de lecture",
@@ -497,7 +481,6 @@ PLAYER = {
         "pAutoplay": "Lecture auto",
     },
     "gu": {
-        "pTitle": "ChatGPT ઑડિયો પ્લેયર",
         "pRegion": "ઑડિયો પ્લેયર નિયંત્રણો",
         "pControls": "પ્લેબેક નિયંત્રણો",
         "pSpeed": "પ્લેબેક ઝડપ",
@@ -528,7 +511,6 @@ PLAYER = {
         "pAutoplay": "ઑટોપ્લે",
     },
     "he": {
-        "pTitle": "נגן האודיו של ChatGPT",
         "pRegion": "פקדי נגן האודיו",
         "pControls": "פקדי הפעלה",
         "pSpeed": "מהירות הפעלה",
@@ -559,7 +541,6 @@ PLAYER = {
         "pAutoplay": "ניגון אוטומטי",
     },
     "hi": {
-        "pTitle": "ChatGPT ऑडियो प्लेयर",
         "pRegion": "ऑडियो प्लेयर नियंत्रण",
         "pControls": "प्लेबैक नियंत्रण",
         "pSpeed": "प्लेबैक गति",
@@ -590,7 +571,6 @@ PLAYER = {
         "pAutoplay": "ऑटोप्ले",
     },
     "hr": {
-        "pTitle": "ChatGPT audio player",
         "pRegion": "Kontrole audio playera",
         "pControls": "Kontrole reprodukcije",
         "pSpeed": "Brzina reprodukcije",
@@ -621,7 +601,6 @@ PLAYER = {
         "pAutoplay": "Autoreprodukcija",
     },
     "hu": {
-        "pTitle": "ChatGPT hanglejátszó",
         "pRegion": "Hanglejátszó vezérlői",
         "pControls": "Lejátszásvezérlők",
         "pSpeed": "Lejátszási sebesség",
@@ -652,7 +631,6 @@ PLAYER = {
         "pAutoplay": "Automatikus lejátszás",
     },
     "id": {
-        "pTitle": "Pemutar Audio ChatGPT",
         "pRegion": "Kontrol pemutar audio",
         "pControls": "Kontrol pemutaran",
         "pSpeed": "Kecepatan pemutaran",
@@ -683,7 +661,6 @@ PLAYER = {
         "pAutoplay": "Putar otomatis",
     },
     "it": {
-        "pTitle": "Lettore audio ChatGPT",
         "pRegion": "Controlli del lettore audio",
         "pControls": "Controlli di riproduzione",
         "pSpeed": "Velocità di riproduzione",
@@ -714,7 +691,6 @@ PLAYER = {
         "pAutoplay": "Autoplay",
     },
     "ja": {
-        "pTitle": "ChatGPT オーディオプレーヤー",
         "pRegion": "オーディオプレーヤーのコントロール",
         "pControls": "再生コントロール",
         "pSpeed": "再生速度",
@@ -745,7 +721,6 @@ PLAYER = {
         "pAutoplay": "自動再生",
     },
     "kn": {
-        "pTitle": "ChatGPT ಆಡಿಯೋ ಪ್ಲೇಯರ್",
         "pRegion": "ಆಡಿಯೋ ಪ್ಲೇಯರ್ ನಿಯಂತ್ರಣಗಳು",
         "pControls": "ಪ್ಲೇಬ್ಯಾಕ್ ನಿಯಂತ್ರಣಗಳು",
         "pSpeed": "ಪ್ಲೇಬ್ಯಾಕ್ ವೇಗ",
@@ -776,7 +751,6 @@ PLAYER = {
         "pAutoplay": "ಸ್ವಯಂಪ್ಲೇ",
     },
     "ko": {
-        "pTitle": "ChatGPT 오디오 플레이어",
         "pRegion": "오디오 플레이어 컨트롤",
         "pControls": "재생 컨트롤",
         "pSpeed": "재생 속도",
@@ -807,7 +781,6 @@ PLAYER = {
         "pAutoplay": "자동재생",
     },
     "lt": {
-        "pTitle": "ChatGPT garso grotuvas",
         "pRegion": "Garso grotuvo valdikliai",
         "pControls": "Atkūrimo valdikliai",
         "pSpeed": "Atkūrimo greitis",
@@ -838,7 +811,6 @@ PLAYER = {
         "pAutoplay": "Automatinis leidimas",
     },
     "lv": {
-        "pTitle": "ChatGPT audio atskaņotājs",
         "pRegion": "Audio atskaņotāja vadīklas",
         "pControls": "Atskaņošanas vadīklas",
         "pSpeed": "Atskaņošanas ātrums",
@@ -869,7 +841,6 @@ PLAYER = {
         "pAutoplay": "Autoatskaņošana",
     },
     "ml": {
-        "pTitle": "ChatGPT ഓഡിയോ പ്ലെയർ",
         "pRegion": "ഓഡിയോ പ്ലെയർ നിയന്ത്രണങ്ങൾ",
         "pControls": "പ്ലേബാക്ക് നിയന്ത്രണങ്ങൾ",
         "pSpeed": "പ്ലേബാക്ക് വേഗത",
@@ -900,7 +871,6 @@ PLAYER = {
         "pAutoplay": "ഓട്ടോപ്ലേ",
     },
     "mr": {
-        "pTitle": "ChatGPT ऑडिओ प्लेअर",
         "pRegion": "ऑडिओ प्लेअर नियंत्रणे",
         "pControls": "प्लेबॅक नियंत्रणे",
         "pSpeed": "प्लेबॅक वेग",
@@ -931,7 +901,6 @@ PLAYER = {
         "pAutoplay": "ऑटोप्ले",
     },
     "ms": {
-        "pTitle": "Pemain Audio ChatGPT",
         "pRegion": "Kawalan pemain audio",
         "pControls": "Kawalan main balik",
         "pSpeed": "Kelajuan main balik",
@@ -962,7 +931,6 @@ PLAYER = {
         "pAutoplay": "Automain",
     },
     "nl": {
-        "pTitle": "ChatGPT-audiospeler",
         "pRegion": "Bediening van de audiospeler",
         "pControls": "Afspeelbediening",
         "pSpeed": "Afspeelsnelheid",
@@ -993,7 +961,6 @@ PLAYER = {
         "pAutoplay": "Autoplay",
     },
     "no": {
-        "pTitle": "ChatGPT-lydspiller",
         "pRegion": "Kontroller for lydspilleren",
         "pControls": "Avspillingskontroller",
         "pSpeed": "Avspillingshastighet",
@@ -1024,7 +991,6 @@ PLAYER = {
         "pAutoplay": "Autoavspilling",
     },
     "pl": {
-        "pTitle": "Odtwarzacz audio ChatGPT",
         "pRegion": "Sterowanie odtwarzaczem audio",
         "pControls": "Sterowanie odtwarzaniem",
         "pSpeed": "Prędkość odtwarzania",
@@ -1055,7 +1021,6 @@ PLAYER = {
         "pAutoplay": "Autoodtwarzanie",
     },
     "pt_BR": {
-        "pTitle": "Player de áudio do ChatGPT",
         "pRegion": "Controles do player de áudio",
         "pControls": "Controles de reprodução",
         "pSpeed": "Velocidade de reprodução",
@@ -1086,7 +1051,6 @@ PLAYER = {
         "pAutoplay": "Reprodução automática",
     },
     "pt_PT": {
-        "pTitle": "Leitor de áudio do ChatGPT",
         "pRegion": "Controlos do leitor de áudio",
         "pControls": "Controlos de reprodução",
         "pSpeed": "Velocidade de reprodução",
@@ -1117,7 +1081,6 @@ PLAYER = {
         "pAutoplay": "Reprodução automática",
     },
     "ro": {
-        "pTitle": "Player audio ChatGPT",
         "pRegion": "Comenzile playerului audio",
         "pControls": "Comenzi de redare",
         "pSpeed": "Viteză de redare",
@@ -1148,7 +1111,6 @@ PLAYER = {
         "pAutoplay": "Redare automată",
     },
     "ru": {
-        "pTitle": "Аудиоплеер ChatGPT",
         "pRegion": "Управление аудиоплеером",
         "pControls": "Управление воспроизведением",
         "pSpeed": "Скорость воспроизведения",
@@ -1179,7 +1141,6 @@ PLAYER = {
         "pAutoplay": "Автовоспроизведение",
     },
     "sk": {
-        "pTitle": "Zvukový prehrávač ChatGPT",
         "pRegion": "Ovládanie zvukového prehrávača",
         "pControls": "Ovládanie prehrávania",
         "pSpeed": "Rýchlosť prehrávania",
@@ -1210,7 +1171,6 @@ PLAYER = {
         "pAutoplay": "Autoprehrávanie",
     },
     "sl": {
-        "pTitle": "Zvočni predvajalnik ChatGPT",
         "pRegion": "Kontrolniki zvočnega predvajalnika",
         "pControls": "Kontrolniki predvajanja",
         "pSpeed": "Hitrost predvajanja",
@@ -1241,7 +1201,6 @@ PLAYER = {
         "pAutoplay": "Samodejno predvajanje",
     },
     "sr": {
-        "pTitle": "ChatGPT аудио плејер",
         "pRegion": "Контроле аудио плејера",
         "pControls": "Контроле репродукције",
         "pSpeed": "Брзина репродукције",
@@ -1272,7 +1231,6 @@ PLAYER = {
         "pAutoplay": "Аутоматско пуштање",
     },
     "sv": {
-        "pTitle": "ChatGPT-ljudspelare",
         "pRegion": "Kontroller för ljudspelaren",
         "pControls": "Uppspelningskontroller",
         "pSpeed": "Uppspelningshastighet",
@@ -1303,7 +1261,6 @@ PLAYER = {
         "pAutoplay": "Autouppspelning",
     },
     "sw": {
-        "pTitle": "Kicheza Sauti cha ChatGPT",
         "pRegion": "Vidhibiti vya kicheza sauti",
         "pControls": "Vidhibiti vya uchezaji",
         "pSpeed": "Kasi ya uchezaji",
@@ -1334,7 +1291,6 @@ PLAYER = {
         "pAutoplay": "Cheza kiotomatiki",
     },
     "ta": {
-        "pTitle": "ChatGPT ஆடியோ பிளேயர்",
         "pRegion": "ஆடியோ பிளேயர் கட்டுப்பாடுகள்",
         "pControls": "இயக்கக் கட்டுப்பாடுகள்",
         "pSpeed": "இயக்க வேகம்",
@@ -1365,7 +1321,6 @@ PLAYER = {
         "pAutoplay": "தானாக இயக்கு",
     },
     "te": {
-        "pTitle": "ChatGPT ఆడియో ప్లేయర్",
         "pRegion": "ఆడియో ప్లేయర్ నియంత్రణలు",
         "pControls": "ప్లేబ్యాక్ నియంత్రణలు",
         "pSpeed": "ప్లేబ్యాక్ వేగం",
@@ -1396,7 +1351,6 @@ PLAYER = {
         "pAutoplay": "ఆటోప్లే",
     },
     "th": {
-        "pTitle": "เครื่องเล่นเสียง ChatGPT",
         "pRegion": "ตัวควบคุมเครื่องเล่นเสียง",
         "pControls": "ตัวควบคุมการเล่น",
         "pSpeed": "ความเร็วในการเล่น",
@@ -1427,7 +1381,6 @@ PLAYER = {
         "pAutoplay": "เล่นอัตโนมัติ",
     },
     "tr": {
-        "pTitle": "ChatGPT Ses Oynatıcı",
         "pRegion": "Ses oynatıcı denetimleri",
         "pControls": "Oynatma denetimleri",
         "pSpeed": "Oynatma hızı",
@@ -1458,7 +1411,6 @@ PLAYER = {
         "pAutoplay": "Otomatik oynatma",
     },
     "uk": {
-        "pTitle": "Аудіоплеєр ChatGPT",
         "pRegion": "Керування аудіоплеєром",
         "pControls": "Керування відтворенням",
         "pSpeed": "Швидкість відтворення",
@@ -1489,7 +1441,6 @@ PLAYER = {
         "pAutoplay": "Автовідтворення",
     },
     "vi": {
-        "pTitle": "Trình phát âm thanh ChatGPT",
         "pRegion": "Điều khiển trình phát âm thanh",
         "pControls": "Điều khiển phát",
         "pSpeed": "Tốc độ phát",
@@ -1520,7 +1471,6 @@ PLAYER = {
         "pAutoplay": "Tự động phát",
     },
     "zh_CN": {
-        "pTitle": "ChatGPT 音频播放器",
         "pRegion": "音频播放器控件",
         "pControls": "播放控件",
         "pSpeed": "播放速度",
@@ -1551,7 +1501,6 @@ PLAYER = {
         "pAutoplay": "自动播放",
     },
     "zh_TW": {
-        "pTitle": "ChatGPT 音訊播放器",
         "pRegion": "音訊播放器控制項",
         "pControls": "播放控制項",
         "pSpeed": "播放速度",

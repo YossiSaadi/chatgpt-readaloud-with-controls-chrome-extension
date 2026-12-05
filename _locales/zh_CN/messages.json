@@ -31,10 +31,6 @@
     "message": "前进 10 秒",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
   },
-  "pTitle": {
-    "message": "ChatGPT 音频播放器",
-    "description": "Player UI. English: ChatGPT Audio Player"
-  },
   "pRegion": {
     "message": "音频播放器控件",
     "description": "Player UI. English: Audio player controls"

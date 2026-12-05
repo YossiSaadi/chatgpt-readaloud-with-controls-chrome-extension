@@ -31,10 +31,6 @@
     "message": "10 sekundit edasi",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
   },
-  "pTitle": {
-    "message": "ChatGPT helimängija",
-    "description": "Player UI. English: ChatGPT Audio Player"
-  },
   "pRegion": {
     "message": "Helimängija juhtnupud",
     "description": "Player UI. English: Audio player controls"
