@@ -18,5 +18,17 @@
   "rateDismiss": {
     "message": "Tanca",
     "description": "Rating prompt button that hides the prompt for good"
+  },
+  "cmdRewind": {
+    "message": "Enrere 10 segons",
+    "description": "Keyboard shortcut name: jump back 10 seconds in the playing audio"
+  },
+  "cmdPlayPause": {
+    "message": "Reprodueix / pausa",
+    "description": "Keyboard shortcut name: play or pause the audio"
+  },
+  "cmdForward": {
+    "message": "Endavant 10 segons",
+    "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
   }
 }

@@ -1,0 +1,35 @@
+// Service worker. Its only job: forward keyboard shortcuts (manifest
+// "commands") to the ChatGPT tab that holds the read-aloud audio. It wakes up
+// only when a shortcut is pressed, keeps no state, and stores or sends nothing.
+//
+// A shortcut can fire while the user is in another tab, or — when set to
+// Global at chrome://extensions/shortcuts — in another app, so we can't target
+// the active tab. Instead we ask each ChatGPT tab in turn, the one playing
+// sound first, and stop at the first that has a clip and handles the command.
+// Querying by URL needs only our existing chatgpt.com host permission.
+
+const CHATGPT_TABS = 'https://chatgpt.com/*';
+
+chrome.commands.onCommand.addListener((command) => {
+  void sendToPlayer(command);
+});
+
+async function sendToPlayer(command: string): Promise<void> {
+  const tabs = await chrome.tabs.query({ url: CHATGPT_TABS });
+  // Playing (audible) tabs first, then the most recently used
+  tabs.sort(
+    (a, b) => Number(b.audible) - Number(a.audible) || (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0),
+  );
+  for (const tab of tabs) {
+    if (tab.id === undefined) continue;
+    try {
+      // The content script replies true only if it has a clip loaded
+      const handled = await chrome.tabs.sendMessage(tab.id, { command }, { frameId: 0 });
+      if (handled === true) return;
+    } catch {
+      // No content script there (opened before install/update, or discarded)
+    }
+  }
+}
+
+export {};

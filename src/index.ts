@@ -99,10 +99,68 @@ class ChatGPTReadAloudController {
     debugLog('[ChatGPT Read Aloud Controller]: Initializing extension');
     debugLog('[ChatGPT Read Aloud Controller]: Current URL:', window.location.href);
     this.setupMessageListener();
+    this.setupShortcutListener();
     this.observeConversationChanges();
     this.createPlayerUI(); // Player is always present
     this.updateCurrentConversationId();
     debugLog('[ChatGPT Read Aloud Controller]: Initialization complete');
+  }
+
+  // Keyboard shortcuts arrive from the service worker (src/background.ts).
+  // Reply true only when we have a clip, so the worker can try another
+  // ChatGPT tab otherwise.
+  private setupShortcutListener(): void {
+    chrome.runtime?.onMessage?.addListener((message, _sender, reply) => {
+      if (!this.audioPlayer) return;
+      switch (message?.command) {
+        case 'rewind':
+          this.skipBackward();
+          break;
+        case 'play-pause':
+          this.togglePlayPause();
+          break;
+        case 'forward':
+          this.skipForward();
+          break;
+        default:
+          return;
+      }
+      reply(true);
+    });
+  }
+
+  // System media controls (keyboard media keys, headset buttons, macOS Now
+  // Playing, the Windows media overlay). Operating systems only pass
+  // play/pause and previous/next track to the browser — there is no "rewind"
+  // key — so previous/next skip 10 seconds. Play/pause is left to the browser,
+  // and the player UI follows via its state polling.
+  private bindMediaSession(): void {
+    if (!('mediaSession' in navigator)) return;
+    try {
+      // A neutral title: without one the OS shows the tab title, which is the
+      // conversation's title
+      navigator.mediaSession.metadata = new MediaMetadata({ title: 'ChatGPT Read Aloud' });
+      const back = () => this.skipBackward();
+      const forward = () => this.skipForward();
+      navigator.mediaSession.setActionHandler('previoustrack', back);
+      navigator.mediaSession.setActionHandler('seekbackward', back);
+      navigator.mediaSession.setActionHandler('nexttrack', forward);
+      navigator.mediaSession.setActionHandler('seekforward', forward);
+    } catch {
+      // Unsupported action in this browser: media keys are a nice-to-have
+    }
+  }
+
+  private unbindMediaSession(): void {
+    if (!('mediaSession' in navigator)) return;
+    try {
+      navigator.mediaSession.metadata = null;
+      for (const action of ['previoustrack', 'seekbackward', 'nexttrack', 'seekforward'] as const) {
+        navigator.mediaSession.setActionHandler(action, null);
+      }
+    } catch {
+      // See bindMediaSession
+    }
   }
 
   private setupMessageListener(): void {
@@ -197,6 +255,7 @@ class ChatGPTReadAloudController {
 
     this.updateDownloadButton();
     this.recordPlayForRating();
+    this.bindMediaSession();
 
     // Enable our custom player (it should already be visible from the immediate show)
     if (this.playerUI?.classList.contains('disabled')) {
@@ -1479,12 +1538,12 @@ class ChatGPTReadAloudController {
   private togglePlayPause(): void {
     if (!this.audioPlayer) return;
 
-    debugLog(
-      '[ChatGPT Read Aloud Controller]: Toggling play/pause, current state:',
-      this.currentState.isPlaying,
-    );
+    // Read the element, not the polled state: polling is throttled in
+    // background tabs, where keyboard shortcuts also arrive
+    const playing = !this.audioPlayer.paused;
+    debugLog('[ChatGPT Read Aloud Controller]: Toggling play/pause, playing:', playing);
 
-    if (this.currentState.isPlaying) {
+    if (playing) {
       this.audioPlayer.pause();
     } else {
       this.audioPlayer.play().catch((error) => {
@@ -1694,6 +1753,7 @@ class ChatGPTReadAloudController {
     if (this.audioPlayer) {
       this.audioPlayer.src = '';
       this.audioPlayer = null;
+      this.unbindMediaSession();
     }
 
     this.updateDownloadButton();
@@ -1876,6 +1936,7 @@ class ChatGPTReadAloudController {
     if (!this.audioPlayer) return;
 
     const maxTime = this.audioPlayer.duration || this.currentState.duration;
+    if (!maxTime || !isFinite(maxTime)) return; // still loading
     const newTime = Math.min(maxTime, this.audioPlayer.currentTime + 10);
     this.audioPlayer.currentTime = newTime;
     debugLog('[ChatGPT Read Aloud Controller]: Skipped forward 10 seconds to:', newTime);

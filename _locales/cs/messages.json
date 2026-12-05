@@ -18,5 +18,17 @@
   "rateDismiss": {
     "message": "Zavřít",
     "description": "Rating prompt button that hides the prompt for good"
+  },
+  "cmdRewind": {
+    "message": "Zpět o 10 sekund",
+    "description": "Keyboard shortcut name: jump back 10 seconds in the playing audio"
+  },
+  "cmdPlayPause": {
+    "message": "Přehrát / pozastavit",
+    "description": "Keyboard shortcut name: play or pause the audio"
+  },
+  "cmdForward": {
+    "message": "Vpřed o 10 sekund",
+    "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
   }
 }

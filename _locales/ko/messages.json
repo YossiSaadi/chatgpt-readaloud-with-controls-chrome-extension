@@ -18,5 +18,17 @@
   "rateDismiss": {
     "message": "닫기",
     "description": "Rating prompt button that hides the prompt for good"
+  },
+  "cmdRewind": {
+    "message": "10초 뒤로",
+    "description": "Keyboard shortcut name: jump back 10 seconds in the playing audio"
+  },
+  "cmdPlayPause": {
+    "message": "재생 / 일시정지",
+    "description": "Keyboard shortcut name: play or pause the audio"
+  },
+  "cmdForward": {
+    "message": "10초 앞으로",
+    "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
   }
 }

@@ -1,5 +1,11 @@
 # Chrome Web Store Summary
 
+## What's New in 1.4.0
+
+- Keyboard shortcuts: rewind 10s, play/pause, forward 10s — from any tab, or from any app when set to Global at chrome://extensions/shortcuts.
+- Media keys and headset buttons control the player.
+- Your system's Now Playing no longer shows your conversation's title.
+
 ## What's New in 1.2.0
 
 - Read Aloud now works again on the same message after closing the player — no page refresh needed.
@@ -36,6 +42,7 @@ Replace ChatGPT's basic audio with a beautiful, fully-featured player that gives
 
 **🔒 Privacy First**
 • No data collection - runs locally
+• Keyboard shortcuts & media keys - even from another app
 • Minimal permissions - only monitors ChatGPT audio
 • Open source & fully auditable
 

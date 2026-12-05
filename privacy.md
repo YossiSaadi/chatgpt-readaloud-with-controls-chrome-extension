@@ -1,6 +1,6 @@
 # Privacy Policy for ChatGPT Read Aloud with Controls
 
-Last updated: 05/12/2026
+Last updated: 05/12/2026 (v1.4.0)
 
 ## Overview
 
@@ -33,7 +33,13 @@ This extension requires a single permission:
 
 - Host access to `https://chatgpt.com/*`: Required to run on ChatGPT pages, detect the read-aloud audio, and show the player controls
 
-There are no other permissions — no background access, no browsing-history access, no access to any other website. The audio is captured by observing the request ChatGPT's own page makes for its read-aloud feature, entirely inside the ChatGPT tab.
+There are no other permissions — no browsing-history access, no access to any other website. The audio is captured by observing the request ChatGPT's own page makes for its read-aloud feature, entirely inside the ChatGPT tab.
+
+### Keyboard shortcuts and media keys
+
+The extension includes a small background script that runs only when you press one of its keyboard shortcuts. It looks for your open chatgpt.com tabs and tells the one with the audio to rewind, play/pause or skip forward. It reads nothing from those tabs, stores nothing, and sends nothing anywhere.
+
+While a clip plays, your system's media controls (media keys, headset buttons, macOS Now Playing, the Windows media overlay) show the generic title "ChatGPT Read Aloud" — never your conversation's title or text.
 
 ## Changes to This Policy
 

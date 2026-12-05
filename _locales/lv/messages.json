@@ -18,5 +18,17 @@
   "rateDismiss": {
     "message": "Aizvērt",
     "description": "Rating prompt button that hides the prompt for good"
+  },
+  "cmdRewind": {
+    "message": "Atpakaļ 10 sekundes",
+    "description": "Keyboard shortcut name: jump back 10 seconds in the playing audio"
+  },
+  "cmdPlayPause": {
+    "message": "Atskaņot / pauzēt",
+    "description": "Keyboard shortcut name: play or pause the audio"
+  },
+  "cmdForward": {
+    "message": "Uz priekšu 10 sekundes",
+    "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
   }
 }
