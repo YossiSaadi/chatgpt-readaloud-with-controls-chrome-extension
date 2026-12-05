@@ -1,5 +1,17 @@
 # Chrome Web Store Summary
 
+## What's New in 1.2.0
+
+- Read Aloud now works again on the same message after closing the player — no page refresh needed.
+- New download button: save the audio as an .aac file.
+- The player is now readable on ChatGPT's light theme.
+- Removed the "Listen" button — ChatGPT's own Read Aloud is one click again.
+
+## What's New in 1.1.1
+
+- Fixed a Read Aloud issue that could show "TypeError: Failed to fetch" instead of playing audio.
+- Improved error messages to distinguish connection failures from interrupted downloads.
+
 ## Short Description (132 characters max)
 
 Enhanced ChatGPT audio player with advanced controls, speed adjustment, and seamless playback management.
@@ -18,7 +30,8 @@ Replace ChatGPT's basic audio with a beautiful, fully-featured player that gives
 • Variable speed (0.25x to 2.0x)
 • Click-to-seek progress bar
 • Volume control with mute
-• One-click "Listen" button on every message
+• Download the audio as a file
+• Instant replay of messages you've already played
 • Movable & resizable player that remembers its position
 
 **🔒 Privacy First**

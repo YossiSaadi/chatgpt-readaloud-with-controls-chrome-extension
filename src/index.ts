@@ -41,10 +41,8 @@ const GEOMETRY_STORAGE_KEY = 'chatgpt-read-aloud-controls:geometry';
 const PLAYER_MIN_WIDTH = 320;
 const PLAYER_MAX_WIDTH = 720;
 
-// Selector for the native Read Aloud control, which now lives inside the
-// "More actions" dropdown as a menu item.
-const VOICE_ACTION_SELECTOR = 'button[data-testid="voice-play-turn-action-button"]';
-const INLINE_BUTTON_CLASS = 'chatgpt-ra-inline-button';
+const DOWNLOAD_PENDING_HINT = 'Download will be available once the audio finishes loading';
+const DOWNLOAD_READY_HINT = 'Download audio (.aac)';
 
 interface PlayerGeometry {
   left?: number;
@@ -73,7 +71,6 @@ class ChatGPTReadAloudController {
   private findAudioAttempts = 0;
   private findAudioTimeoutId: number | null = null;
   private pollIntervalId: number | null = null;
-  private inlineButtonScanQueued = false;
   private conversationScanQueued = false;
 
   constructor() {
@@ -82,7 +79,6 @@ class ChatGPTReadAloudController {
     this.setupMessageListener();
     this.observeConversationChanges();
     this.createPlayerUI(); // Player is always present
-    this.observeAssistantTurns(); // Inject inline "Listen" buttons
     this.updateCurrentConversationId();
     debugLog('[ChatGPT Read Aloud Controller]: Initialization complete');
   }
@@ -176,6 +172,8 @@ class ChatGPTReadAloudController {
 
     // Set up our event listeners WITHOUT disrupting the original element
     this.setupAudioEventsNonDestructive();
+
+    this.updateDownloadButton();
 
     // Enable our custom player (it should already be visible from the immediate show)
     if (this.playerUI?.classList.contains('disabled')) {
@@ -381,122 +379,6 @@ class ChatGPTReadAloudController {
     return match ? match[1] : null;
   }
 
-  // ---------------------------------------------------------------------------
-  // Inline "Listen" button
-  //
-  // ChatGPT moved its Read Aloud control into the "More actions" (⋯) dropdown,
-  // so it takes two clicks to start playback. We inject a one-click "Listen"
-  // button directly into each assistant turn's action bar. It works by driving
-  // the native control: open the ⋯ menu, click the Read Aloud item, done. That
-  // fires the /backend-api/synthesize request our interceptor already handles.
-  // ---------------------------------------------------------------------------
-
-  private observeAssistantTurns(): void {
-    if (!document.body) {
-      setTimeout(() => this.observeAssistantTurns(), 100);
-      return;
-    }
-
-    // Coalesce mutation bursts into a single scan per animation frame so we
-    // never run querySelectorAll on every mutation during ChatGPT's hydration.
-    const observer = new MutationObserver(() => this.queueInlineButtonScan());
-    observer.observe(document.body, { childList: true, subtree: true });
-    this.scanForAssistantTurns();
-    debugLog('[ChatGPT Read Aloud Controller]: Assistant-turn observer started');
-  }
-
-  private queueInlineButtonScan(): void {
-    if (this.inlineButtonScanQueued) return;
-    this.inlineButtonScanQueued = true;
-    requestAnimationFrame(() => {
-      this.inlineButtonScanQueued = false;
-      this.scanForAssistantTurns();
-    });
-  }
-
-  private scanForAssistantTurns(): void {
-    const copyButtons = document.querySelectorAll(
-      '[data-turn="assistant"] button[data-testid="copy-turn-action-button"]',
-    );
-    copyButtons.forEach((copyButton) => {
-      const actionBar = copyButton.parentElement;
-      if (!actionBar) return;
-      if (actionBar.querySelector(`.${INLINE_BUTTON_CLASS}`)) return; // already injected
-      const turn = copyButton.closest('[data-turn="assistant"]') as HTMLElement | null;
-      if (!turn) return;
-      this.injectInlineButton(actionBar, copyButton as HTMLElement, turn);
-    });
-  }
-
-  private injectInlineButton(
-    actionBar: HTMLElement,
-    beforeButton: HTMLElement,
-    turn: HTMLElement,
-  ): void {
-    const button = document.createElement('button');
-    button.className = INLINE_BUTTON_CLASS;
-    button.type = 'button';
-    button.setAttribute('aria-label', 'Read aloud with controls');
-    button.title = 'Read aloud with controls';
-    button.innerHTML = `
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-        <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02z"/>
-      </svg>
-      <span>Listen</span>
-    `;
-    button.addEventListener('click', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      this.triggerReadAloudForTurn(turn);
-    });
-    actionBar.insertBefore(button, beforeButton);
-  }
-
-  private triggerReadAloudForTurn(turn: HTMLElement): void {
-    // Already an inline control in the menu? Open it and click Read Aloud.
-    const moreButton = [...turn.querySelectorAll('button')].find(
-      (b) => b.getAttribute('aria-label') === 'More actions',
-    ) as HTMLButtonElement | undefined;
-
-    if (!moreButton) {
-      debugLog('[ChatGPT Read Aloud Controller]: No "More actions" button on this turn');
-      return;
-    }
-
-    const openMenuAndClickReadAloud = (): void => {
-      moreButton.click(); // opens the Radix dropdown
-
-      // The menu item mounts asynchronously; poll briefly for it.
-      let attempts = 0;
-      const findAndClick = (): void => {
-        const menuItem = document.querySelector(
-          `[role="menuitem"]${VOICE_ACTION_SELECTOR.replace('button', '')}`,
-        ) as HTMLElement | null;
-        if (menuItem) {
-          menuItem.click();
-          // Close the menu (Radix leaves it open until focus/escape)
-          document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-          return;
-        }
-        if (++attempts >= 20) {
-          debugLog('[ChatGPT Read Aloud Controller]: Read Aloud menu item never appeared');
-          return;
-        }
-        setTimeout(findAndClick, 50);
-      };
-      setTimeout(findAndClick, 50);
-    };
-
-    // If some menu is already open — possibly another turn's — close it first,
-    // so our click opens this turn's menu instead of toggling the wrong one
-    if (document.querySelector('[role="menu"]')) {
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      setTimeout(openMenuAndClickReadAloud, 50);
-    } else {
-      openMenuAndClickReadAloud();
-    }
-  }
-
   private createPlayerUI(): void {
     // Check if player already exists in DOM
     const existingPlayer = document.getElementById('custom-chatgpt-audio-player');
@@ -587,6 +469,12 @@ class ChatGPTReadAloudController {
                   </li>
                 </ul>
               </div>
+              <button class="download-button pending" type="button" aria-disabled="true" aria-label="${DOWNLOAD_PENDING_HINT}" title="${DOWNLOAD_PENDING_HINT}">
+                <svg class="download-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/>
+                </svg>
+                <span class="download-spinner" aria-hidden="true"></span>
+              </button>
               <button class="close-button" aria-label="Close audio player and stop playback">×</button>
             </div>
           </header>
@@ -663,6 +551,10 @@ class ChatGPTReadAloudController {
         border: 1px solid rgba(255, 255, 255, 0.2);
         border-radius: 16px;
         box-shadow: 0px 0 24px 4px rgba(0, 0, 0, 0.3);
+        /* Dark-tinted glass: the page shows through blurred, but the tint keeps
+           white text readable on ChatGPT's light theme too (a blur alone left
+           white text on white). 0.72 over white ≈ #5f5f5f, ~6:1 contrast. */
+        background: rgba(32, 33, 35, 0.72);
         color: white;
         font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
         z-index: 10000;
@@ -670,7 +562,7 @@ class ChatGPTReadAloudController {
            so dragging and resizing feel direct, not laggy. */
         transition: opacity 0.3s cubic-bezier(0.4, 0, 0.2, 1),
                     transform 0.3s cubic-bezier(0.4, 0, 0.2, 1);
-        backdrop-filter: blur(8px);
+        backdrop-filter: blur(16px) saturate(160%);
         opacity: 0;
         pointer-events: none;
       }
@@ -705,6 +597,7 @@ class ChatGPTReadAloudController {
 
       /* Interactive controls in the header shouldn't start a drag */
       .player-header .speed-selector,
+      .player-header .download-button,
       .player-header .close-button {
         cursor: pointer;
       }
@@ -756,27 +649,6 @@ class ChatGPTReadAloudController {
         to { transform: rotate(360deg); }
       }
 
-      /* Inline "Listen" button injected into each assistant turn's action bar */
-      .${INLINE_BUTTON_CLASS} {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        background: transparent;
-        border: none;
-        color: inherit;
-        cursor: pointer;
-        border-radius: 6px;
-        padding: 4px 6px;
-        font-size: 12px;
-        opacity: 0.75;
-        transition: opacity 0.15s, background-color 0.15s;
-      }
-
-      .${INLINE_BUTTON_CLASS}:hover {
-        opacity: 1;
-        background: rgba(127, 127, 127, 0.15);
-      }
-
       #custom-chatgpt-audio-player.disabled {
         pointer-events: none;
       }
@@ -793,6 +665,13 @@ class ChatGPTReadAloudController {
       #custom-chatgpt-audio-player.disabled .close-button {
         opacity: 1;
         cursor: pointer;
+        pointer-events: auto;
+      }
+
+      /* Hoverable while loading so its "available soon" hint shows */
+      #custom-chatgpt-audio-player .download-button.pending {
+        opacity: 0.6;
+        cursor: progress;
         pointer-events: auto;
       }
 
@@ -922,11 +801,11 @@ class ChatGPTReadAloudController {
         top: 100%;
         right: 0;
         margin-top: 4px;
-        background: rgba(255, 255, 255, 0.1);
+        background: rgba(32, 33, 35, 0.85);
         border: 1px solid rgba(255, 255, 255, 0.2);
         border-radius: 8px;
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-        backdrop-filter: blur(8px);
+        backdrop-filter: blur(16px) saturate(160%);
         min-width: 80px;
         opacity: 0;
         visibility: hidden;
@@ -990,6 +869,43 @@ class ChatGPTReadAloudController {
 
       .close-button:hover {
         color: #fff;
+      }
+
+      .download-button {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        background: none;
+        border: none;
+        color: #999;
+        border-radius: 4px;
+        transition: color 0.2s;
+      }
+
+      .download-button:not(.pending):hover {
+        color: #fff;
+      }
+
+      .download-button .download-spinner {
+        display: none;
+        position: absolute;
+        width: 20px;
+        height: 20px;
+        border: 2px solid rgba(255, 255, 255, 0.2);
+        border-top-color: currentColor;
+        border-radius: 50%;
+        animation: chatgpt-ra-spin 0.8s linear infinite;
+      }
+
+      .download-button.pending .download-spinner {
+        display: block;
+      }
+
+      .download-button.pending .download-icon {
+        transform: scale(0.65);
       }
 
       .main-controls {
@@ -1069,7 +985,7 @@ class ChatGPTReadAloudController {
       .progress-track {
         width: 100%;
         height: 6px;
-        background: #333;
+        background: rgba(255, 255, 255, 0.18);
         border-radius: 3px;
         position: relative;
         cursor: pointer;
@@ -1120,7 +1036,7 @@ class ChatGPTReadAloudController {
       }
 
       .volume-button:hover {
-        background: #333;
+        background: rgba(255, 255, 255, 0.12);
         color: #fff;
       }
 
@@ -1246,6 +1162,12 @@ class ChatGPTReadAloudController {
     const closeButton = this.playerUI.querySelector('.close-button');
     closeButton?.addEventListener('click', () => {
       this.stopAudio();
+    });
+
+    // Download button
+    const downloadButton = this.playerUI.querySelector('.download-button');
+    downloadButton?.addEventListener('click', () => {
+      this.downloadAudio();
     });
 
     // Play/pause button
@@ -1613,6 +1535,33 @@ class ChatGPTReadAloudController {
     debugLog('[ChatGPT Read Aloud Controller]: Enabled duration-dependent controls');
   }
 
+  private isDownloadReady(): boolean {
+    return !!this.audioPlayer && !!this.currentState.audioUrl?.startsWith('blob:');
+  }
+
+  private updateDownloadButton(): void {
+    const button = this.playerUI?.querySelector('.download-button') as HTMLButtonElement | null;
+    if (!button) return;
+    const ready = this.isDownloadReady();
+    const hint = ready ? DOWNLOAD_READY_HINT : DOWNLOAD_PENDING_HINT;
+    button.classList.toggle('pending', !ready);
+    button.setAttribute('aria-disabled', String(!ready));
+    button.setAttribute('aria-label', hint);
+    button.title = hint;
+  }
+
+  private downloadAudio(): void {
+    if (!this.isDownloadReady()) return;
+    const stamp = new Date().toISOString().slice(0, 16).replace('T', '-').replace(':', '');
+    const link = document.createElement('a');
+    link.href = this.currentState.audioUrl!;
+    link.download = `chatgpt-read-aloud-${stamp}.aac`;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+  }
+
   private cleanupAudioResources(): void {
     // Clean up audio URL
     if (this.currentState.audioUrl) {
@@ -1625,6 +1574,8 @@ class ChatGPTReadAloudController {
       this.audioPlayer.src = '';
       this.audioPlayer = null;
     }
+
+    this.updateDownloadButton();
   }
 
   private seekAudio(e: MouseEvent): void {
