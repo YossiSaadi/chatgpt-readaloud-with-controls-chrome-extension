@@ -1018,6 +1018,15 @@ class ChatGPTReadAloudController {
         pointer-events: none;
       }
 
+      /* Our own button reset: never depend on ChatGPT's page CSS for it */
+      #custom-chatgpt-audio-player button {
+        background: transparent;
+        border: 0;
+        margin: 0;
+        font-family: inherit;
+        line-height: normal;
+      }
+
       /* Focus ring styles for accessibility */
       #custom-chatgpt-audio-player button:focus-visible,
       #custom-chatgpt-audio-player input:focus-visible,
