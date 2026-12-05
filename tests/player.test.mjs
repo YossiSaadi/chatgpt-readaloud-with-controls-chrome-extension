@@ -223,7 +223,7 @@ test('speed menu: keyboard opens, moves, picks and closes', async (t) => {
   button.focus();
   app.key(button, 'ArrowDown');
   assert.equal(button.getAttribute('aria-expanded'), 'true');
-  assert.equal(app.window.document.activeElement.dataset.speed, '1.0');
+  assert.equal(app.window.document.activeElement.dataset.speed, '1');
   app.key(app.window.document.activeElement, 'ArrowDown');
   app.key(app.window.document.activeElement, 'Enter');
   assert.equal(audio.playbackRate, 1.25);
@@ -292,4 +292,46 @@ test('every string key the player uses exists in all 52 locales', () => {
     const missing = [...used].filter((key) => !messages[key]?.message);
     assert.deepEqual(missing, [], `${name} is missing keys`);
   }
+});
+
+test('speed and volume are remembered for the next clip', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.loadClip('ra-1');
+  app.$('.speed-option[data-speed="3"]').click();
+  const volume = app.$('.volume-input');
+  volume.value = '40';
+  volume.dispatchEvent(new app.window.Event('input', { bubbles: true }));
+
+  const next = await app.loadClip('ra-2');
+  assert.equal(next.playbackRate, 3);
+  assert.equal(next.volume, 0.4);
+  assert.equal(app.$('.speed-text').textContent, '3x');
+  assert.equal(app.$('.volume-input').value, '40');
+});
+
+test('mute is remembered, and moving the volume slider unmutes', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.loadClip('ra-1');
+  app.$('.volume-button').click();
+  const next = await app.loadClip('ra-2');
+  assert.equal(next.muted, true);
+  const volume = app.$('.volume-input');
+  volume.value = '70';
+  volume.dispatchEvent(new app.window.Event('input', { bubbles: true }));
+  assert.equal(next.muted, false);
+  assert.equal((await app.loadClip('ra-3')).muted, false);
+});
+
+test('corrupt or out-of-range saved settings fall back to defaults', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  app.window.localStorage.setItem('chatgpt-read-aloud-controls:prefs', '{"speed":7,"volume":5,"muted":"yes"}');
+  const audio = await app.loadClip();
+  assert.equal(audio.playbackRate, 1);
+  assert.equal(audio.volume, 1);
+  assert.equal(audio.muted, false);
+  app.window.localStorage.setItem('chatgpt-read-aloud-controls:prefs', 'not json');
+  assert.equal((await app.loadClip('ra-2')).playbackRate, 1);
 });

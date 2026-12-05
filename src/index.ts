@@ -35,6 +35,35 @@ const MESSAGE_SOURCE = 'chatgpt-read-aloud-controls';
 const AUDIO_ELEMENT_ID = 'chatgpt-read-aloud-controls-audio';
 const MEDIA_TITLE = 'ChatGPT Read Aloud'; // must match src/interceptor.ts
 
+const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+
+// Remembered speed and volume (per browser, via localStorage)
+const PREFS_STORAGE_KEY = 'chatgpt-read-aloud-controls:prefs';
+interface PlayerPrefs {
+  speed: number;
+  volume: number;
+  muted: boolean;
+}
+function loadPrefs(): PlayerPrefs {
+  const prefs: PlayerPrefs = { speed: 1, volume: 1, muted: false };
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFS_STORAGE_KEY) || '{}') as Partial<PlayerPrefs>;
+    if (SPEEDS.includes(saved.speed as number)) prefs.speed = saved.speed as number;
+    if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) prefs.volume = saved.volume;
+    if (typeof saved.muted === 'boolean') prefs.muted = saved.muted;
+  } catch {
+    // unavailable or corrupt: defaults
+  }
+  return prefs;
+}
+function savePrefs(prefs: PlayerPrefs): void {
+  try {
+    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // unavailable (private mode, blocked): settings just won't persist
+  }
+}
+
 // Persisted player geometry (per browser, via localStorage)
 const GEOMETRY_STORAGE_KEY = 'chatgpt-read-aloud-controls:geometry';
 const PLAYER_MIN_WIDTH = 320;
@@ -345,7 +374,15 @@ class ChatGPTReadAloudController {
     this.currentState.errorMessage = '';
     this.currentState.isLoading = true;
     this.currentState.audioUrl = this.audioPlayer.src;
-    this.currentState.volume = this.audioPlayer.volume;
+
+    // Each clip starts with the user's remembered speed and volume
+    const prefs = loadPrefs();
+    this.currentState.volume = prefs.volume;
+    this.currentState.isMuted = prefs.muted;
+    this.audioPlayer.volume = prefs.volume;
+    this.audioPlayer.muted = prefs.muted;
+    this.updateVolumeDisplay();
+    this.setPlaybackSpeed(prefs.speed, false);
 
     // Set up our event listeners WITHOUT disrupting the original element
     this.setupAudioEventsNonDestructive();
@@ -539,54 +576,15 @@ class ChatGPTReadAloudController {
                   </svg>
                 </button>
                 <ul class="speed-dropdown" role="listbox" aria-label="${esc(t('pSpeed', 'Playback speed'))}">
-                  <li class="speed-option" role="option" data-speed="0.25" aria-selected="false" tabindex="-1">
-                    <span>0.25x</span>
+                  ${SPEEDS.map(
+                    (speed) => `
+                  <li class="speed-option${speed === 1 ? ' selected' : ''}" role="option" data-speed="${speed}" aria-selected="${speed === 1}" tabindex="-1">
+                    <span>${speed}x</span>
                     <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                       <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
                     </svg>
-                  </li>
-                  <li class="speed-option" role="option" data-speed="0.5" aria-selected="false" tabindex="-1">
-                    <span>0.5x</span>
-                    <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                      <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
-                    </svg>
-                  </li>
-                  <li class="speed-option" role="option" data-speed="0.75" aria-selected="false" tabindex="-1">
-                    <span>0.75x</span>
-                    <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                      <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
-                    </svg>
-                  </li>
-                  <li class="speed-option selected" role="option" data-speed="1.0" aria-selected="true" tabindex="-1">
-                    <span>1.0x</span>
-                    <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                      <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
-                    </svg>
-                  </li>
-                  <li class="speed-option" role="option" data-speed="1.25" aria-selected="false" tabindex="-1">
-                    <span>1.25x</span>
-                    <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                      <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
-                    </svg>
-                  </li>
-                  <li class="speed-option" role="option" data-speed="1.5" aria-selected="false" tabindex="-1">
-                    <span>1.5x</span>
-                    <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                      <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
-                    </svg>
-                  </li>
-                  <li class="speed-option" role="option" data-speed="1.75" aria-selected="false" tabindex="-1">
-                    <span>1.75x</span>
-                    <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                      <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
-                    </svg>
-                  </li>
-                  <li class="speed-option" role="option" data-speed="2.0" aria-selected="false" tabindex="-1">
-                    <span>2.0x</span>
-                    <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                      <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
-                    </svg>
-                  </li>
+                  </li>`,
+                  ).join('')}
                 </ul>
               </div>
               <button class="download-button pending" type="button" aria-disabled="true" aria-label="${downloadPending}" title="${downloadPending}">
@@ -1799,14 +1797,6 @@ class ChatGPTReadAloudController {
       // Reset play/pause button to play state
       this.updatePlayPauseButton();
 
-      // Reset volume to 100%
-      this.currentState.volume = 1.0;
-      this.currentState.isMuted = false;
-      this.updateVolumeDisplay();
-
-      // Reset speed to 1.0x
-      this.setPlaybackSpeed(1.0);
-
       // Disable duration-dependent controls
       this.disableDurationDependentControls();
     }
@@ -1970,6 +1960,13 @@ class ChatGPTReadAloudController {
     if (this.audioPlayer) {
       this.audioPlayer.volume = volume;
     }
+    // Moving the slider also unmutes
+    if (this.currentState.isMuted && volume > 0) {
+      this.currentState.isMuted = false;
+      if (this.audioPlayer) this.audioPlayer.muted = false;
+      this.updateVolumeDisplay();
+    }
+    this.rememberPrefs();
   }
 
   private updateProgress(): void {
@@ -2079,7 +2076,7 @@ class ChatGPTReadAloudController {
     }
   }
 
-  private setPlaybackSpeed(speed: number): void {
+  private setPlaybackSpeed(speed: number, remember = true): void {
     if (!this.audioPlayer || !this.playerUI) return;
 
     this.currentState.playbackRate = speed;
@@ -2110,7 +2107,16 @@ class ChatGPTReadAloudController {
       speedButton.setAttribute('aria-label', t('pSpeedCurrent', 'Speed $1. Choose a different speed', [`${speed}x`]));
     }
 
+    if (remember) this.rememberPrefs();
     debugLog('[ChatGPT Read Aloud Controller]: Playback speed set to:', speed);
+  }
+
+  private rememberPrefs(): void {
+    savePrefs({
+      speed: this.currentState.playbackRate,
+      volume: this.currentState.volume,
+      muted: this.currentState.isMuted,
+    });
   }
 
   private skipBackward(): void {
@@ -2137,6 +2143,7 @@ class ChatGPTReadAloudController {
     this.currentState.isMuted = !this.currentState.isMuted;
     this.audioPlayer.muted = this.currentState.isMuted;
     this.updateVolumeDisplay();
+    this.rememberPrefs();
     debugLog('[ChatGPT Read Aloud Controller]: Toggled mute to:', this.currentState.isMuted);
   }
 

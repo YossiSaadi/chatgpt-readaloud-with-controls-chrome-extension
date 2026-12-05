@@ -17,7 +17,7 @@ A Chrome extension that enhances ChatGPT's read-aloud feature with a custom audi
 
 - **Play/Pause**: Large, prominent button with visual state changes
 - **Skip Controls**: -10/+10 second buttons for precise navigation
-- **Speed Control**: Hover dropdown with 0.25x–2.0x options
+- **Speed Control**: 0.25x–3x, opened by hover, click, tap or keyboard; remembered for the next clip
 - **Progress Bar**: Click-to-seek with real-time position updates
 - **Volume Control**: Native slider with mute toggle button
 - **Download Audio**: Save the clip as an `.aac` file once it has loaded
@@ -94,7 +94,7 @@ A Chrome extension that enhances ChatGPT's read-aloud feature with a custom audi
 #### **Speed Control**
 
 - **Hover the speed button** (top-right) to see dropdown
-- **Select from**: 0.25x, 0.5x, 0.75x, 1.0x, 1.25x, 1.5x, 1.75x, 2.0x
+- **Select from**: 0.25x, 0.5x, 0.75x, 1x, 1.25x, 1.5x, 1.75x, 2x, 2.5x, 3x
 - **Visual feedback**: Checkmark indicates current selection
 
 #### **Progress Control**
@@ -318,6 +318,8 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 
 ### Unreleased
 
+- Speed and volume (and mute) are remembered for the next clip.
+- Faster speeds: 2.5x and 3x.
 - The player speaks your language: every label, tooltip and screen-reader text is translated into all 52 store languages.
 - Accessibility: the speed menu opens by click, tap or keyboard (arrow keys, Enter, Escape); the progress bar responds to arrow keys, Page Up/Down, Home and End and tells screen readers the current time; the time no longer chatters to screen readers.
 - Better contrast for the time and icons on ChatGPT's light theme.
