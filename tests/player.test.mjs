@@ -2,7 +2,7 @@
 // shortcut commands, media keys and the speed menu. The real script runs in a
 // jsdom page; audio playback, chrome.* and Media Session are faked.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import test from 'node:test';
 import { JSDOM } from 'jsdom';
 import ts from 'typescript';
@@ -15,7 +15,7 @@ const SOURCE = 'chatgpt-read-aloud-controls';
 const AUDIO_ID = 'chatgpt-read-aloud-controls-audio';
 const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function loadPlayer() {
+async function loadPlayer({ getMessage = () => '' } = {}) {
   const dom = new JSDOM('<!DOCTYPE html><body><textarea id="composer"></textarea></body>', {
     url: 'https://chatgpt.com/c/test',
     runScripts: 'outside-only',
@@ -30,7 +30,7 @@ async function loadPlayer() {
       onMessage: { addListener: (listener) => (onCommand = listener) },
       sendMessage: async () => ({ rewind: 'Alt+Shift+J', 'play-pause': '', forward: 'Alt+Shift+L' }),
     },
-    i18n: { getMessage: () => '' },
+    i18n: { getMessage },
   };
   const mediaSession = { metadata: null, handlers: {}, setActionHandler(action, handler) { this.handlers[action] = handler; } };
   Object.defineProperty(window.navigator, 'mediaSession', { value: mediaSession });
@@ -259,4 +259,37 @@ test('opening the player never takes focus from the message box', async (t) => {
   await app.loadClip();
   await tick(150); // focus is moved after a short delay
   assert.equal(app.window.document.activeElement, composer);
+});
+
+test('every player label is translated, and translations are escaped', async (t) => {
+  // Every message comes back as «key» with markup-breaking characters
+  const app = await loadPlayer({ getMessage: (key) => `«${key}» "<b>&'` });
+  t.after(app.close);
+  await app.loadClip();
+  const player = app.player();
+  assert.equal(player.querySelectorAll('b').length, 0, 'translations are inserted as text');
+  const labels = [...player.querySelectorAll('[aria-label], [title]')].flatMap((el) =>
+    ['aria-label', 'title'].map((name) => el.getAttribute(name)).filter(Boolean),
+  );
+  const texts = [...player.querySelectorAll('.player-title, .sr-only, .tip span:last-child')]
+    .map((el) => el.textContent)
+    .filter(Boolean);
+  const english = [...labels, ...texts].filter((text) => !text.includes('«'));
+  assert.deepEqual(english, [], 'untranslated strings');
+});
+
+test('every string key the player uses exists in all 52 locales', () => {
+  const source = readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8');
+  const used = new Set([...source.matchAll(/\bt\('(\w+)'/g)].map((match) => match[1]));
+  // Keys passed through data rather than a literal t('...') call
+  for (const match of source.matchAll(/key: '(\w+)'/g)) used.add(match[1]);
+  assert.ok(used.size > 25, `found only ${used.size} keys`);
+  const root = new URL('../_locales/', import.meta.url);
+  const locales = readdirSync(root, { withFileTypes: true }).filter((entry) => entry.isDirectory());
+  assert.equal(locales.length, 52);
+  for (const { name } of locales) {
+    const messages = JSON.parse(readFileSync(new URL(`${name}/messages.json`, root), 'utf8'));
+    const missing = [...used].filter((key) => !messages[key]?.message);
+    assert.deepEqual(missing, [], `${name} is missing keys`);
+  }
 });

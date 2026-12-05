@@ -30,5 +30,118 @@
   "cmdForward": {
     "message": "Songa mbele sekunde 10",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
+  },
+  "pTitle": {
+    "message": "Kicheza Sauti cha ChatGPT",
+    "description": "Player UI. English: ChatGPT Audio Player"
+  },
+  "pRegion": {
+    "message": "Vidhibiti vya kicheza sauti",
+    "description": "Player UI. English: Audio player controls"
+  },
+  "pControls": {
+    "message": "Vidhibiti vya uchezaji",
+    "description": "Player UI. English: Playback controls"
+  },
+  "pSpeed": {
+    "message": "Kasi ya uchezaji",
+    "description": "Player UI. English: Playback speed"
+  },
+  "pSpeedCurrent": {
+    "message": "Kasi $arg1$. Chagua kasi nyingine",
+    "description": "Player UI. English: Speed $1. Choose a different speed",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pDownload": {
+    "message": "Pakua sauti (.aac)",
+    "description": "Player UI. English: Download audio (.aac)"
+  },
+  "pDownloadPending": {
+    "message": "Upakuaji utapatikana sauti ikimaliza kupakiwa",
+    "description": "Player UI. English: Download will be available once the audio finishes loading"
+  },
+  "pClose": {
+    "message": "Funga kicheza sauti na usimamishe uchezaji",
+    "description": "Player UI. English: Close player and stop playback"
+  },
+  "pPlay": {
+    "message": "Cheza",
+    "description": "Player UI. English: Play"
+  },
+  "pPause": {
+    "message": "Sitisha",
+    "description": "Player UI. English: Pause"
+  },
+  "pProgress": {
+    "message": "Maendeleo ya sauti",
+    "description": "Player UI. English: Audio progress"
+  },
+  "pTimeOf": {
+    "message": "$arg1$ kati ya $arg2$",
+    "description": "Player UI. English: $1 of $2",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      }
+    }
+  },
+  "pCurrentTime": {
+    "message": "Muda wa sasa",
+    "description": "Player UI. English: Current time"
+  },
+  "pDuration": {
+    "message": "Muda wote",
+    "description": "Player UI. English: Total duration"
+  },
+  "pCalculating": {
+    "message": "Inakokotoa…",
+    "description": "Player UI. English: Calculating…"
+  },
+  "pVolume": {
+    "message": "Sauti",
+    "description": "Player UI. English: Volume"
+  },
+  "pVolumeHint": {
+    "message": "Tumia vitufe vya mshale wa kushoto na kulia kurekebisha sauti",
+    "description": "Player UI. English: Use the left and right arrow keys to adjust the volume"
+  },
+  "pMute": {
+    "message": "Zima / washa sauti",
+    "description": "Player UI. English: Mute / unmute"
+  },
+  "pLoading": {
+    "message": "Inapakia sauti",
+    "description": "Player UI. English: Loading audio"
+  },
+  "pLoadError": {
+    "message": "Imeshindwa kupakia sauti. Jaribu Soma kwa sauti tena.",
+    "description": "Player UI. English: Couldn't load the audio. Try Read aloud again."
+  },
+  "pPlaybackError": {
+    "message": "Imeshindwa kucheza sauti",
+    "description": "Player UI. English: Audio playback failed"
+  },
+  "pResize": {
+    "message": "Buruta ili kubadilisha ukubwa",
+    "description": "Player UI. English: Drag to resize"
+  },
+  "pMediaKeys": {
+    "message": "Vitufe vya media pia vinafanya kazi",
+    "description": "Player UI. English: Media keys work too"
+  },
+  "pPlaying": {
+    "message": "Sauti inacheza",
+    "description": "Player UI. English: Audio is playing"
+  },
+  "pPaused": {
+    "message": "Sauti imesitishwa",
+    "description": "Player UI. English: Audio is paused"
   }
 }

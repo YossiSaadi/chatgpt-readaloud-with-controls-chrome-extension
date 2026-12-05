@@ -30,5 +30,118 @@
   "cmdForward": {
     "message": "Tua tới 10 giây",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
+  },
+  "pTitle": {
+    "message": "Trình phát âm thanh ChatGPT",
+    "description": "Player UI. English: ChatGPT Audio Player"
+  },
+  "pRegion": {
+    "message": "Điều khiển trình phát âm thanh",
+    "description": "Player UI. English: Audio player controls"
+  },
+  "pControls": {
+    "message": "Điều khiển phát",
+    "description": "Player UI. English: Playback controls"
+  },
+  "pSpeed": {
+    "message": "Tốc độ phát",
+    "description": "Player UI. English: Playback speed"
+  },
+  "pSpeedCurrent": {
+    "message": "Tốc độ $arg1$. Chọn tốc độ khác",
+    "description": "Player UI. English: Speed $1. Choose a different speed",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pDownload": {
+    "message": "Tải xuống âm thanh (.aac)",
+    "description": "Player UI. English: Download audio (.aac)"
+  },
+  "pDownloadPending": {
+    "message": "Có thể tải xuống sau khi âm thanh tải xong",
+    "description": "Player UI. English: Download will be available once the audio finishes loading"
+  },
+  "pClose": {
+    "message": "Đóng trình phát và dừng phát",
+    "description": "Player UI. English: Close player and stop playback"
+  },
+  "pPlay": {
+    "message": "Phát",
+    "description": "Player UI. English: Play"
+  },
+  "pPause": {
+    "message": "Tạm dừng",
+    "description": "Player UI. English: Pause"
+  },
+  "pProgress": {
+    "message": "Tiến trình âm thanh",
+    "description": "Player UI. English: Audio progress"
+  },
+  "pTimeOf": {
+    "message": "$arg1$ / $arg2$",
+    "description": "Player UI. English: $1 of $2",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      }
+    }
+  },
+  "pCurrentTime": {
+    "message": "Thời gian hiện tại",
+    "description": "Player UI. English: Current time"
+  },
+  "pDuration": {
+    "message": "Tổng thời lượng",
+    "description": "Player UI. English: Total duration"
+  },
+  "pCalculating": {
+    "message": "Đang tính…",
+    "description": "Player UI. English: Calculating…"
+  },
+  "pVolume": {
+    "message": "Âm lượng",
+    "description": "Player UI. English: Volume"
+  },
+  "pVolumeHint": {
+    "message": "Dùng phím mũi tên trái và phải để điều chỉnh âm lượng",
+    "description": "Player UI. English: Use the left and right arrow keys to adjust the volume"
+  },
+  "pMute": {
+    "message": "Tắt / bật tiếng",
+    "description": "Player UI. English: Mute / unmute"
+  },
+  "pLoading": {
+    "message": "Đang tải âm thanh",
+    "description": "Player UI. English: Loading audio"
+  },
+  "pLoadError": {
+    "message": "Không thể tải âm thanh. Hãy thử Đọc to lại.",
+    "description": "Player UI. English: Couldn't load the audio. Try Read aloud again."
+  },
+  "pPlaybackError": {
+    "message": "Không phát được âm thanh",
+    "description": "Player UI. English: Audio playback failed"
+  },
+  "pResize": {
+    "message": "Kéo để đổi kích thước",
+    "description": "Player UI. English: Drag to resize"
+  },
+  "pMediaKeys": {
+    "message": "Phím đa phương tiện cũng dùng được",
+    "description": "Player UI. English: Media keys work too"
+  },
+  "pPlaying": {
+    "message": "Đang phát âm thanh",
+    "description": "Player UI. English: Audio is playing"
+  },
+  "pPaused": {
+    "message": "Đã tạm dừng âm thanh",
+    "description": "Player UI. English: Audio is paused"
   }
 }

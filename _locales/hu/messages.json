@@ -30,5 +30,118 @@
   "cmdForward": {
     "message": "Előre 10 másodperccel",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
+  },
+  "pTitle": {
+    "message": "ChatGPT hanglejátszó",
+    "description": "Player UI. English: ChatGPT Audio Player"
+  },
+  "pRegion": {
+    "message": "Hanglejátszó vezérlői",
+    "description": "Player UI. English: Audio player controls"
+  },
+  "pControls": {
+    "message": "Lejátszásvezérlők",
+    "description": "Player UI. English: Playback controls"
+  },
+  "pSpeed": {
+    "message": "Lejátszási sebesség",
+    "description": "Player UI. English: Playback speed"
+  },
+  "pSpeedCurrent": {
+    "message": "Sebesség: $arg1$. Válasszon másik sebességet",
+    "description": "Player UI. English: Speed $1. Choose a different speed",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pDownload": {
+    "message": "Hang letöltése (.aac)",
+    "description": "Player UI. English: Download audio (.aac)"
+  },
+  "pDownloadPending": {
+    "message": "A letöltés akkor lesz elérhető, ha a hang betöltése befejeződött",
+    "description": "Player UI. English: Download will be available once the audio finishes loading"
+  },
+  "pClose": {
+    "message": "Lejátszó bezárása és a lejátszás leállítása",
+    "description": "Player UI. English: Close player and stop playback"
+  },
+  "pPlay": {
+    "message": "Lejátszás",
+    "description": "Player UI. English: Play"
+  },
+  "pPause": {
+    "message": "Szünet",
+    "description": "Player UI. English: Pause"
+  },
+  "pProgress": {
+    "message": "Hang előrehaladása",
+    "description": "Player UI. English: Audio progress"
+  },
+  "pTimeOf": {
+    "message": "$arg1$ / $arg2$",
+    "description": "Player UI. English: $1 of $2",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      }
+    }
+  },
+  "pCurrentTime": {
+    "message": "Aktuális idő",
+    "description": "Player UI. English: Current time"
+  },
+  "pDuration": {
+    "message": "Teljes hossz",
+    "description": "Player UI. English: Total duration"
+  },
+  "pCalculating": {
+    "message": "Számítás…",
+    "description": "Player UI. English: Calculating…"
+  },
+  "pVolume": {
+    "message": "Hangerő",
+    "description": "Player UI. English: Volume"
+  },
+  "pVolumeHint": {
+    "message": "A hangerőt a bal és jobb nyílbillentyűvel állíthatja",
+    "description": "Player UI. English: Use the left and right arrow keys to adjust the volume"
+  },
+  "pMute": {
+    "message": "Némítás / némítás feloldása",
+    "description": "Player UI. English: Mute / unmute"
+  },
+  "pLoading": {
+    "message": "Hang betöltése",
+    "description": "Player UI. English: Loading audio"
+  },
+  "pLoadError": {
+    "message": "Nem sikerült betölteni a hangot. Próbálja újra a Felolvasás funkciót.",
+    "description": "Player UI. English: Couldn't load the audio. Try Read aloud again."
+  },
+  "pPlaybackError": {
+    "message": "A hang lejátszása sikertelen",
+    "description": "Player UI. English: Audio playback failed"
+  },
+  "pResize": {
+    "message": "Húzza az átméretezéshez",
+    "description": "Player UI. English: Drag to resize"
+  },
+  "pMediaKeys": {
+    "message": "A médiabillentyűk is működnek",
+    "description": "Player UI. English: Media keys work too"
+  },
+  "pPlaying": {
+    "message": "Hang lejátszása folyamatban",
+    "description": "Player UI. English: Audio is playing"
+  },
+  "pPaused": {
+    "message": "A hang szüneteltetve",
+    "description": "Player UI. English: Audio is paused"
   }
 }

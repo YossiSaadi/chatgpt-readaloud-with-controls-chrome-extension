@@ -30,5 +30,118 @@
   "cmdForward": {
     "message": "Spol 10 sekunder frem",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
+  },
+  "pTitle": {
+    "message": "ChatGPT-lydafspiller",
+    "description": "Player UI. English: ChatGPT Audio Player"
+  },
+  "pRegion": {
+    "message": "Betjening af lydafspilleren",
+    "description": "Player UI. English: Audio player controls"
+  },
+  "pControls": {
+    "message": "Afspilningsknapper",
+    "description": "Player UI. English: Playback controls"
+  },
+  "pSpeed": {
+    "message": "Afspilningshastighed",
+    "description": "Player UI. English: Playback speed"
+  },
+  "pSpeedCurrent": {
+    "message": "Hastighed $arg1$. Vælg en anden hastighed",
+    "description": "Player UI. English: Speed $1. Choose a different speed",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pDownload": {
+    "message": "Download lyd (.aac)",
+    "description": "Player UI. English: Download audio (.aac)"
+  },
+  "pDownloadPending": {
+    "message": "Download bliver tilgængelig, når lyden er færdig med at indlæse",
+    "description": "Player UI. English: Download will be available once the audio finishes loading"
+  },
+  "pClose": {
+    "message": "Luk afspilleren og stop afspilningen",
+    "description": "Player UI. English: Close player and stop playback"
+  },
+  "pPlay": {
+    "message": "Afspil",
+    "description": "Player UI. English: Play"
+  },
+  "pPause": {
+    "message": "Pause",
+    "description": "Player UI. English: Pause"
+  },
+  "pProgress": {
+    "message": "Lydforløb",
+    "description": "Player UI. English: Audio progress"
+  },
+  "pTimeOf": {
+    "message": "$arg1$ af $arg2$",
+    "description": "Player UI. English: $1 of $2",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      }
+    }
+  },
+  "pCurrentTime": {
+    "message": "Aktuel tid",
+    "description": "Player UI. English: Current time"
+  },
+  "pDuration": {
+    "message": "Samlet varighed",
+    "description": "Player UI. English: Total duration"
+  },
+  "pCalculating": {
+    "message": "Beregner…",
+    "description": "Player UI. English: Calculating…"
+  },
+  "pVolume": {
+    "message": "Lydstyrke",
+    "description": "Player UI. English: Volume"
+  },
+  "pVolumeHint": {
+    "message": "Brug venstre og højre piletast til at justere lydstyrken",
+    "description": "Player UI. English: Use the left and right arrow keys to adjust the volume"
+  },
+  "pMute": {
+    "message": "Slå lyden fra / til",
+    "description": "Player UI. English: Mute / unmute"
+  },
+  "pLoading": {
+    "message": "Indlæser lyd",
+    "description": "Player UI. English: Loading audio"
+  },
+  "pLoadError": {
+    "message": "Lyden kunne ikke indlæses. Prøv Læs højt igen.",
+    "description": "Player UI. English: Couldn't load the audio. Try Read aloud again."
+  },
+  "pPlaybackError": {
+    "message": "Afspilning af lyd mislykkedes",
+    "description": "Player UI. English: Audio playback failed"
+  },
+  "pResize": {
+    "message": "Træk for at ændre størrelse",
+    "description": "Player UI. English: Drag to resize"
+  },
+  "pMediaKeys": {
+    "message": "Medietasterne virker også",
+    "description": "Player UI. English: Media keys work too"
+  },
+  "pPlaying": {
+    "message": "Lyden afspilles",
+    "description": "Player UI. English: Audio is playing"
+  },
+  "pPaused": {
+    "message": "Lyden er sat på pause",
+    "description": "Player UI. English: Audio is paused"
   }
 }

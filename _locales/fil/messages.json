@@ -30,5 +30,118 @@
   "cmdForward": {
     "message": "Umabante nang 10 segundo",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
+  },
+  "pTitle": {
+    "message": "ChatGPT Audio Player",
+    "description": "Player UI. English: ChatGPT Audio Player"
+  },
+  "pRegion": {
+    "message": "Mga kontrol ng audio player",
+    "description": "Player UI. English: Audio player controls"
+  },
+  "pControls": {
+    "message": "Mga kontrol sa pag-play",
+    "description": "Player UI. English: Playback controls"
+  },
+  "pSpeed": {
+    "message": "Bilis ng pag-play",
+    "description": "Player UI. English: Playback speed"
+  },
+  "pSpeedCurrent": {
+    "message": "Bilis $arg1$. Pumili ng ibang bilis",
+    "description": "Player UI. English: Speed $1. Choose a different speed",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pDownload": {
+    "message": "I-download ang audio (.aac)",
+    "description": "Player UI. English: Download audio (.aac)"
+  },
+  "pDownloadPending": {
+    "message": "Magiging available ang download kapag tapos nang mag-load ang audio",
+    "description": "Player UI. English: Download will be available once the audio finishes loading"
+  },
+  "pClose": {
+    "message": "Isara ang player at ihinto ang pag-play",
+    "description": "Player UI. English: Close player and stop playback"
+  },
+  "pPlay": {
+    "message": "I-play",
+    "description": "Player UI. English: Play"
+  },
+  "pPause": {
+    "message": "I-pause",
+    "description": "Player UI. English: Pause"
+  },
+  "pProgress": {
+    "message": "Progreso ng audio",
+    "description": "Player UI. English: Audio progress"
+  },
+  "pTimeOf": {
+    "message": "$arg1$ ng $arg2$",
+    "description": "Player UI. English: $1 of $2",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      }
+    }
+  },
+  "pCurrentTime": {
+    "message": "Kasalukuyang oras",
+    "description": "Player UI. English: Current time"
+  },
+  "pDuration": {
+    "message": "Kabuuang haba",
+    "description": "Player UI. English: Total duration"
+  },
+  "pCalculating": {
+    "message": "Kinakalkula…",
+    "description": "Player UI. English: Calculating…"
+  },
+  "pVolume": {
+    "message": "Volume",
+    "description": "Player UI. English: Volume"
+  },
+  "pVolumeHint": {
+    "message": "Gamitin ang kaliwa at kanang arrow key para i-adjust ang volume",
+    "description": "Player UI. English: Use the left and right arrow keys to adjust the volume"
+  },
+  "pMute": {
+    "message": "I-mute / i-unmute",
+    "description": "Player UI. English: Mute / unmute"
+  },
+  "pLoading": {
+    "message": "Nilo-load ang audio",
+    "description": "Player UI. English: Loading audio"
+  },
+  "pLoadError": {
+    "message": "Hindi ma-load ang audio. Subukan ulit ang Basahin nang malakas.",
+    "description": "Player UI. English: Couldn't load the audio. Try Read aloud again."
+  },
+  "pPlaybackError": {
+    "message": "Nabigo ang pag-play ng audio",
+    "description": "Player UI. English: Audio playback failed"
+  },
+  "pResize": {
+    "message": "I-drag para baguhin ang laki",
+    "description": "Player UI. English: Drag to resize"
+  },
+  "pMediaKeys": {
+    "message": "Gumagana rin ang mga media key",
+    "description": "Player UI. English: Media keys work too"
+  },
+  "pPlaying": {
+    "message": "Nagpe-play ang audio",
+    "description": "Player UI. English: Audio is playing"
+  },
+  "pPaused": {
+    "message": "Naka-pause ang audio",
+    "description": "Player UI. English: Audio is paused"
   }
 }

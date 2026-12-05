@@ -30,5 +30,118 @@
   "cmdForward": {
     "message": "10 সেকেন্ড সামনে",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
+  },
+  "pTitle": {
+    "message": "ChatGPT অডিও প্লেয়ার",
+    "description": "Player UI. English: ChatGPT Audio Player"
+  },
+  "pRegion": {
+    "message": "অডিও প্লেয়ার নিয়ন্ত্রণ",
+    "description": "Player UI. English: Audio player controls"
+  },
+  "pControls": {
+    "message": "প্লেব্যাক নিয়ন্ত্রণ",
+    "description": "Player UI. English: Playback controls"
+  },
+  "pSpeed": {
+    "message": "প্লেব্যাকের গতি",
+    "description": "Player UI. English: Playback speed"
+  },
+  "pSpeedCurrent": {
+    "message": "গতি $arg1$। অন্য গতি বেছে নিন",
+    "description": "Player UI. English: Speed $1. Choose a different speed",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pDownload": {
+    "message": "অডিও ডাউনলোড করুন (.aac)",
+    "description": "Player UI. English: Download audio (.aac)"
+  },
+  "pDownloadPending": {
+    "message": "অডিও লোড হওয়া শেষ হলে ডাউনলোড করা যাবে",
+    "description": "Player UI. English: Download will be available once the audio finishes loading"
+  },
+  "pClose": {
+    "message": "প্লেয়ার বন্ধ করুন ও প্লেব্যাক থামান",
+    "description": "Player UI. English: Close player and stop playback"
+  },
+  "pPlay": {
+    "message": "চালান",
+    "description": "Player UI. English: Play"
+  },
+  "pPause": {
+    "message": "বিরতি",
+    "description": "Player UI. English: Pause"
+  },
+  "pProgress": {
+    "message": "অডিওর অগ্রগতি",
+    "description": "Player UI. English: Audio progress"
+  },
+  "pTimeOf": {
+    "message": "$arg2$-এর মধ্যে $arg1$",
+    "description": "Player UI. English: $1 of $2",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      }
+    }
+  },
+  "pCurrentTime": {
+    "message": "বর্তমান সময়",
+    "description": "Player UI. English: Current time"
+  },
+  "pDuration": {
+    "message": "মোট সময়কাল",
+    "description": "Player UI. English: Total duration"
+  },
+  "pCalculating": {
+    "message": "হিসাব করা হচ্ছে…",
+    "description": "Player UI. English: Calculating…"
+  },
+  "pVolume": {
+    "message": "ভলিউম",
+    "description": "Player UI. English: Volume"
+  },
+  "pVolumeHint": {
+    "message": "ভলিউম সামঞ্জস্য করতে বাম ও ডান তীর কী ব্যবহার করুন",
+    "description": "Player UI. English: Use the left and right arrow keys to adjust the volume"
+  },
+  "pMute": {
+    "message": "মিউট / আনমিউট",
+    "description": "Player UI. English: Mute / unmute"
+  },
+  "pLoading": {
+    "message": "অডিও লোড হচ্ছে",
+    "description": "Player UI. English: Loading audio"
+  },
+  "pLoadError": {
+    "message": "অডিও লোড করা যায়নি। আবার জোরে পড়ুন চেষ্টা করুন।",
+    "description": "Player UI. English: Couldn't load the audio. Try Read aloud again."
+  },
+  "pPlaybackError": {
+    "message": "অডিও চালানো যায়নি",
+    "description": "Player UI. English: Audio playback failed"
+  },
+  "pResize": {
+    "message": "আকার বদলাতে টেনে আনুন",
+    "description": "Player UI. English: Drag to resize"
+  },
+  "pMediaKeys": {
+    "message": "মিডিয়া কী-ও কাজ করে",
+    "description": "Player UI. English: Media keys work too"
+  },
+  "pPlaying": {
+    "message": "অডিও চলছে",
+    "description": "Player UI. English: Audio is playing"
+  },
+  "pPaused": {
+    "message": "অডিও বিরতিতে আছে",
+    "description": "Player UI. English: Audio is paused"
   }
 }

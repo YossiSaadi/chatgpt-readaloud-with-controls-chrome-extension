@@ -30,5 +30,118 @@
   "cmdForward": {
     "message": "Dopredu o 10 sekúnd",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
+  },
+  "pTitle": {
+    "message": "Zvukový prehrávač ChatGPT",
+    "description": "Player UI. English: ChatGPT Audio Player"
+  },
+  "pRegion": {
+    "message": "Ovládanie zvukového prehrávača",
+    "description": "Player UI. English: Audio player controls"
+  },
+  "pControls": {
+    "message": "Ovládanie prehrávania",
+    "description": "Player UI. English: Playback controls"
+  },
+  "pSpeed": {
+    "message": "Rýchlosť prehrávania",
+    "description": "Player UI. English: Playback speed"
+  },
+  "pSpeedCurrent": {
+    "message": "Rýchlosť $arg1$. Vyberte inú rýchlosť",
+    "description": "Player UI. English: Speed $1. Choose a different speed",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pDownload": {
+    "message": "Stiahnuť zvuk (.aac)",
+    "description": "Player UI. English: Download audio (.aac)"
+  },
+  "pDownloadPending": {
+    "message": "Stiahnutie bude k dispozícii po dokončení načítania zvuku",
+    "description": "Player UI. English: Download will be available once the audio finishes loading"
+  },
+  "pClose": {
+    "message": "Zavrieť prehrávač a zastaviť prehrávanie",
+    "description": "Player UI. English: Close player and stop playback"
+  },
+  "pPlay": {
+    "message": "Prehrať",
+    "description": "Player UI. English: Play"
+  },
+  "pPause": {
+    "message": "Pozastaviť",
+    "description": "Player UI. English: Pause"
+  },
+  "pProgress": {
+    "message": "Priebeh zvuku",
+    "description": "Player UI. English: Audio progress"
+  },
+  "pTimeOf": {
+    "message": "$arg1$ z $arg2$",
+    "description": "Player UI. English: $1 of $2",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      }
+    }
+  },
+  "pCurrentTime": {
+    "message": "Aktuálny čas",
+    "description": "Player UI. English: Current time"
+  },
+  "pDuration": {
+    "message": "Celková dĺžka",
+    "description": "Player UI. English: Total duration"
+  },
+  "pCalculating": {
+    "message": "Počíta sa…",
+    "description": "Player UI. English: Calculating…"
+  },
+  "pVolume": {
+    "message": "Hlasitosť",
+    "description": "Player UI. English: Volume"
+  },
+  "pVolumeHint": {
+    "message": "Hlasitosť upravíte klávesmi so šípkou doľava a doprava",
+    "description": "Player UI. English: Use the left and right arrow keys to adjust the volume"
+  },
+  "pMute": {
+    "message": "Stlmiť / zrušiť stlmenie",
+    "description": "Player UI. English: Mute / unmute"
+  },
+  "pLoading": {
+    "message": "Načítava sa zvuk",
+    "description": "Player UI. English: Loading audio"
+  },
+  "pLoadError": {
+    "message": "Zvuk sa nepodarilo načítať. Skúste znova Čítať nahlas.",
+    "description": "Player UI. English: Couldn't load the audio. Try Read aloud again."
+  },
+  "pPlaybackError": {
+    "message": "Prehrávanie zvuku zlyhalo",
+    "description": "Player UI. English: Audio playback failed"
+  },
+  "pResize": {
+    "message": "Presunutím zmeníte veľkosť",
+    "description": "Player UI. English: Drag to resize"
+  },
+  "pMediaKeys": {
+    "message": "Fungujú aj multimediálne klávesy",
+    "description": "Player UI. English: Media keys work too"
+  },
+  "pPlaying": {
+    "message": "Zvuk sa prehráva",
+    "description": "Player UI. English: Audio is playing"
+  },
+  "pPaused": {
+    "message": "Zvuk je pozastavený",
+    "description": "Player UI. English: Audio is paused"
   }
 }

@@ -30,5 +30,118 @@
   "cmdForward": {
     "message": "Înainte 10 secunde",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
+  },
+  "pTitle": {
+    "message": "Player audio ChatGPT",
+    "description": "Player UI. English: ChatGPT Audio Player"
+  },
+  "pRegion": {
+    "message": "Comenzile playerului audio",
+    "description": "Player UI. English: Audio player controls"
+  },
+  "pControls": {
+    "message": "Comenzi de redare",
+    "description": "Player UI. English: Playback controls"
+  },
+  "pSpeed": {
+    "message": "Viteză de redare",
+    "description": "Player UI. English: Playback speed"
+  },
+  "pSpeedCurrent": {
+    "message": "Viteză $arg1$. Alege altă viteză",
+    "description": "Player UI. English: Speed $1. Choose a different speed",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pDownload": {
+    "message": "Descarcă audio (.aac)",
+    "description": "Player UI. English: Download audio (.aac)"
+  },
+  "pDownloadPending": {
+    "message": "Descărcarea va fi disponibilă după ce se termină încărcarea audio",
+    "description": "Player UI. English: Download will be available once the audio finishes loading"
+  },
+  "pClose": {
+    "message": "Închide playerul și oprește redarea",
+    "description": "Player UI. English: Close player and stop playback"
+  },
+  "pPlay": {
+    "message": "Redare",
+    "description": "Player UI. English: Play"
+  },
+  "pPause": {
+    "message": "Pauză",
+    "description": "Player UI. English: Pause"
+  },
+  "pProgress": {
+    "message": "Progresul audio",
+    "description": "Player UI. English: Audio progress"
+  },
+  "pTimeOf": {
+    "message": "$arg1$ din $arg2$",
+    "description": "Player UI. English: $1 of $2",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      }
+    }
+  },
+  "pCurrentTime": {
+    "message": "Timp curent",
+    "description": "Player UI. English: Current time"
+  },
+  "pDuration": {
+    "message": "Durată totală",
+    "description": "Player UI. English: Total duration"
+  },
+  "pCalculating": {
+    "message": "Se calculează…",
+    "description": "Player UI. English: Calculating…"
+  },
+  "pVolume": {
+    "message": "Volum",
+    "description": "Player UI. English: Volume"
+  },
+  "pVolumeHint": {
+    "message": "Folosește tastele săgeată stânga și dreapta pentru a regla volumul",
+    "description": "Player UI. English: Use the left and right arrow keys to adjust the volume"
+  },
+  "pMute": {
+    "message": "Dezactivează / activează sunetul",
+    "description": "Player UI. English: Mute / unmute"
+  },
+  "pLoading": {
+    "message": "Se încarcă audio",
+    "description": "Player UI. English: Loading audio"
+  },
+  "pLoadError": {
+    "message": "Nu s-a putut încărca audio. Încearcă din nou Citește cu voce tare.",
+    "description": "Player UI. English: Couldn't load the audio. Try Read aloud again."
+  },
+  "pPlaybackError": {
+    "message": "Redarea audio a eșuat",
+    "description": "Player UI. English: Audio playback failed"
+  },
+  "pResize": {
+    "message": "Trage pentru a redimensiona",
+    "description": "Player UI. English: Drag to resize"
+  },
+  "pMediaKeys": {
+    "message": "Funcționează și tastele media",
+    "description": "Player UI. English: Media keys work too"
+  },
+  "pPlaying": {
+    "message": "Se redă audio",
+    "description": "Player UI. English: Audio is playing"
+  },
+  "pPaused": {
+    "message": "Audio întrerupt",
+    "description": "Player UI. English: Audio is paused"
   }
 }
