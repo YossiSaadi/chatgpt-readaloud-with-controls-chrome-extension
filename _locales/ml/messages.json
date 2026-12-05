@@ -1,0 +1,22 @@
+{
+  "extName": {
+    "message": "ChatGPT ഉറക്കെ വായിക്കുക: വേഗത, പോസ്, ഡൗൺലോഡ്",
+    "description": "Extension name in the Chrome Web Store and browser (max 75 chars)"
+  },
+  "extDescription": {
+    "message": "ChatGPT ഉറക്കെ വായനയ്ക്ക് പോസ്, ±10 സെക്കൻഡ് സ്കിപ്പ്, സീക്ക് ബാർ, വേഗത (0.25–2x), വോളിയം, ഓഡിയോ ഡൗൺലോഡ്. സൗജന്യം.",
+    "description": "Short description in the Chrome Web Store (max 132 chars)"
+  },
+  "rateTitle": {
+    "message": "പ്ലെയർ ഇഷ്ടപ്പെട്ടോ?",
+    "description": "Rating prompt shown in the player after a few uses"
+  },
+  "rateAction": {
+    "message": "റേറ്റ് ചെയ്യുക",
+    "description": "Rating prompt button that opens the store review page"
+  },
+  "rateDismiss": {
+    "message": "അടയ്ക്കുക",
+    "description": "Rating prompt button that hides the prompt for good"
+  }
+}

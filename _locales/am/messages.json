@@ -1,0 +1,22 @@
+{
+  "extName": {
+    "message": "ChatGPT ጮክ ብሎ ማንበብ፦ ፍጥነት፣ ማቆም እና ማውረድ",
+    "description": "Extension name in the Chrome Web Store and browser (max 75 chars)"
+  },
+  "extDescription": {
+    "message": "ለChatGPT ጮክ ብሎ ማንበብ፦ ማቆም፣ ±10 ሰከንድ መዝለል፣ የሂደት አሞሌ፣ ፍጥነት (0.25–2x)፣ የድምፅ መጠን እና ድምፅ ማውረድ። ነፃ እና ግላዊ።",
+    "description": "Short description in the Chrome Web Store (max 132 chars)"
+  },
+  "rateTitle": {
+    "message": "ማጫወቻውን ወደዱት?",
+    "description": "Rating prompt shown in the player after a few uses"
+  },
+  "rateAction": {
+    "message": "ደረጃ ይስጡ",
+    "description": "Rating prompt button that opens the store review page"
+  },
+  "rateDismiss": {
+    "message": "ዝጋ",
+    "description": "Rating prompt button that hides the prompt for good"
+  }
+}

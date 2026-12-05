@@ -1,11 +1,14 @@
 {
   "manifest_version": 3,
-  "name": "ChatGPT Read Aloud with Controls",
-  "version": "1.2.0",
+  "name": "__MSG_extName__",
+  "version": "1.3.0",
+  "description": "__MSG_extDescription__",
+  "default_locale": "en",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAofmMNKxx/ZiNNAQokjBrymN9fVnOLpgXrpE7cU/TElwXBlC+I6WpwAJqkaDXGF5TqXHA7qLv+h0BLtzg1LRsYfP5fppioNGRxzKeTDCklpOvDD0lfXXEy24wo61h2hZdrwUyPpY4arIXm9BbT8oL4BNyudujRMHTOsmt1V7JUR1SUNz+NDjVTfT/y+eoJWIOqeeKyf9Wnv8ENi+ZceWD3eWHgs++QH4Wpy/kszJx4PslRkhFbr8aYZNcibJV77Xcugf9A6XBeFEx0V5XA2v2k+6P3sc4i5u+6qcADrL18wPV0CE2oNymxEl/rXCw4aXKYdyBN72/WbBNLcvBXMMwCwIDAQAB",
-  "description": "Custom audio player controls for ChatGPT's read-aloud feature",
   "minimum_chrome_version": "111",
-  "host_permissions": ["https://chatgpt.com/*"],
+  "host_permissions": [
+    "https://chatgpt.com/*"
+  ],
   "action": {
     "default_icon": {
       "16": "icons/icon16.png",
@@ -20,14 +23,22 @@
   },
   "content_scripts": [
     {
-      "matches": ["https://chatgpt.com/*"],
-      "js": ["interceptor.js"],
+      "matches": [
+        "https://chatgpt.com/*"
+      ],
+      "js": [
+        "interceptor.js"
+      ],
       "run_at": "document_start",
       "world": "MAIN"
     },
     {
-      "matches": ["https://chatgpt.com/*"],
-      "js": ["index.js"],
+      "matches": [
+        "https://chatgpt.com/*"
+      ],
+      "js": [
+        "index.js"
+      ],
       "run_at": "document_idle"
     }
   ]
