@@ -151,5 +151,9 @@
   "pContinuous": {
     "message": "Pokračovať prehrávaním ďalších odpovedí",
     "description": "Player UI. English: Keep playing the next replies"
+  },
+  "pContinuousStopped": {
+    "message": "Ďalšiu odpoveď sa nepodarilo spustiť. Prehrávanie ďalších odpovedí sa zastavilo.",
+    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
   }
 }

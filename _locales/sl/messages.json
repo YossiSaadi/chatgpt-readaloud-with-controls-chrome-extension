@@ -151,5 +151,9 @@
   "pContinuous": {
     "message": "Nadaljuj s predvajanjem naslednjih odgovorov",
     "description": "Player UI. English: Keep playing the next replies"
+  },
+  "pContinuousStopped": {
+    "message": "Naslednjega odgovora ni bilo mogoče zagnati. Predvajanje naslednjih odgovorov ustavljeno.",
+    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
   }
 }

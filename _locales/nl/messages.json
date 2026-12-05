@@ -151,5 +151,9 @@
   "pContinuous": {
     "message": "Volgende antwoorden blijven afspelen",
     "description": "Player UI. English: Keep playing the next replies"
+  },
+  "pContinuousStopped": {
+    "message": "Kan het volgende antwoord niet starten. Doorspelen is gestopt.",
+    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
   }
 }

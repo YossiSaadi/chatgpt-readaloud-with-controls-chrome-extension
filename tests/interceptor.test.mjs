@@ -65,6 +65,14 @@ function loadInterceptor(fetch) {
     const button = { matches: () => false, querySelector: () => null, parentElement: bar, closest: () => button };
     clickListeners.forEach((listener) => listener({ target: button }));
   };
+  // A click on a menu item rendered outside any message (a portalled menu)
+  const clickMenuItem = () => {
+    const item = { matches: (sel) => sel.includes('menuitem'), querySelector: () => null, parentElement: null };
+    item.closest = () => item;
+    clickListeners.forEach((listener) => listener({ target: item }));
+  };
+  // A click on something that is neither a button nor a menu item
+  const clickElsewhere = () => clickListeners.forEach((listener) => listener({ target: { closest: () => null } }));
   // ChatGPT starting its own playback (a replay from memory needs no request)
   const chatGPTPlays = (props = {}) =>
     TestMediaElement.prototype.play.call(Object.assign(new TestMediaElement(), props));
@@ -72,7 +80,7 @@ function loadInterceptor(fetch) {
   const cancel = (requestId) =>
     windowListeners.forEach((listener) =>
       listener({ source: window, data: { source: 'chatgpt-read-aloud-controls', type: 'CANCEL_PLAYBACK', requestId } }));
-  return { window, messages, blobs, elements, clickInMessage, chatGPTPlays, clock, cancel, titlesAtPlay };
+  return { window, messages, blobs, elements, clickInMessage, clickMenuItem, clickElsewhere, chatGPTPlays, clock, cancel, titlesAtPlay };
 }
 
 const audioResponse = () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/aac' } });
@@ -341,4 +349,56 @@ test('evicts the least recently used clips past 48 MB, and says so on replay', a
   app.clickInMessage('m0');
   await app.chatGPTPlays();
   assert.equal(app.messages.length, 2);
+});
+
+test('replays when Read aloud is an item in a menu opened from the message', async () => {
+  const app = loadInterceptor(async () => audioResponse());
+  await app.window.fetch(synthesizeUrl('m1'));
+  app.messages.length = 0;
+
+  app.clickInMessage('m1'); // "More actions"
+  app.clickMenuItem(); // "Read aloud", rendered outside the message
+  await app.chatGPTPlays();
+
+  assert.deepEqual(types(app.messages), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
+  assert.equal(app.messages[0].fromClick, true);
+});
+
+test('a menu item long after the message click does not arm replay', async () => {
+  const app = loadInterceptor(async () => audioResponse());
+  await app.window.fetch(synthesizeUrl('m1'));
+  app.messages.length = 0;
+
+  app.clickInMessage('m1');
+  app.clock.now += 11_000;
+  app.clickMenuItem();
+  await app.chatGPTPlays();
+  assert.equal(app.messages.length, 0);
+});
+
+test('tells the player whether a request is for the message just clicked in', async () => {
+  const app = loadInterceptor(async () => audioResponse());
+  app.clickInMessage('m1');
+  await app.window.fetch(synthesizeUrl('m1'));
+  assert.equal(app.messages[0].fromClick, true);
+
+  app.messages.length = 0;
+  app.clickInMessage('m1');
+  await app.window.fetch(synthesizeUrl('m2')); // another message's audio
+  assert.equal(app.messages[0].fromClick, false);
+
+  app.messages.length = 0;
+  app.clock.now += 11_000; // no recent click
+  await app.window.fetch(synthesizeUrl('m1'));
+  assert.equal(app.messages[0].fromClick, false);
+});
+
+test('a click on neither a button nor a menu item disarms replay', async () => {
+  const app = loadInterceptor(async () => audioResponse());
+  await app.window.fetch(synthesizeUrl('m1'));
+  app.messages.length = 0;
+  app.clickInMessage('m1');
+  app.clickElsewhere();
+  await app.chatGPTPlays();
+  assert.equal(app.messages.length, 0);
 });

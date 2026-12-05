@@ -151,5 +151,9 @@
   "pContinuous": {
     "message": "Ituloy ang pag-play ng mga susunod na sagot",
     "description": "Player UI. English: Keep playing the next replies"
+  },
+  "pContinuousStopped": {
+    "message": "Hindi masimulan ang susunod na sagot. Itinigil ang pag-play ng mga susunod na sagot.",
+    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
   }
 }

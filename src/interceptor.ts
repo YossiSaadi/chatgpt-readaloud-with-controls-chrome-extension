@@ -27,6 +27,14 @@
 const SYNTHESIZE_PATH = '/backend-api/synthesize';
 const AUDIO_ELEMENT_ID = 'chatgpt-read-aloud-controls-audio';
 const MESSAGE_SOURCE = 'chatgpt-read-aloud-controls';
+// A menu item click belongs to the message clicked this recently
+const MENU_CLICK_WINDOW_MS = 10_000;
+
+// Self-diagnosis when ChatGPT changes something we rely on. Local console
+// only: nothing is sent anywhere.
+function warn(reason: string): void {
+  console.warn(`[ChatGPT Read Aloud Controls] ${reason}`);
+}
 
 // 0.2s of silence, AAC-LC in an ADTS container — the same format synthesize returns.
 const SILENT_AAC_BASE64 =
@@ -193,7 +201,7 @@ function replayFromCache(messageId: string): void {
   cacheClip(messageId, blob); // most recently used
   const requestId = `ra-${++requestCounter}`;
   latestRequestId = requestId;
-  postToContentScript('SYNTHESIZE_REQUEST_INTERCEPTED', requestId);
+  postToContentScript('SYNTHESIZE_REQUEST_INTERCEPTED', requestId, { fromClick: true }); // armed by a click
   playBlob(requestId, blob);
   postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, { statusCode: 200 });
 }
@@ -216,20 +224,45 @@ window.addEventListener('message', (event: MessageEvent) => {
   }
 });
 
-// Arm on a click inside a message we hold a clip for. Cheap by design: bails
-// out before any DOM walk unless we hold clips and a button was clicked.
+// Which message the user last clicked a button in. Read aloud may sit in a
+// "More actions" menu rendered outside the message (a portal): a menu item
+// click then belongs to the message whose button opened the menu.
+let lastMessageClick: { messageId: string; at: number } | null = null;
+
+function clickedMessageId(target: Element | null): string | null {
+  const control = target?.closest?.('button, [role="menuitem"]');
+  if (!control) return null;
+  const near = messageIdNear(control);
+  if (near) {
+    lastMessageClick = { messageId: near, at: Date.now() };
+    return near;
+  }
+  const fromMenu = control.matches('[role="menuitem"]') && lastMessageClick;
+  return fromMenu && Date.now() - fromMenu.at < MENU_CLICK_WINDOW_MS ? fromMenu.messageId : null;
+}
+
+// Arm on a click inside a message we hold a clip for. Only button and menu
+// item clicks walk the DOM, a few levels at most.
 document.addEventListener(
   'click',
   (event) => {
     armed = null;
-    if (audioCache.size === 0 && evicted.size === 0) return;
-    const button = (event.target as Element | null)?.closest?.('button');
-    if (!button) return;
-    const messageId = messageIdNear(button);
+    const messageId = clickedMessageId(event.target as Element | null);
     if (messageId && (audioCache.has(messageId) || evicted.has(messageId))) armed = { messageId, at: Date.now() };
   },
   { capture: true, passive: true },
 );
+
+// Whether this request is for the message the user (or continuous
+// listening) just clicked in — only then may the player treat that click as
+// the request's source. A boolean, so no id leaves this script.
+function fromClick(messageId: string | null): boolean {
+  return (
+    !!messageId &&
+    lastMessageClick?.messageId === messageId &&
+    Date.now() - lastMessageClick.at < MENU_CLICK_WINDOW_MS
+  );
+}
 
 // ChatGPT starting playback while armed means it is replaying its silent copy
 // from memory (a fresh read-aloud would have sent a request, which disarms).
@@ -282,10 +315,11 @@ window.fetch = async function (
   // A real request means this is not a replay from memory
   armed = null;
   const messageId = messageIdFromUrl(url);
+  if (!messageId) warn('synthesize request without a message id: replay will need a new request');
 
   const requestId = `ra-${++requestCounter}`;
   latestRequestId = requestId;
-  postToContentScript('SYNTHESIZE_REQUEST_INTERCEPTED', requestId);
+  postToContentScript('SYNTHESIZE_REQUEST_INTERCEPTED', requestId, { fromClick: fromClick(messageId) });
 
   let response: Response;
   try {
