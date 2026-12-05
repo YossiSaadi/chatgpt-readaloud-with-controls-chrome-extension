@@ -143,5 +143,9 @@
   "pPaused": {
     "message": "Zvuk je pozastavený",
     "description": "Player UI. English: Audio is paused"
+  },
+  "pReplayUnavailable": {
+    "message": "Tento úryvok už nie je v pamäti. Znova ho vypočujete po opätovnom načítaní stránky.",
+    "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   }
 }

@@ -143,5 +143,9 @@
   "pPaused": {
     "message": "Sauti imesitishwa",
     "description": "Player UI. English: Audio is paused"
+  },
+  "pReplayUnavailable": {
+    "message": "Klipu hii haipo tena kwenye kumbukumbu. Pakia upya ukurasa ili uisikie tena.",
+    "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   }
 }

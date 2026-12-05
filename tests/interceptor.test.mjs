@@ -321,7 +321,7 @@ test('keeps any number of small clips (no count cap)', async () => {
   assert.equal(app.messages.length, 2);
 });
 
-test('evicts the least recently used clips past 48 MB', async () => {
+test('evicts the least recently used clips past 48 MB, and says so on replay', async () => {
   const MB = 1024 * 1024;
   const big = () => new Response(new Uint8Array(20 * MB), { headers: { 'content-type': 'audio/aac' } });
   const app = loadInterceptor(async () => big());
@@ -332,9 +332,12 @@ test('evicts the least recently used clips past 48 MB', async () => {
   await app.window.fetch(synthesizeUrl('m2')); // 60 MB: evicts m1, not m0
   app.messages.length = 0;
 
+  // m1 was dropped: ChatGPT can only replay silence, so the player is told
   app.clickInMessage('m1');
   await app.chatGPTPlays();
-  assert.equal(app.messages.length, 0);
+  assert.deepEqual(app.messages.map((m) => m.type), ['REPLAY_UNAVAILABLE']);
+  assert.equal(app.elements.length, 1, 'nothing new plays');
+  app.messages.length = 0;
   app.clickInMessage('m0');
   await app.chatGPTPlays();
   assert.equal(app.messages.length, 2);

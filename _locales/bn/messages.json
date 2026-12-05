@@ -143,5 +143,9 @@
   "pPaused": {
     "message": "অডিও বিরতিতে আছে",
     "description": "Player UI. English: Audio is paused"
+  },
+  "pReplayUnavailable": {
+    "message": "এই ক্লিপটি আর মেমরিতে নেই। আবার শুনতে পৃষ্ঠাটি রিলোড করুন।",
+    "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   }
 }

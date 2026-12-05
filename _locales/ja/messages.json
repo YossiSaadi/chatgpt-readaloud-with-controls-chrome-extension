@@ -143,5 +143,9 @@
   "pPaused": {
     "message": "音声は一時停止中",
     "description": "Player UI. English: Audio is paused"
+  },
+  "pReplayUnavailable": {
+    "message": "このクリップはメモリから削除されました。もう一度聞くにはページを再読み込みしてください。",
+    "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   }
 }

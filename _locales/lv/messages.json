@@ -143,5 +143,9 @@
   "pPaused": {
     "message": "Audio ir pauzēts",
     "description": "Player UI. English: Audio is paused"
+  },
+  "pReplayUnavailable": {
+    "message": "Šis klips vairs nav atmiņā. Pārlādējiet lapu, lai to noklausītos vēlreiz.",
+    "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   }
 }

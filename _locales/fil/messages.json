@@ -143,5 +143,9 @@
   "pPaused": {
     "message": "Naka-pause ang audio",
     "description": "Player UI. English: Audio is paused"
+  },
+  "pReplayUnavailable": {
+    "message": "Wala na sa memory ang clip na ito. I-reload ang page para marinig ito ulit.",
+    "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   }
 }

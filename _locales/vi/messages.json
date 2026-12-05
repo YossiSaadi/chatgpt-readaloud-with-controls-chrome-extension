@@ -143,5 +143,9 @@
   "pPaused": {
     "message": "Đã tạm dừng âm thanh",
     "description": "Player UI. English: Audio is paused"
+  },
+  "pReplayUnavailable": {
+    "message": "Đoạn âm thanh này không còn trong bộ nhớ. Hãy tải lại trang để nghe lại.",
+    "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   }
 }

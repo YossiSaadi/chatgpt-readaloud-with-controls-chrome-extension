@@ -143,5 +143,9 @@
   "pPaused": {
     "message": "ऑडिओ थांबवला आहे",
     "description": "Player UI. English: Audio is paused"
+  },
+  "pReplayUnavailable": {
+    "message": "ही क्लिप आता मेमरीमध्ये नाही. पुन्हा ऐकण्यासाठी पेज रीलोड करा.",
+    "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   }
 }

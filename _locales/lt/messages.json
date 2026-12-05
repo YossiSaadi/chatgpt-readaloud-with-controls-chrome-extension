@@ -143,5 +143,9 @@
   "pPaused": {
     "message": "Garsas pristabdytas",
     "description": "Player UI. English: Audio is paused"
+  },
+  "pReplayUnavailable": {
+    "message": "Šio įrašo atmintyje nebėra. Įkelkite puslapį iš naujo, kad išgirstumėte jį dar kartą.",
+    "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   }
 }

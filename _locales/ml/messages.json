@@ -143,5 +143,9 @@
   "pPaused": {
     "message": "ഓഡിയോ താൽക്കാലികമായി നിർത്തി",
     "description": "Player UI. English: Audio is paused"
+  },
+  "pReplayUnavailable": {
+    "message": "ഈ ക്ലിപ്പ് ഇപ്പോൾ മെമ്മറിയിൽ ഇല്ല. വീണ്ടും കേൾക്കാൻ പേജ് റീലോഡ് ചെയ്യുക.",
+    "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   }
 }

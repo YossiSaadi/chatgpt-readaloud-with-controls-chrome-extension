@@ -143,5 +143,9 @@
   "pPaused": {
     "message": "หยุดเสียงชั่วคราวแล้ว",
     "description": "Player UI. English: Audio is paused"
+  },
+  "pReplayUnavailable": {
+    "message": "คลิปนี้ไม่อยู่ในหน่วยความจำแล้ว โหลดหน้านี้ใหม่เพื่อฟังอีกครั้ง",
+    "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   }
 }

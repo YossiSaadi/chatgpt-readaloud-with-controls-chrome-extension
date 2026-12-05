@@ -143,5 +143,9 @@
   "pPaused": {
     "message": "Áudio em pausa",
     "description": "Player UI. English: Audio is paused"
+  },
+  "pReplayUnavailable": {
+    "message": "Este excerto já não está na memória. Recarregue a página para o ouvir novamente.",
+    "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   }
 }

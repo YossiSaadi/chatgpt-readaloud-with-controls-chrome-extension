@@ -143,5 +143,9 @@
   "pPaused": {
     "message": "الصوت متوقف مؤقتًا",
     "description": "Player UI. English: Audio is paused"
+  },
+  "pReplayUnavailable": {
+    "message": "لم يعد هذا المقطع في الذاكرة. أعد تحميل الصفحة لسماعه مرة أخرى.",
+    "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   }
 }

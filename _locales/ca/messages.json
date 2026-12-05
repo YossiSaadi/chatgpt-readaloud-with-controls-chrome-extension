@@ -143,5 +143,9 @@
   "pPaused": {
     "message": "L'àudio està en pausa",
     "description": "Player UI. English: Audio is paused"
+  },
+  "pReplayUnavailable": {
+    "message": "Aquest clip ja no és a la memòria. Torna a carregar la pàgina per tornar-lo a escoltar.",
+    "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   }
 }

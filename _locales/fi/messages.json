@@ -143,5 +143,9 @@
   "pPaused": {
     "message": "Ääni on tauolla",
     "description": "Player UI. English: Audio is paused"
+  },
+  "pReplayUnavailable": {
+    "message": "Tämä leike ei ole enää muistissa. Lataa sivu uudelleen kuullaksesi sen uudestaan.",
+    "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   }
 }
