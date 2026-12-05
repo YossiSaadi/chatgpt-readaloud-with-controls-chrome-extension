@@ -3,6 +3,7 @@
 ## What's New in 1.5.0
 
 - Audio starts right away, while the rest is still downloading.
+- A compact two-row player, half the height.
 - Autoplay: turn on the Autoplay switch in the player and the next reply plays when a clip ends (off by default).
 - Speeds up to 3x, and your speed, volume and mute are remembered between clips.
 - The player is in your ChatGPT language (52 languages), works fully from the keyboard, and fits narrow windows.

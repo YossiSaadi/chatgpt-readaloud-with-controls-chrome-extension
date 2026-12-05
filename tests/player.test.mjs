@@ -277,7 +277,7 @@ test('every player label is translated, and translations are escaped', async (t)
   const labels = [...player.querySelectorAll('[aria-label], [title]')].flatMap((el) =>
     ['aria-label', 'title'].map((name) => el.getAttribute(name)).filter(Boolean),
   );
-  const texts = [...player.querySelectorAll('.player-title, .sr-only, .tip span:last-child')]
+  const texts = [...player.querySelectorAll('.continuous-label, .sr-only, .tip span:last-child')]
     .map((el) => el.textContent)
     .filter(Boolean);
   const english = [...labels, ...texts].filter((text) => !text.includes('«'));

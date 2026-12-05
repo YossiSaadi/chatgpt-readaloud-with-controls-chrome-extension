@@ -31,10 +31,6 @@
     "message": "Tua tới 10 giây",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
   },
-  "pTitle": {
-    "message": "Trình phát âm thanh ChatGPT",
-    "description": "Player UI. English: ChatGPT Audio Player"
-  },
   "pRegion": {
     "message": "Điều khiển trình phát âm thanh",
     "description": "Player UI. English: Audio player controls"

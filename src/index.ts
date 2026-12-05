@@ -752,38 +752,8 @@ class ChatGPTReadAloudController {
     const continuousLabel = esc(t('pContinuous', 'Keep playing the next replies'));
     player.innerHTML = `
               <div class="player-container" role="region" aria-label="${esc(t('pRegion', 'Audio player controls'))}">
-          <header class="player-header">
-            <h2 class="player-title">${esc(t('pTitle', 'ChatGPT Audio Player'))}</h2>
-            <div class="header-controls">
-              <div class="speed-selector" role="group" aria-label="${esc(t('pSpeed', 'Playback speed'))}">
-                <button class="speed-button" aria-label="${esc(t('pSpeedCurrent', 'Speed $1. Choose a different speed', ['1.0x']))}" aria-haspopup="listbox" aria-expanded="false">
-                  <span class="speed-text" aria-hidden="true">1x</span>
-                  <svg class="dropdown-arrow" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                    <path d="M7 10l5 5 5-5z"/>
-                  </svg>
-                </button>
-                <ul class="speed-dropdown" role="listbox" aria-label="${esc(t('pSpeed', 'Playback speed'))}">
-                  ${SPEEDS.map(
-                    (speed) => `
-                  <li class="speed-option${speed === 1 ? ' selected' : ''}" role="option" data-speed="${speed}" aria-selected="${speed === 1}" tabindex="-1">
-                    <span>${speed}x</span>
-                    <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                      <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
-                    </svg>
-                  </li>`,
-                  ).join('')}
-                </ul>
-              </div>
-              <button class="download-button pending" type="button" aria-disabled="true" aria-label="${downloadPending}" title="${downloadPending}">
-                <svg class="download-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-                  <path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/>
-                </svg>
-                <span class="download-spinner" aria-hidden="true"></span>
-              </button>
-              <button class="close-button" aria-label="${esc(t('pClose', 'Close player and stop playback'))}">×</button>
-            </div>
-          </header>
-          
+          <!-- Row 1: transport and progress -->
+          <div class="row-top">
           <main class="main-controls" role="group" aria-label="${esc(t('pControls', 'Playback controls'))}">
             <button class="skip-button skip-backward" aria-label="${rewind}" title="${rewind}">
               <span aria-hidden="true">-10</span>
@@ -816,7 +786,9 @@ class ChatGPTReadAloudController {
             </div>
             <div id="chatgpt-ra-playback-status" class="sr-only" aria-live="polite"></div>
           </section>
+          </div>
 
+          <!-- Row 2: volume, Autoplay, speed, download, close -->
           <div class="secondary-row">
           <section class="volume-container" role="group" aria-label="${esc(t('pVolume', 'Volume'))}">
             <button class="volume-button" aria-label="${esc(t('pMute', 'Mute / unmute'))}">
@@ -838,6 +810,34 @@ class ChatGPTReadAloudController {
             <span class="continuous-label" aria-hidden="true">${esc(t('pAutoplay', 'Autoplay'))}</span>
             <span class="continuous-switch" aria-hidden="true"><span class="continuous-knob"></span></span>
           </button>
+            <div class="header-controls">
+              <div class="speed-selector" role="group" aria-label="${esc(t('pSpeed', 'Playback speed'))}">
+                <button class="speed-button" aria-label="${esc(t('pSpeedCurrent', 'Speed $1. Choose a different speed', ['1.0x']))}" aria-haspopup="listbox" aria-expanded="false">
+                  <span class="speed-text" aria-hidden="true">1x</span>
+                  <svg class="dropdown-arrow" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                    <path d="M7 10l5 5 5-5z"/>
+                  </svg>
+                </button>
+                <ul class="speed-dropdown" role="listbox" aria-label="${esc(t('pSpeed', 'Playback speed'))}">
+                  ${SPEEDS.map(
+                    (speed) => `
+                  <li class="speed-option${speed === 1 ? ' selected' : ''}" role="option" data-speed="${speed}" aria-selected="${speed === 1}" tabindex="-1">
+                    <span>${speed}x</span>
+                    <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                      <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
+                    </svg>
+                  </li>`,
+                  ).join('')}
+                </ul>
+              </div>
+              <button class="download-button pending" type="button" aria-disabled="true" aria-label="${downloadPending}" title="${downloadPending}">
+                <svg class="download-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/>
+                </svg>
+                <span class="download-spinner" aria-hidden="true"></span>
+              </button>
+              <button class="close-button" aria-label="${esc(t('pClose', 'Close player and stop playback'))}">×</button>
+            </div>
           </div>
           <div class="error-message" role="alert" style="display: none;" aria-live="assertive">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="color: #ef4444;" aria-hidden="true">
@@ -867,7 +867,7 @@ class ChatGPTReadAloudController {
         top: 20px;
         left: 50%;
         transform: translateX(-50%) translateY(-10px);
-        width: 300px;
+        width: 420px;
         max-width: calc(100vw - 16px); /* fits narrow windows */
         border: 1px solid rgba(255, 255, 255, 0.2);
         border-radius: 16px;
@@ -902,25 +902,21 @@ class ChatGPTReadAloudController {
         transform: none;
       }
 
+      /* The player's background is the drag handle (controls aren't) */
       #custom-chatgpt-audio-player .player-container {
         position: relative;
-      }
-
-      /* Header doubles as the drag handle */
-      #custom-chatgpt-audio-player .player-header {
         cursor: grab;
         user-select: none;
         touch-action: none;
       }
 
-      #custom-chatgpt-audio-player.dragging .player-header {
+      #custom-chatgpt-audio-player.dragging .player-container {
         cursor: grabbing;
       }
 
-      /* Interactive controls in the header shouldn't start a drag */
-      #custom-chatgpt-audio-player .player-header .speed-selector,
-      #custom-chatgpt-audio-player .player-header .download-button,
-      #custom-chatgpt-audio-player .player-header .close-button {
+      #custom-chatgpt-audio-player .header-controls .speed-selector,
+      #custom-chatgpt-audio-player .header-controls .download-button,
+      #custom-chatgpt-audio-player .header-controls .close-button {
         cursor: pointer;
         height: 28px;
         box-sizing: border-box;
@@ -955,9 +951,9 @@ class ChatGPTReadAloudController {
         align-items: center;
         justify-content: center;
         gap: 10px;
-        padding: 10px 12px;
+        padding: 6px 0 0;
         color: #e2e8f0; /* 5.3:1 over the glass on a white page */
-        font-size: 13px;
+        font-size: 12px;
       }
 
       #custom-chatgpt-audio-player .tip {
@@ -1106,23 +1102,18 @@ class ChatGPTReadAloudController {
       }
 
       /* Fix header and main styling for semantic elements */
-      #custom-chatgpt-audio-player .player-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 16px;
-      }
-
-      #custom-chatgpt-audio-player .player-title {
-        margin: 0;
-        font-size: 14px;
-        font-weight: 600;
-        color: #fff;
-      }
 
 
       #custom-chatgpt-audio-player .player-container {
-        padding: 16px;
+        padding: 10px 12px 8px;
+      }
+
+      /* Row 1: transport, then the progress bar with the times beside it */
+      #custom-chatgpt-audio-player .row-top {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 8px;
       }
 
       #custom-chatgpt-audio-player .header-controls {
@@ -1301,14 +1292,37 @@ class ChatGPTReadAloudController {
 
       /* Volume and continuous listening share one row, to keep the player
          compact */
+      /* Row 2: volume, Autoplay, then speed / download / close */
       #custom-chatgpt-audio-player .secondary-row {
         display: flex;
         align-items: center;
-        gap: 12px;
+        gap: 8px;
       }
 
+      /* A narrow player keeps just the mute button (no squashed slider) */
+      #custom-chatgpt-audio-player .player-container {
+        container-type: inline-size;
+      }
+
+      @container (max-width: 340px) {
+        #custom-chatgpt-audio-player .secondary-row .volume-input {
+          display: none;
+        }
+
+        #custom-chatgpt-audio-player .secondary-row .volume-container {
+          flex: none;
+        }
+      }
+
+      #custom-chatgpt-audio-player .secondary-row .header-controls {
+        flex: none;
+        margin-inline-start: auto;
+        gap: 4px;
+      }
+
+      /* In a narrow player the volume slider gives way before Autoplay does */
       #custom-chatgpt-audio-player .secondary-row .volume-container {
-        flex: 1 1 90px;
+        flex: 1 1 0;
         width: auto;
         margin: 0;
         min-width: 0;
@@ -1323,7 +1337,7 @@ class ChatGPTReadAloudController {
         display: flex;
         align-items: center;
         gap: 6px;
-        flex: 0 1 auto;
+        flex: none;
         min-width: 0;
         padding: 4px 6px 4px 10px;
         border: 1px solid rgba(255, 255, 255, 0.25);
@@ -1435,14 +1449,13 @@ class ChatGPTReadAloudController {
       #custom-chatgpt-audio-player .main-controls {
         display: flex;
         align-items: center;
-        justify-content: center;
-        gap: 16px;
-        margin-bottom: 16px;
+        flex: none;
+        gap: 6px;
       }
 
       #custom-chatgpt-audio-player .skip-button {
         border-radius: 8px;
-        padding: 10px;
+        padding: 6px 5px;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -1464,8 +1477,8 @@ class ChatGPTReadAloudController {
         background: #10a37f;
         border: none;
         border-radius: 50%;
-        width: 48px;
-        height: 48px;
+        width: 38px;
+        height: 38px;
         display: flex;
         align-items: center;
         justify-content: center;
@@ -1496,9 +1509,35 @@ class ChatGPTReadAloudController {
 
       #custom-chatgpt-audio-player .progress-container {
         flex: 1;
+        min-width: 0;
         display: flex;
-        flex-direction: column;
-        gap: 4px;
+        align-items: center;
+        gap: 8px;
+      }
+
+      /* The times sit either side of the bar */
+      #custom-chatgpt-audio-player .progress-container .time-display {
+        display: contents;
+      }
+
+      #custom-chatgpt-audio-player .progress-container .current-time {
+        order: 0;
+      }
+
+      #custom-chatgpt-audio-player .progress-container .progress-bar {
+        order: 1;
+        flex: 1;
+        min-width: 40px;
+      }
+
+      #custom-chatgpt-audio-player .progress-container .total-time {
+        order: 2;
+      }
+
+      #custom-chatgpt-audio-player .current-time,
+      #custom-chatgpt-audio-player .total-time {
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
       }
 
       #custom-chatgpt-audio-player .time-display {
@@ -1671,10 +1710,10 @@ class ChatGPTReadAloudController {
         }
       }
     } else {
-      // Show controls, hide error
-      if (mainControls) mainControls.style.display = 'flex';
-      if (progressContainer) progressContainer.style.display = 'block';
-      if (volumeContainer) volumeContainer.style.display = 'flex';
+      // Show controls (the stylesheet sets their layout), hide error
+      if (mainControls) mainControls.style.display = '';
+      if (progressContainer) progressContainer.style.display = '';
+      if (volumeContainer) volumeContainer.style.display = '';
       if (errorMessage) errorMessage.style.display = 'none';
       if (loadingIndicator) {
         loadingIndicator.style.display = 'flex';
@@ -1874,7 +1913,8 @@ class ChatGPTReadAloudController {
 
   private makePlayerDraggable(): void {
     if (!this.playerUI) return;
-    const header = this.playerUI.querySelector('.player-header') as HTMLElement | null;
+    // The whole background is the handle; drags never start on a control
+    const header = this.playerUI.querySelector('.player-container') as HTMLElement | null;
     if (!header) return;
 
     let startX = 0;
@@ -1907,7 +1947,7 @@ class ChatGPTReadAloudController {
       const mouseEvent = e as MouseEvent;
       // Ignore drags that start on interactive header controls
       const target = mouseEvent.target as HTMLElement;
-      if (target.closest('button, .speed-selector, input')) return;
+      if (target.closest('button, .speed-selector, input, a, [role="slider"], .progress-track')) return;
       if (!this.playerUI || this.playerUI.classList.contains('disabled')) return;
 
       const rect = this.playerUI.getBoundingClientRect();

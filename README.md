@@ -322,6 +322,7 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 
 - Audio starts right away: playback begins as the audio arrives, instead of after the whole clip has downloaded (seeking and download unlock once it has).
 - Autoplay switch in the player: the next reply plays when a clip ends.
+- A compact two-row player (half the height): transport and progress on top; volume, Autoplay, speed, download and close below. Drag it by its background.
 - The player closes by itself when a clip ends, hides fully from keyboard and screen readers when closed, and never moves your focus during continuous listening.
 - Play/pause pressed while a clip loads now pauses it when it arrives.
 - Settings can't be reset by accident (only the setting you change is saved).

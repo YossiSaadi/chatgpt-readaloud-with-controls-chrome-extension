@@ -31,10 +31,6 @@
     "message": "Maju 10 saat",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
   },
-  "pTitle": {
-    "message": "Pemain Audio ChatGPT",
-    "description": "Player UI. English: ChatGPT Audio Player"
-  },
   "pRegion": {
     "message": "Kawalan pemain audio",
     "description": "Player UI. English: Audio player controls"
