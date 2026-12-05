@@ -7,7 +7,6 @@ interface AudioPlayerState {
   hasError: boolean;
   errorMessage: string;
   isLoading: boolean;
-  isStreaming: boolean;
   playbackRate: number;
   isMuted: boolean;
 }
@@ -125,7 +124,6 @@ class ChatGPTReadAloudController {
     hasError: false,
     errorMessage: '',
     isLoading: false,
-    isStreaming: false,
     playbackRate: 1.0,
     isMuted: false,
   };
@@ -338,7 +336,6 @@ class ChatGPTReadAloudController {
     this.currentState.hasError = false;
     this.currentState.errorMessage = '';
     this.currentState.isLoading = true;
-    this.currentState.isStreaming = true;
     this.currentState.audioUrl = this.audioPlayer.src;
     this.currentState.volume = this.audioPlayer.volume;
 
@@ -413,7 +410,6 @@ class ChatGPTReadAloudController {
     } else {
       debugLog('[ChatGPT Read Aloud Controller]: Initial duration not ready:', duration);
       this.currentState.isLoading = true;
-      this.currentState.isStreaming = true;
     }
 
     // Update UI to show appropriate state
@@ -479,7 +475,6 @@ class ChatGPTReadAloudController {
   private markLoaded(duration: number): void {
     this.currentState.duration = duration;
     this.currentState.isLoading = false;
-    this.currentState.isStreaming = false;
     this.updateTimeDisplay();
     this.updateProgress();
     this.updatePlayerContent();
@@ -525,56 +520,56 @@ class ChatGPTReadAloudController {
             <h2 class="player-title">ChatGPT Audio Player</h2>
             <div class="header-controls">
               <div class="speed-selector" role="group" aria-label="Playback speed selection">
-                <button class="speed-button" aria-label="Select playback speed" aria-haspopup="true" aria-expanded="false">
+                <button class="speed-button" aria-label="Select playback speed" aria-haspopup="listbox" aria-expanded="false">
                   <span class="speed-text" aria-hidden="true">1.0x</span>
                   <svg class="dropdown-arrow" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                     <path d="M7 10l5 5 5-5z"/>
                   </svg>
                 </button>
                 <ul class="speed-dropdown" role="listbox" aria-label="Playback speed options">
-                  <li class="speed-option" role="option" data-speed="0.25" aria-selected="false" tabindex="0">
+                  <li class="speed-option" role="option" data-speed="0.25" aria-selected="false" tabindex="-1">
                     <span>0.25x</span>
                     <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                       <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
                     </svg>
                   </li>
-                  <li class="speed-option" role="option" data-speed="0.5" aria-selected="false" tabindex="0">
+                  <li class="speed-option" role="option" data-speed="0.5" aria-selected="false" tabindex="-1">
                     <span>0.5x</span>
                     <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                       <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
                     </svg>
                   </li>
-                  <li class="speed-option" role="option" data-speed="0.75" aria-selected="false" tabindex="0">
+                  <li class="speed-option" role="option" data-speed="0.75" aria-selected="false" tabindex="-1">
                     <span>0.75x</span>
                     <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                       <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
                     </svg>
                   </li>
-                  <li class="speed-option selected" role="option" data-speed="1.0" aria-selected="true" tabindex="0">
+                  <li class="speed-option selected" role="option" data-speed="1.0" aria-selected="true" tabindex="-1">
                     <span>1.0x</span>
                     <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                       <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
                     </svg>
                   </li>
-                  <li class="speed-option" role="option" data-speed="1.25" aria-selected="false" tabindex="0">
+                  <li class="speed-option" role="option" data-speed="1.25" aria-selected="false" tabindex="-1">
                     <span>1.25x</span>
                     <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                       <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
                     </svg>
                   </li>
-                  <li class="speed-option" role="option" data-speed="1.5" aria-selected="false" tabindex="0">
+                  <li class="speed-option" role="option" data-speed="1.5" aria-selected="false" tabindex="-1">
                     <span>1.5x</span>
                     <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                       <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
                     </svg>
                   </li>
-                  <li class="speed-option" role="option" data-speed="1.75" aria-selected="false" tabindex="0">
+                  <li class="speed-option" role="option" data-speed="1.75" aria-selected="false" tabindex="-1">
                     <span>1.75x</span>
                     <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                       <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
                     </svg>
                   </li>
-                  <li class="speed-option" role="option" data-speed="2.0" aria-selected="false" tabindex="0">
+                  <li class="speed-option" role="option" data-speed="2.0" aria-selected="false" tabindex="-1">
                     <span>2.0x</span>
                     <svg class="check-icon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                       <path d="M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z"/>
@@ -612,13 +607,13 @@ class ChatGPTReadAloudController {
           </main>
 
           <section class="progress-container" role="group" aria-label="Audio progress">
-            <div class="progress-bar" role="slider" aria-label="Audio progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0">
+            <div class="progress-bar" role="slider" aria-label="Audio progress" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="0:00" tabindex="0">
               <div class="progress-track">
                 <div class="progress-fill"></div>
                 <div class="progress-handle"></div>
               </div>
             </div>
-            <div class="time-display" aria-live="polite">
+            <div class="time-display">
               <time class="current-time" aria-label="Current time">0:00</time>
               <time class="total-time" aria-label="Total duration">Calculating...</time>
             </div>
@@ -707,6 +702,7 @@ class ChatGPTReadAloudController {
       .player-header {
         cursor: grab;
         user-select: none;
+        touch-action: none;
       }
 
       #custom-chatgpt-audio-player.dragging .player-header {
@@ -727,6 +723,7 @@ class ChatGPTReadAloudController {
         width: 16px;
         height: 16px;
         cursor: nwse-resize;
+        touch-action: none;
         opacity: 0.5;
         transition: opacity 0.2s;
         background:
@@ -909,19 +906,6 @@ class ChatGPTReadAloudController {
         padding: 16px;
       }
 
-      .player-header {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-        margin-bottom: 16px;
-      }
-
-      .player-title {
-        font-size: 14px;
-        font-weight: 600;
-        color: #fff;
-      }
-
       .header-controls {
         display: flex;
         align-items: center;
@@ -957,14 +941,15 @@ class ChatGPTReadAloudController {
         transition: transform 0.2s;
       }
 
-      .speed-selector:hover .dropdown-arrow {
+      .speed-selector:hover .dropdown-arrow,
+      .speed-selector.open .dropdown-arrow {
         transform: rotate(180deg);
       }
 
       .speed-dropdown {
         position: absolute;
         top: 100%;
-        right: 0;
+        inset-inline-end: 0;
         margin-top: 4px;
         background: rgba(32, 33, 35, 0.85);
         border: 1px solid rgba(255, 255, 255, 0.2);
@@ -979,9 +964,12 @@ class ChatGPTReadAloudController {
         z-index: 1000;
       }
 
-      .speed-selector:hover .speed-dropdown {
+      .speed-selector:hover .speed-dropdown,
+      .speed-selector.open .speed-dropdown {
         opacity: 1;
         visibility: visible;
+        /* Visible at once (only the fade animates), so focus can move in */
+        transition: opacity 0.2s cubic-bezier(0.4, 0, 0.2, 1), transform 0.2s cubic-bezier(0.4, 0, 0.2, 1);
         transform: translateY(0);
       }
 
@@ -996,8 +984,14 @@ class ChatGPTReadAloudController {
         color: #fff;
       }
 
-      .speed-option:hover {
+      .speed-option:hover,
+      .speed-option:focus {
+        outline: none;
         background: rgba(255, 255, 255, 0.1);
+      }
+
+      .speed-option:focus-visible {
+        box-shadow: inset 0 0 0 2px #10a37f;
       }
 
       .speed-option.selected {
@@ -1024,7 +1018,7 @@ class ChatGPTReadAloudController {
       .close-button {
         background: none;
         border: none;
-        color: #999;
+        color: #e0e0e0;
         font-size: 18px;
         cursor: pointer;
         padding: 4px 6px;
@@ -1082,7 +1076,7 @@ class ChatGPTReadAloudController {
         height: 28px;
         background: none;
         border: none;
-        color: #999;
+        color: #e0e0e0;
         border-radius: 4px;
         transition: color 0.2s;
       }
@@ -1175,7 +1169,7 @@ class ChatGPTReadAloudController {
         display: flex;
         justify-content: space-between;
         font-size: 11px;
-        color: #999;
+        color: #e0e0e0;
         margin-bottom: 4px;
       }
 
@@ -1230,7 +1224,7 @@ class ChatGPTReadAloudController {
       .volume-button {
         background: none;
         border: none;
-        color: #999;
+        color: #e0e0e0;
         cursor: pointer;
         padding: 4px;
         border-radius: 4px;
@@ -1240,10 +1234,6 @@ class ChatGPTReadAloudController {
       .volume-button:hover {
         background: rgba(255, 255, 255, 0.12);
         color: #fff;
-      }
-
-      .volume-slider-container {
-        width: 60px;
       }
 
       .volume-input {
@@ -1294,9 +1284,11 @@ class ChatGPTReadAloudController {
         flex-shrink: 0;
       }
 
-      .player-content {
-        display: flex;
-        flex-direction: column;
+      @media (prefers-reduced-motion: reduce) {
+        #custom-chatgpt-audio-player,
+        #custom-chatgpt-audio-player *:not(.loading-spinner) {
+          transition-duration: 0.01ms !important;
+        }
       }
     `;
 
@@ -1412,6 +1404,27 @@ class ChatGPTReadAloudController {
     progressTrack?.addEventListener('click', (e) => {
       this.seekAudio(e as MouseEvent);
     });
+    const progressBar = this.playerUI.querySelector('.progress-bar') as HTMLElement | null;
+    progressBar?.addEventListener('keydown', (e) => {
+      const audio = this.audioPlayer;
+      if (!audio || !isFinite(audio.duration) || audio.duration <= 0) return;
+      const targets: Record<string, number> = {
+        ArrowLeft: audio.currentTime - 5,
+        ArrowDown: audio.currentTime - 5,
+        ArrowRight: audio.currentTime + 5,
+        ArrowUp: audio.currentTime + 5,
+        PageDown: audio.currentTime - 10,
+        PageUp: audio.currentTime + 10,
+        Home: 0,
+        End: audio.duration,
+      };
+      if (!(e.key in targets)) return;
+      e.preventDefault();
+      audio.currentTime = Math.max(0, Math.min(audio.duration, targets[e.key]));
+      this.currentState.currentTime = audio.currentTime;
+      this.updateProgress();
+      this.updateTimeDisplay();
+    });
 
     // Volume button (toggle mute)
     const volumeButton = this.playerUI.querySelector('.volume-button');
@@ -1426,19 +1439,74 @@ class ChatGPTReadAloudController {
       this.setVolume(volume);
     });
 
-    // Speed options (new dropdown system)
-    const speedOptions = this.playerUI.querySelectorAll('.speed-option');
-    speedOptions.forEach((option) => {
-      option.addEventListener('click', () => {
-        const speed = parseFloat(option.getAttribute('data-speed') || '1.0');
-        this.setPlaybackSpeed(speed);
-      });
-    });
+    this.setupSpeedMenu();
 
     // Draggable / resizable window + restore any saved geometry
     this.makePlayerDraggable();
     this.makePlayerResizable();
     this.restorePlayerGeometry();
+  }
+
+  // Speed menu: opens on hover (mouse) and on click/tap or keyboard. Arrow
+  // keys move between speeds, Enter/Space picks, Escape or Tab closes.
+  private setupSpeedMenu(): void {
+    const selector = this.playerUI?.querySelector('.speed-selector') as HTMLElement | null;
+    const button = selector?.querySelector('.speed-button') as HTMLButtonElement | null;
+    if (!selector || !button) return;
+    const options = (): HTMLElement[] => [...selector.querySelectorAll<HTMLElement>('.speed-option')];
+
+    const setOpen = (open: boolean, focusOption = false): void => {
+      selector.classList.toggle('open', open);
+      button.setAttribute('aria-expanded', String(open));
+      if (open && focusOption) (selector.querySelector<HTMLElement>('.speed-option.selected') ?? options()[0])?.focus();
+    };
+    const pick = (option: HTMLElement): void => {
+      this.setPlaybackSpeed(parseFloat(option.dataset.speed || '1.0'));
+      setOpen(false);
+      button.focus();
+    };
+
+    button.addEventListener('click', (e) => {
+      // A keyboard click (detail 0) moves focus into the list
+      setOpen(!selector.classList.contains('open'), e.detail === 0);
+    });
+    button.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault();
+        setOpen(true, true);
+      }
+    });
+    for (const option of options()) {
+      option.addEventListener('click', () => pick(option));
+    }
+    selector.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && selector.classList.contains('open')) {
+        e.preventDefault();
+        setOpen(false);
+        button.focus();
+        return;
+      }
+      const list = options();
+      const index = list.indexOf(document.activeElement as HTMLElement);
+      if (index < 0) return;
+      const moves: Record<string, number> = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: list.length - 1 };
+      if (e.key in moves) {
+        e.preventDefault();
+        list[Math.max(0, Math.min(list.length - 1, moves[e.key]))].focus();
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        pick(list[index]);
+      } else if (e.key === 'Tab') {
+        setOpen(false);
+      }
+    });
+    // Close when the pointer or focus goes elsewhere
+    document.addEventListener('pointerdown', (e) => {
+      if (!selector.contains(e.target as Node)) setOpen(false);
+    });
+    selector.addEventListener('focusout', (e) => {
+      if (!selector.contains(e.relatedTarget as Node | null)) setOpen(false);
+    });
   }
 
   private makePlayerDraggable(): void {
@@ -1466,13 +1534,13 @@ class ChatGPTReadAloudController {
     };
 
     const onMouseUp = (): void => {
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('mouseup', onMouseUp);
+      document.removeEventListener('pointermove', onMouseMove);
+      document.removeEventListener('pointerup', onMouseUp);
       this.playerUI?.classList.remove('dragging');
       this.savePlayerGeometry();
     };
 
-    header.addEventListener('mousedown', (e) => {
+    header.addEventListener('pointerdown', (e) => {
       const mouseEvent = e as MouseEvent;
       // Ignore drags that start on interactive header controls
       const target = mouseEvent.target as HTMLElement;
@@ -1489,8 +1557,8 @@ class ChatGPTReadAloudController {
       startLeft = rect.left;
       startTop = rect.top;
       mouseEvent.preventDefault();
-      document.addEventListener('mousemove', onMouseMove);
-      document.addEventListener('mouseup', onMouseUp);
+      document.addEventListener('pointermove', onMouseMove);
+      document.addEventListener('pointerup', onMouseUp);
     });
   }
 
@@ -1510,12 +1578,12 @@ class ChatGPTReadAloudController {
     };
 
     const onMouseUp = (): void => {
-      document.removeEventListener('mousemove', onMouseMove);
-      document.removeEventListener('mouseup', onMouseUp);
+      document.removeEventListener('pointermove', onMouseMove);
+      document.removeEventListener('pointerup', onMouseUp);
       this.savePlayerGeometry();
     };
 
-    handle.addEventListener('mousedown', (e) => {
+    handle.addEventListener('pointerdown', (e) => {
       const mouseEvent = e as MouseEvent;
       if (!this.playerUI || this.playerUI.classList.contains('disabled')) return;
       const rect = this.playerUI.getBoundingClientRect();
@@ -1523,8 +1591,8 @@ class ChatGPTReadAloudController {
       startWidth = rect.width;
       mouseEvent.preventDefault();
       mouseEvent.stopPropagation();
-      document.addEventListener('mousemove', onMouseMove);
-      document.addEventListener('mouseup', onMouseUp);
+      document.addEventListener('pointermove', onMouseMove);
+      document.addEventListener('pointerup', onMouseUp);
     });
   }
 
@@ -1599,7 +1667,10 @@ class ChatGPTReadAloudController {
     }
   }
 
+  // Never take focus from where the user is typing (e.g. the message box)
   private focusPlayButton(): void {
+    const active = document.activeElement as HTMLElement | null;
+    if (active && (active.isContentEditable || active.matches('input, textarea, select'))) return;
     if (this.playerUI) {
       const playButton = this.playerUI.querySelector('.play-pause-button') as HTMLElement;
       if (playButton) {
@@ -1675,7 +1746,6 @@ class ChatGPTReadAloudController {
     this.currentState.hasError = false;
     this.currentState.errorMessage = '';
     this.currentState.isLoading = false;
-    this.currentState.isStreaming = false;
     this.currentState.playbackRate = 1.0;
     this.currentState.isMuted = false;
   }
@@ -1907,6 +1977,15 @@ class ChatGPTReadAloudController {
     }
     if (progressHandle) {
       progressHandle.style.left = `${percentage}%`;
+    }
+    const progressBar = this.playerUI.querySelector('.progress-bar');
+    if (progressBar) {
+      progressBar.setAttribute('aria-valuemax', String(Math.round(duration)));
+      progressBar.setAttribute('aria-valuenow', String(Math.round(currentTime)));
+      progressBar.setAttribute(
+        'aria-valuetext',
+        `${this.formatTime(currentTime)} of ${this.formatTime(duration)}`,
+      );
     }
   }
 

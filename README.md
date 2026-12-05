@@ -316,7 +316,15 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 
 ## 📝 **Changelog**
 
-### v1.4.0 (Latest)
+### Unreleased
+
+- Accessibility: the speed menu opens by click, tap or keyboard (arrow keys, Enter, Escape); the progress bar responds to arrow keys, Page Up/Down, Home and End and tells screen readers the current time; the time no longer chatters to screen readers.
+- Better contrast for the time and icons on ChatGPT's light theme.
+- Drag and resize the player by touch.
+- The player no longer takes focus from the message box when it opens.
+- Reduced-motion setting is respected; the speed menu lines up correctly in right-to-left languages.
+
+### v1.4.0
 
 - Keyboard shortcuts (on Mac, Ctrl instead of Alt): rewind 10s <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd>, play/pause <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>, forward 10s <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>. They work from any tab, and from any app when set to Global.
 - While a clip loads, the player shows a tip with your actual shortcut keys (or the media keys), drawn as keycaps.
