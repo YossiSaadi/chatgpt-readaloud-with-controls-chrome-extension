@@ -1357,10 +1357,9 @@ class ChatGPTReadAloudController {
         transform: scale(1.05);
       }
 
+      /* Paused: still round inside its ring, just a touch softer */
       #custom-chatgpt-audio-player .play-pause-button.paused {
-        border-radius: 12px;
-        background: rgba(16, 163, 127, 0.8);
-        border: 1px solid rgba(255, 255, 255, 0.3);
+        background: rgba(16, 163, 127, 0.85);
       }
 
       #custom-chatgpt-audio-player .progress-container {
