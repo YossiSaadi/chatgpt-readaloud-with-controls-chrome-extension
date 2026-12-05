@@ -762,7 +762,7 @@ class ChatGPTReadAloudController {
                leaving play (with a progress ring), the time, Autoplay and close -->
           <div class="player-row">
             <span class="play-ring">
-              <svg class="ring" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
+              <svg class="ra-ring" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
                 <circle class="ring-track" cx="22" cy="22" r="20"/>
                 <circle class="ring-fill" cx="22" cy="22" r="20"/>
               </svg>
@@ -1547,7 +1547,7 @@ class ChatGPTReadAloudController {
         justify-content: center;
       }
 
-      #custom-chatgpt-audio-player .play-ring .ring {
+      #custom-chatgpt-audio-player .play-ring .ra-ring {
         position: absolute;
         inset: 0;
         transform: rotate(-90deg);
@@ -1557,11 +1557,11 @@ class ChatGPTReadAloudController {
       #custom-chatgpt-audio-player .ring-track,
       #custom-chatgpt-audio-player .ring-fill {
         fill: none;
-        stroke-width: 2.5;
+        stroke-width: 3;
       }
 
       #custom-chatgpt-audio-player .ring-track {
-        stroke: rgba(255, 255, 255, 0.14);
+        stroke: rgba(255, 255, 255, 0.2);
       }
 
       #custom-chatgpt-audio-player .ring-fill {

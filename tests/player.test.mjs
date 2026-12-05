@@ -735,3 +735,12 @@ test('the progress ring follows playback', async (t) => {
   const offset = parseFloat(app.$('.ring-fill').style.strokeDashoffset);
   assert.ok(Math.abs(offset - 2 * Math.PI * 20 * 0.75) < 0.5, String(offset));
 });
+
+test('no player class collides with a Tailwind utility ChatGPT uses (e.g. ring draws a box)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  // Tailwind utilities that paint or hide when matched as bare class names
+  const utilities = ['ring', 'border', 'shadow', 'outline', 'block', 'inline', 'flex', 'grid', 'container', 'truncate', 'rounded', 'invisible', 'static', 'fixed', 'absolute', 'relative', 'sticky', 'italic', 'underline', 'uppercase', 'transform', 'filter', 'blur', 'contents', 'table'];
+  const used = new Set([...app.player().querySelectorAll('[class]'), app.player()].flatMap((el) => [...el.classList]));
+  assert.deepEqual(utilities.filter((name) => used.has(name)), []);
+});
