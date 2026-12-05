@@ -14,7 +14,7 @@ This extension:
 - Does not transmit any information anywhere — there are no network requests to any server other than the audio requests ChatGPT itself makes
 - Does not use cookies or any tracking mechanisms
 - Only processes audio streams from ChatGPT to provide enhanced controls
-- Stores two small pieces of non-personal data in your browser's `localStorage`, neither of which ever leaves your browser:
+- Stores two small pieces of non-personal data in chatgpt.com's site storage (`localStorage`) in your browser, neither of which ever leaves your browser:
   - the audio player's on-screen position and size (numeric values only), so the player stays where you placed it
   - a count of how many clips you've played and whether you've answered the "rate this extension" prompt, so the prompt appears once and never again after you rate or dismiss it
 
@@ -37,7 +37,7 @@ There are no other permissions — no browsing-history access, no access to any 
 
 ### Keyboard shortcuts and media keys
 
-The extension includes a small background script that runs only when you press one of its keyboard shortcuts. It looks for your open chatgpt.com tabs and tells the one with the audio to rewind, play/pause or skip forward. It reads nothing from those tabs, stores nothing, and sends nothing anywhere.
+The extension includes a small background script. It starts briefly when the extension is installed or updated, and otherwise does work only when you press one of its keyboard shortcuts. It looks for your open chatgpt.com tabs and tells the one with the audio to rewind, play/pause or skip forward. It reads nothing from those tabs, stores nothing, and sends nothing anywhere.
 
 While a clip plays, your system's media controls (media keys, headset buttons, macOS Now Playing, the Windows media overlay) show the generic title "ChatGPT Read Aloud" — never your conversation's title or text.
 

@@ -29,7 +29,7 @@ function loadWorker(tabs, reply) {
       },
     },
   };
-  vm.runInNewContext(code, { chrome, exports: {} });
+  vm.runInNewContext(code, { chrome, exports: {}, setTimeout });
   const press = async (command) => {
     onCommand(command);
     for (let i = 0; i < 10; i++) await setImmediate();
@@ -57,6 +57,18 @@ test('tries the playing tab first, then the most recently used', async () => {
   assert.deepEqual(worker.sent.map((s) => s.tabId), [2, 1, 3]);
 });
 
+test('a tab without the optional audible field never jumps ahead of a playing one', async () => {
+  const worker = loadWorker(
+    [
+      { id: 1, lastAccessed: 999 }, // Chrome may omit `audible`
+      { id: 2, audible: true, lastAccessed: 1 },
+    ],
+    () => undefined,
+  );
+  await worker.press('rewind');
+  assert.deepEqual(worker.sent.map((s) => s.tabId), [2, 1]);
+});
+
 test('stops at the first tab that handles it, skipping tabs without our script', async () => {
   const worker = loadWorker([{ id: 1, audible: true }, { id: 2 }, { id: 3 }], (tab) => {
     if (tab.id === 1) throw new Error('Could not establish connection. Receiving end does not exist.');
@@ -64,6 +76,22 @@ test('stops at the first tab that handles it, skipping tabs without our script',
   });
   await worker.press('forward');
   assert.deepEqual(worker.sent.map((s) => s.tabId), [1, 2]);
+});
+
+test('skips sleeping tabs and does not wait on a tab that never answers', async () => {
+  const worker = loadWorker(
+    [
+      { id: 1, audible: true, discarded: true },
+      { id: 2, audible: true, frozen: true },
+      { id: 3, lastAccessed: 300 }, // hangs
+      { id: 4, lastAccessed: 200 },
+    ],
+    (tab) => (tab.id === 3 ? new Promise(() => {}) : tab.id === 4),
+  );
+  await worker.press('rewind');
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  for (let i = 0; i < 10; i++) await setImmediate();
+  assert.deepEqual(worker.sent.map((s) => s.tabId), [3, 4]);
 });
 
 test('does nothing when no ChatGPT tab is open', async () => {
@@ -86,7 +114,9 @@ test('manifest asks for no new permissions and every command is translated', () 
   const keys = [manifest.name, manifest.description, ...commands.map((c) => c.description)]
     .map((value) => value.match(/^__MSG_(\w+)__$/)?.[1])
     .filter(Boolean);
-  const locales = readdirSync(new URL('_locales', root));
+  const locales = readdirSync(new URL('_locales', root), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name);
   assert.equal(locales.length, 52);
   for (const locale of locales) {
     const messages = JSON.parse(readFileSync(new URL(`_locales/${locale}/messages.json`, root), 'utf8'));

@@ -35,7 +35,7 @@ A Chrome extension that enhances ChatGPT's read-aloud feature with a custom audi
 - **Duration-Dependent Controls**: Skip buttons and speed controls are disabled until audio duration is available
 - **Loading States**: Clear visual feedback during audio loading and streaming
 - **Error Handling**: Graceful fallback when audio fails to load
-- **Conversation Navigation**: Automatically closes player when navigating between conversations
+- **Conversation Navigation**: Keeps playing when you switch conversations — the player stays open until you close it or the clip ends
 
 ## 🛠️ **Installation**
 
@@ -94,7 +94,7 @@ A Chrome extension that enhances ChatGPT's read-aloud feature with a custom audi
 #### **Speed Control**
 
 - **Hover the speed button** (top-right) to see dropdown
-- **Select from**: 1.0x, 1.25x, 1.5x, 1.75x, 2.0x
+- **Select from**: 0.25x, 0.5x, 0.75x, 1.0x, 1.25x, 1.5x, 1.75x, 2.0x
 - **Visual feedback**: Checkmark indicates current selection
 
 #### **Progress Control**
@@ -117,7 +117,7 @@ A Chrome extension that enhances ChatGPT's read-aloud feature with a custom audi
 | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Forward 10 seconds |
 
 - **Work from any tab**: shortcuts reach the ChatGPT tab that's playing, even while you're in another tab
-- **Work from any app**: open `chrome://extensions/shortcuts` (Edge: `edge://extensions/shortcuts`) and set a shortcut's scope to **Global**. Chrome only allows <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+a digit for global shortcuts (e.g. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>1</kbd>)
+- **Work from any app**: open `chrome://extensions/shortcuts` (Edge: `edge://extensions/shortcuts`) and set a shortcut's scope to **Global**. A Global shortcut is taken from every other app, so pick a combination you don't use elsewhere. Global shortcuts aren't available on ChromeOS
 - **Change keys** on the same page. If a default key is already used by another extension, Chrome leaves it unassigned — pick your own there
 - **Media keys**: ⏯ plays/pauses, ⏮/⏭ skip 10 seconds — on keyboards, headsets, macOS Now Playing and the Windows media overlay
 - After updating, reload any ChatGPT tab that was already open
@@ -245,7 +245,7 @@ The extension holds **no API permissions at all** — only host access to `chatg
 
 **What it does NOT do:**
 
-- ❌ **Does not read or store conversation content**
+- ❌ **Does not read your conversations** — the audio of recent clips stays in the tab's memory (up to 48 MB) for replay and download, until you close or reload the tab
 - ❌ **Does not access authentication tokens or login data**
 - ❌ **Does not modify or intercept any other ChatGPT requests** (only requests whose path is exactly `/backend-api/synthesize`, and only when they return audio)
 - ❌ **Does not send any data to external servers**
@@ -253,7 +253,7 @@ The extension holds **no API permissions at all** — only host access to `chatg
 
 ### **Security Guarantees**
 
-- **No Data Collection**: Extension doesn't collect any personal data; the only thing it stores is the player's on-screen position/size in your browser's `localStorage` (numbers only, never leaves your browser)
+- **No Data Collection**: Extension doesn't collect any personal data; it stores only the player's on-screen position/size and the rating prompt's play counter, in chatgpt.com's site storage in your browser (never leaves your browser)
 - **Local Processing**: All audio capture and control happens locally in your browser tab
 - **Minimal Permissions**: No `webRequest`, no `storage`, no `tabs` — only chatgpt.com host access. The background worker only forwards keyboard shortcuts
 - **Open Source**: Code is fully auditable - you can verify exactly what it does
@@ -321,7 +321,10 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 - Keyboard shortcuts: rewind 10s, play/pause, forward 10s (<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd>/<kbd>K</kbd>/<kbd>L</kbd>; <kbd>Ctrl</kbd>+<kbd>Shift</kbd> on Mac). They work from any tab, and from any app when set to Global.
 - Media keys and headset buttons control the player (⏮/⏭ skip 10 seconds).
 - Privacy: the system's Now Playing shows "ChatGPT Read Aloud" instead of your conversation's title.
-- Fix play/pause occasionally pausing twice when used from a background tab.
+- Reliability: closing the player while a clip is loading now cancels it; long clips no longer show a false "timed out" error; ChatGPT's own Stop closes the player quietly; when read-alouds start close together, the latest one always plays.
+- Audio keeps playing when you switch conversations.
+- Replay keeps recent clips by memory size (48 MB) instead of a 20-clip limit.
+- After updating, reload ChatGPT tabs that were already open so the shortcuts reach them.
 
 ### v1.3.0
 

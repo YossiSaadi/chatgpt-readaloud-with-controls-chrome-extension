@@ -28,7 +28,7 @@
     "description": "Keyboard shortcut name: play or pause the audio"
   },
   "cmdForward": {
-    "message": "Przewiń o 10 sekund",
+    "message": "Do przodu o 10 sekund",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
   }
 }

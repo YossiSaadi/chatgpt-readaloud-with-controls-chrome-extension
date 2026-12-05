@@ -15,6 +15,12 @@
 // This needs no labels (so it works in every UI language), and clicks that
 // never start playback (Copy, thumbs, Stop) can't trigger it.
 //
+// Only the latest read-aloud plays. Each request is stamped with an id when
+// ChatGPT asks for it (i.e. in click order); a download that finishes after a
+// newer request started — or after the user closed the player, which posts
+// CANCEL_PLAYBACK — is kept for replay but never played. The element carries
+// its request id so the content script binds exactly that clip.
+//
 // This script cannot use chrome.* APIs (MAIN world); it talks to the content
 // script via window.postMessage.
 
@@ -39,16 +45,21 @@ const MESSAGE_ID_SEARCH_DEPTH = 4;
 // response to that click
 const ARM_WINDOW_MS = 1000;
 
-// Clips kept for replay and download, bounded by count and by total size (a
-// minute of speech is roughly 0.5–1 MB). Least recently used goes first.
-const MAX_CACHED_CLIPS = 20;
+// Clips kept for replay and download, bounded by total size (a minute of
+// speech is roughly 0.5–1 MB). Least recently used goes first.
 const MAX_CACHED_BYTES = 48 * 1024 * 1024;
+
+// Shown by the OS media controls (Now Playing, media overlay). Without it the
+// OS shows the tab title, which is the conversation's title.
+const MEDIA_TITLE = 'ChatGPT Read Aloud';
 
 let requestCounter = 0;
 const audioCache = new Map<string, Blob>(); // message id → clip, oldest first
 // The saved message the user last clicked inside, until ChatGPT plays audio,
 // a request goes out, or the window expires
 let armed: { messageId: string; at: number } | null = null;
+// The read-aloud the user wants to hear now; null after they closed the player
+let latestRequestId: string | null = null;
 
 let cachedBytes = 0;
 
@@ -61,7 +72,7 @@ function cacheClip(messageId: string, blob: Blob): void {
   audioCache.set(messageId, blob);
   cachedBytes += blob.size;
   // Map iterates in insertion order, so the first key is the least recently used
-  while (audioCache.size > 1 && (audioCache.size > MAX_CACHED_CLIPS || cachedBytes > MAX_CACHED_BYTES)) {
+  while (audioCache.size > 1 && cachedBytes > MAX_CACHED_BYTES) {
     const [oldestId, oldest] = audioCache.entries().next().value as [string, Blob];
     audioCache.delete(oldestId);
     cachedBytes -= oldest.size;
@@ -91,13 +102,18 @@ function messageIdNear(button: Element): string | null {
   return null;
 }
 
+// Messages carry no URL: the synthesize URL holds conversation and message ids
+// the content script doesn't need
 function postToContentScript(
   type: 'SYNTHESIZE_REQUEST_INTERCEPTED' | 'SYNTHESIZE_REQUEST_COMPLETED' | 'SYNTHESIZE_REQUEST_FAILED',
   requestId: string,
-  url: string,
   extra: Record<string, unknown> = {},
 ): void {
-  window.postMessage({ source: MESSAGE_SOURCE, type, requestId, url, ...extra }, window.location.origin);
+  window.postMessage({ source: MESSAGE_SOURCE, type, requestId, ...extra }, window.location.origin);
+}
+
+function isAbort(error: unknown): boolean {
+  return (error as { name?: string } | null)?.name === 'AbortError';
 }
 
 function silentResponse(): Response {
@@ -109,7 +125,7 @@ function silentResponse(): Response {
   });
 }
 
-function createAudioElement(): HTMLAudioElement {
+function createAudioElement(requestId: string): HTMLAudioElement {
   const previous = document.getElementById(AUDIO_ELEMENT_ID) as HTMLAudioElement | null;
   if (previous) {
     // Release the previous clip's blob if the content script hasn't already
@@ -119,32 +135,38 @@ function createAudioElement(): HTMLAudioElement {
   }
   const audio = document.createElement('audio');
   audio.id = AUDIO_ELEMENT_ID;
+  audio.dataset.requestId = requestId;
   audio.style.display = 'none';
   audio.preload = 'auto';
   document.body.appendChild(audio);
   return audio;
 }
 
-// Buffer the whole clip into a Blob, point the <audio> element at it, and start
-// playback. This is the most robust option: progressive MediaSource playback of
-// raw ADTS — or of a hand-rolled fragmented-MP4 remux — is rejected by
-// Chromium's decoder at fragment boundaries during live playback
-// (PIPELINE_ERROR_DECODE), whereas a complete Blob decodes reliably. The
-// trade-off is that playback starts only once the download finishes; the player
-// UI shows a loading state until then.
-async function downloadAndPlay(audio: HTMLAudioElement, body: ReadableStream<Uint8Array>): Promise<Blob> {
-  const blob = await new Response(body).blob();
-  // A newer read-aloud replaced this element while we downloaded: keep the
-  // clip for later, but don't play it over the newer one
-  if (audio.isConnected) playBlob(audio, blob);
-  return blob;
-}
-
-function playBlob(audio: HTMLAudioElement, blob: Blob): void {
+// We buffer the whole clip into a Blob before playing it. This is the most
+// robust option: progressive MediaSource playback of raw ADTS — or of a
+// hand-rolled fragmented-MP4 remux — is rejected by Chromium's decoder at
+// fragment boundaries during live playback (PIPELINE_ERROR_DECODE), whereas a
+// complete Blob decodes reliably. The trade-off is that playback starts only
+// once the download finishes; the player UI shows a loading state until then.
+function playBlob(requestId: string, blob: Blob): void {
+  const audio = createAudioElement(requestId);
   audio.src = URL.createObjectURL(blob);
+  setNeutralMediaTitle();
   // The user just clicked "Read aloud" so transient activation should allow
   // autoplay; if the browser blocks it, the player UI's play button works.
   nativePlay.call(audio).catch(() => {});
+}
+
+// Set before playback starts, so the OS never shows the conversation title.
+// The content script adds the media-key handlers once it binds.
+function setNeutralMediaTitle(): void {
+  try {
+    if (typeof navigator !== 'undefined' && navigator.mediaSession) {
+      navigator.mediaSession.metadata = new MediaMetadata({ title: MEDIA_TITLE });
+    }
+  } catch {
+    // Media Session is optional
+  }
 }
 
 // Plays a clip we already have, announcing it to the content script exactly
@@ -153,12 +175,22 @@ function replayFromCache(messageId: string): void {
   const blob = audioCache.get(messageId);
   if (!blob) return;
   cacheClip(messageId, blob); // most recently used
-  const url = `${SYNTHESIZE_PATH}?message_id=${encodeURIComponent(messageId)}`;
   const requestId = `ra-${++requestCounter}`;
-  postToContentScript('SYNTHESIZE_REQUEST_INTERCEPTED', requestId, url);
-  playBlob(createAudioElement(), blob);
-  postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, url, { statusCode: 200 });
+  latestRequestId = requestId;
+  postToContentScript('SYNTHESIZE_REQUEST_INTERCEPTED', requestId);
+  playBlob(requestId, blob);
+  postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, { statusCode: 200 });
 }
+
+// The user closed the player while this request was still loading: its
+// download is kept for replay but must not start playing. A page script could
+// forge this message too, but it can only stop audio.
+window.addEventListener('message', (event: MessageEvent) => {
+  if (event.source !== window || event.data?.source !== MESSAGE_SOURCE) return;
+  if (event.data.type === 'CANCEL_PLAYBACK' && event.data.requestId === latestRequestId) {
+    latestRequestId = null;
+  }
+});
 
 // Arm on a click inside a message we hold a clip for. Cheap by design: bails
 // out before any DOM walk unless we hold clips and a button was clicked.
@@ -227,20 +259,22 @@ window.fetch = async function (
   const messageId = messageIdFromUrl(url);
 
   const requestId = `ra-${++requestCounter}`;
-  postToContentScript('SYNTHESIZE_REQUEST_INTERCEPTED', requestId, url);
+  latestRequestId = requestId;
+  postToContentScript('SYNTHESIZE_REQUEST_INTERCEPTED', requestId);
 
   let response: Response;
   try {
     response = await originalFetch.call(this, input, init);
   } catch (error) {
-    postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, url, {
+    postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, {
       error: `Audio request failed before downloading: ${String(error)}`,
+      aborted: isAbort(error),
     });
     throw error;
   }
 
   if (!response.ok || !response.body) {
-    postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, url, {
+    postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, {
       error: `HTTP ${response.status}`,
     });
     return response;
@@ -250,25 +284,28 @@ window.fetch = async function (
   // else passes through untouched so ChatGPT's own handling is never broken
   const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
   if (!contentType.startsWith('audio/')) {
-    postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, url, {
+    postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, {
       error: `Unexpected content-type: ${contentType || '(none)'}`,
     });
     return response;
   }
 
-  const audio = createAudioElement();
   try {
     // Do not let the caller finish its silent playback while we still need
     // the original response stream. Its playback cleanup can abort the shared
     // request signal, which would cut off our download too.
-    const blob = await downloadAndPlay(audio, response.body);
+    const blob = await new Response(response.body).blob();
     if (messageId) cacheClip(messageId, blob);
-    postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, url, {
+    // A newer read-aloud started, or the user closed the player, while we
+    // downloaded: keep the clip for replay, but don't play it
+    if (requestId === latestRequestId) playBlob(requestId, blob);
+    postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, {
       statusCode: response.status,
     });
   } catch (error) {
-    postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, url, {
+    postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, {
       error: `Audio download interrupted: ${String(error)}`,
+      aborted: isAbort(error),
     });
     throw error;
   }

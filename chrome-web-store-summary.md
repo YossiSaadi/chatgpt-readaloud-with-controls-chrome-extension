@@ -5,6 +5,8 @@
 - Keyboard shortcuts: rewind 10s, play/pause, forward 10s — from any tab, or from any app when set to Global at chrome://extensions/shortcuts.
 - Media keys and headset buttons control the player.
 - Your system's Now Playing no longer shows your conversation's title.
+- More reliable loading: closing the player while loading cancels the clip, no false time-outs, audio keeps playing when you switch chats.
+- After updating, reload ChatGPT tabs that were already open.
 
 ## What's New in 1.2.0
 

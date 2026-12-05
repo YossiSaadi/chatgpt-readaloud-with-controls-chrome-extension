@@ -9,6 +9,8 @@
 // Querying by URL needs only our existing chatgpt.com host permission.
 
 const CHATGPT_TABS = 'https://chatgpt.com/*';
+// A tab that doesn't answer in time (e.g. frozen) is skipped
+const REPLY_TIMEOUT_MS = 300;
 
 chrome.commands.onCommand.addListener((command) => {
   void sendToPlayer(command);
@@ -18,16 +20,22 @@ async function sendToPlayer(command: string): Promise<void> {
   const tabs = await chrome.tabs.query({ url: CHATGPT_TABS });
   // Playing (audible) tabs first, then the most recently used
   tabs.sort(
-    (a, b) => Number(b.audible) - Number(a.audible) || (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0),
+    (a, b) =>
+      Number(b.audible === true) - Number(a.audible === true) || (b.lastAccessed ?? 0) - (a.lastAccessed ?? 0),
   );
   for (const tab of tabs) {
-    if (tab.id === undefined) continue;
+    // Discarded and frozen tabs hold no playing clip and may never answer
+    // (`frozen` exists from Chrome 132; undefined before)
+    if (tab.id === undefined || tab.discarded || (tab as { frozen?: boolean }).frozen) continue;
     try {
-      // The content script replies true only if it has a clip loaded
-      const handled = await chrome.tabs.sendMessage(tab.id, { command }, { frameId: 0 });
+      // The content script replies true only if it has a clip, or one loading
+      const handled = await Promise.race([
+        chrome.tabs.sendMessage(tab.id, { command }, { frameId: 0 }),
+        new Promise((resolve) => setTimeout(resolve, REPLY_TIMEOUT_MS)),
+      ]);
       if (handled === true) return;
     } catch {
-      // No content script there (opened before install/update, or discarded)
+      // No content script there (opened before install/update)
     }
   }
 }
