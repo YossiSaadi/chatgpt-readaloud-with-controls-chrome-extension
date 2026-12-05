@@ -151,5 +151,9 @@
   "pContinuous": {
     "message": "ಮುಂದಿನ ಉತ್ತರಗಳನ್ನೂ ಪ್ಲೇ ಮಾಡುತ್ತಿರಿ",
     "description": "Player UI. English: Keep playing the next replies"
+  },
+  "pContinuousStopped": {
+    "message": "ಮುಂದಿನ ಉತ್ತರವನ್ನು ಪ್ರಾರಂಭಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಮುಂದಿನ ಉತ್ತರಗಳ ಪ್ಲೇ ನಿಲ್ಲಿಸಲಾಗಿದೆ.",
+    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
   }
 }

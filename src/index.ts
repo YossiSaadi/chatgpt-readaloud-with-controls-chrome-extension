@@ -22,13 +22,27 @@ interface SynthesizeMessage {
   statusCode?: number;
   error?: string;
   aborted?: boolean;
+  // INTERCEPTED: the request is for the message just clicked in
+  fromClick?: boolean;
 }
 
 // Set to true for verbose console diagnostics during development; the
 // published build stays quiet (errors still surface via console.error)
-const DEBUG = false;
+// Turn on from the page console: localStorage['chatgpt-read-aloud-controls:debug'] = '1'
+const DEBUG = (() => {
+  try {
+    return localStorage.getItem('chatgpt-read-aloud-controls:debug') === '1';
+  } catch {
+    return false;
+  }
+})();
 function debugLog(...args: unknown[]): void {
   if (DEBUG) console.log(...args);
+}
+// Self-diagnosis when ChatGPT changes something we rely on (local console
+// only; nothing is sent anywhere)
+function warn(reason: string): void {
+  console.warn(`[ChatGPT Read Aloud Controls] ${reason}`);
 }
 
 // Must match src/interceptor.ts
@@ -37,7 +51,25 @@ const AUDIO_ELEMENT_ID = 'chatgpt-read-aloud-controls-audio';
 const MEDIA_TITLE = 'ChatGPT Read Aloud'; // must match src/interceptor.ts
 
 // A read-aloud request follows its button click almost at once
-const CLICK_TO_REQUEST_MS = 3000;
+const CLICK_TO_REQUEST_MS = 1500;
+// A menu (Read aloud under "More actions") belongs to the button that opened
+// it this recently
+const MENU_WINDOW_MS = 10_000;
+// After continuous listening clicks the next reply, how long its request may
+// take to start (a menu has to open first)
+const ADVANCE_TIMEOUT_MS = 4000;
+// How long the "couldn't start the next reply" notice shows before closing
+const NOTICE_MS = 4000;
+
+// What started a clip: a Read aloud button, or a menu item under one. The
+// index (among same-labelled buttons) finds the next one if ChatGPT re-renders.
+type ClickSource = {
+  button: HTMLElement;
+  label: string;
+  index: number;
+  menuItemLabel?: string;
+  at: number;
+};
 
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 
@@ -178,8 +210,8 @@ class ChatGPTReadAloudController {
   private focusToken = 0;
   // Continuous listening: the page button that started the current clip. Its
   // label (in the page's language) finds the next reply's Read aloud button.
-  private lastClicked: { button: HTMLButtonElement; label: string; at: number } | null = null;
-  private currentSource: { button: HTMLButtonElement; label: string } | null = null;
+  private lastClicked: ClickSource | null = null;
+  private currentSource: ClickSource | null = null;
   private tipIndex = Math.floor(Math.random() * (SHORTCUT_TIPS.length + 1));
   private tips: LoadingTip[] | null = null;
   private tipTimer: ReturnType<typeof setInterval> | null = null;
@@ -200,6 +232,9 @@ class ChatGPTReadAloudController {
   // ChatGPT tab otherwise.
   private setupShortcutListener(): void {
     chrome.runtime?.onMessage?.addListener((message, _sender, reply) => {
+      // The worker already moved on to another tab: acting now would make
+      // two tabs respond to one key press
+      if (typeof message?.deadline === 'number' && Date.now() > message.deadline) return;
       if (!this.audioPlayer) {
         // Still loading here: claim the command, so it doesn't act on an
         // older clip in another tab
@@ -291,8 +326,12 @@ class ChatGPTReadAloudController {
           this.pauseWhenBound = false;
           this.focusToken++; // a pending focus move belonged to the old clip
           this.announce(t('pLoading', 'Loading audio'));
+          // The source is the click only if the interceptor saw this request
+          // is for the message clicked in (never a stray Copy/feedback click)
           this.currentSource =
-            this.lastClicked && Date.now() - this.lastClicked.at < CLICK_TO_REQUEST_MS ? this.lastClicked : null;
+            message.fromClick === true && this.lastClicked && Date.now() - this.lastClicked.at < CLICK_TO_REQUEST_MS
+              ? this.lastClicked
+              : null;
           this.showPlayerDisabled();
           break;
 
@@ -384,10 +423,24 @@ class ChatGPTReadAloudController {
     document.addEventListener(
       'click',
       (event) => {
-        const button = (event.target as Element | null)?.closest?.('button');
+        const target = event.target as Element | null;
+        if (target?.closest?.('#custom-chatgpt-audio-player')) return;
+        const previous = this.lastClicked;
+        this.lastClicked = null; // any other click is not a source
+        const now = Date.now();
+        const item = target?.closest?.('[role="menuitem"]') as HTMLElement | null;
+        if (item) {
+          // Read aloud inside a menu: the source is the button that opened it
+          const itemLabel = item.getAttribute('aria-label') || item.textContent?.trim();
+          if (itemLabel && previous && !previous.menuItemLabel && now - previous.at < MENU_WINDOW_MS) {
+            this.lastClicked = { ...previous, menuItemLabel: itemLabel, at: now };
+          }
+          return;
+        }
+        const button = target?.closest?.('button[aria-label]') as HTMLButtonElement | null;
         const label = button?.getAttribute('aria-label');
-        if (!button || !label || button.closest('#custom-chatgpt-audio-player')) return;
-        this.lastClicked = { button, label, at: Date.now() };
+        if (!button || !label) return;
+        this.lastClicked = { button, label, index: this.buttonsLabelled(label).indexOf(button), at: now };
       },
       { capture: true, passive: true },
     );
@@ -398,20 +451,49 @@ class ChatGPTReadAloudController {
   // language the page is in. Returns whether one was clicked.
   private playNextReply(): boolean {
     const source = this.currentSource;
-    if (!source?.button.isConnected) return false;
-    const next = [...document.querySelectorAll<HTMLButtonElement>('button[aria-label]')].find(
-      (button) =>
-        button.getAttribute('aria-label') === source.label &&
-        !button.closest('#custom-chatgpt-audio-player') &&
-        source.button.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING,
-    );
+    if (!source) return false;
+    const same = this.buttonsLabelled(source.label);
+    // ChatGPT may have re-rendered the button: fall back to its position
+    const next = source.button.isConnected
+      ? same.find((button) => source.button.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING)
+      : source.index >= 0
+        ? same[source.index + 1]
+        : undefined;
     if (!next) return false;
     // Keep the reply being read in view; no animation for reduced motion
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     next.scrollIntoView?.({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
     this.autoAdvancing = true;
     next.click();
+    if (source.menuItemLabel) this.clickMenuItem(source.menuItemLabel);
     return true;
+  }
+
+  // Buttons with this label outside the player, in document order
+  private buttonsLabelled(label: string): HTMLElement[] {
+    return [...document.querySelectorAll<HTMLElement>('button[aria-label]')].filter(
+      (button) => button.getAttribute('aria-label') === label && !button.closest('#custom-chatgpt-audio-player'),
+    );
+  }
+
+  // Waits briefly for the menu the click opened, then clicks the item with
+  // this label. If it never shows, the advance times out and says so.
+  private clickMenuItem(label: string, triesLeft = 20): void {
+    const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
+      (el) => (el.getAttribute('aria-label') || el.textContent?.trim()) === label,
+    );
+    if (item) item.click();
+    else if (triesLeft > 0) setTimeout(() => this.clickMenuItem(label, triesLeft - 1), 50);
+  }
+
+  // Continuous listening clicked the next reply and nothing started
+  private advanceFailed(boundAudio: HTMLAudioElement): void {
+    this.autoAdvancing = false;
+    warn('continuous listening: the next reply did not start (ChatGPT may have changed its Read aloud button)');
+    this.handleAudioError(t('pContinuousStopped', "Couldn't start the next reply. Continuous listening stopped."));
+    setTimeout(() => {
+      if (this.audioPlayer === boundAudio && boundAudio.ended) this.stopAudio();
+    }, NOTICE_MS);
   }
 
   private setContinuous(on: boolean): void {
@@ -435,7 +517,7 @@ class ChatGPTReadAloudController {
     // page script squatting on our element id with an arbitrary remote src
     // can't get our player bound to it (defense-in-depth; see red-team notes)
     if (!audio || audio.dataset.requestId !== requestId || !audio.src.startsWith('blob:')) {
-      debugLog('[ChatGPT Read Aloud Controller]: No audio element for request', requestId);
+      warn('the downloaded clip was not where expected; the player could not attach to it');
       this.failLoading();
       return;
     }
@@ -531,9 +613,11 @@ class ChatGPTReadAloudController {
         // in the meantime (stopAudio would revoke the new clip's blob)
         setTimeout(
           () => {
-            if (this.audioPlayer === boundAudio && boundAudio.ended) this.stopAudio();
+            if (this.audioPlayer !== boundAudio || !boundAudio.ended) return;
+            if (continued) this.advanceFailed(boundAudio);
+            else this.stopAudio();
           },
-          continued ? CLICK_TO_REQUEST_MS : 1000,
+          continued ? ADVANCE_TIMEOUT_MS : 1000,
         );
       },
       { passive: true },

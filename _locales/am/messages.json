@@ -151,5 +151,9 @@
   "pContinuous": {
     "message": "ቀጣዮቹን ምላሾች ማጫወት ቀጥል",
     "description": "Player UI. English: Keep playing the next replies"
+  },
+  "pContinuousStopped": {
+    "message": "ቀጣዩን ምላሽ ማስጀመር አልተቻለም። የቀጣዮቹ ምላሾች ማጫወት ቆሟል።",
+    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
   }
 }

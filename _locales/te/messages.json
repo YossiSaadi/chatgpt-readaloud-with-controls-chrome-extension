@@ -151,5 +151,9 @@
   "pContinuous": {
     "message": "తదుపరి సమాధానాలను కూడా ప్లే చేస్తూ ఉండు",
     "description": "Player UI. English: Keep playing the next replies"
+  },
+  "pContinuousStopped": {
+    "message": "తదుపరి సమాధానాన్ని ప్రారంభించలేకపోయాం. తదుపరి సమాధానాల ప్లేబ్యాక్ ఆపివేయబడింది.",
+    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
   }
 }

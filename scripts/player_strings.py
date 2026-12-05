@@ -28,6 +28,7 @@ PLAYER = {
         "pPaused": "Audio is paused",
         "pReplayUnavailable": "This clip is no longer in memory. Reload the page to hear it again.",
         "pContinuous": "Keep playing the next replies",
+        "pContinuousStopped": "Couldn't start the next reply. Continuous listening stopped.",
     },
     "am": {
         "pTitle": "ChatGPT የድምፅ ማጫወቻ",
@@ -57,6 +58,7 @@ PLAYER = {
         "pPaused": "ድምፅ ቆሟል",
         "pReplayUnavailable": "ይህ ቅንጥብ ከአሁን በኋላ በማህደረ ትውስታ ውስጥ የለም። እንደገና ለመስማት ገጹን ዳግም ይጫኑ።",
         "pContinuous": "ቀጣዮቹን ምላሾች ማጫወት ቀጥል",
+        "pContinuousStopped": "ቀጣዩን ምላሽ ማስጀመር አልተቻለም። የቀጣዮቹ ምላሾች ማጫወት ቆሟል።",
     },
     "ar": {
         "pTitle": "مشغّل الصوت لـ ChatGPT",
@@ -86,6 +88,7 @@ PLAYER = {
         "pPaused": "الصوت متوقف مؤقتًا",
         "pReplayUnavailable": "لم يعد هذا المقطع في الذاكرة. أعد تحميل الصفحة لسماعه مرة أخرى.",
         "pContinuous": "متابعة تشغيل الردود التالية",
+        "pContinuousStopped": "تعذّر بدء الرد التالي. تم إيقاف متابعة تشغيل الردود التالية.",
     },
     "bg": {
         "pTitle": "ChatGPT аудиоплейър",
@@ -115,6 +118,7 @@ PLAYER = {
         "pPaused": "Аудиото е на пауза",
         "pReplayUnavailable": "Този откъс вече не е в паметта. Презаредете страницата, за да го чуете отново.",
         "pContinuous": "Продължаване със следващите отговори",
+        "pContinuousStopped": "Следващият отговор не можа да започне. Продължаването със следващите отговори е спряно.",
     },
     "bn": {
         "pTitle": "ChatGPT অডিও প্লেয়ার",
@@ -144,6 +148,7 @@ PLAYER = {
         "pPaused": "অডিও বিরতিতে আছে",
         "pReplayUnavailable": "এই ক্লিপটি আর মেমরিতে নেই। আবার শুনতে পৃষ্ঠাটি রিলোড করুন।",
         "pContinuous": "পরের উত্তরগুলোও চালাতে থাকুন",
+        "pContinuousStopped": "পরের উত্তরটি চালু করা যায়নি। পরের উত্তরগুলো চালানো বন্ধ হয়েছে।",
     },
     "ca": {
         "pTitle": "Reproductor d'àudio de ChatGPT",
@@ -173,6 +178,7 @@ PLAYER = {
         "pPaused": "L'àudio està en pausa",
         "pReplayUnavailable": "Aquest clip ja no és a la memòria. Torna a carregar la pàgina per tornar-lo a escoltar.",
         "pContinuous": "Continua reproduint les respostes següents",
+        "pContinuousStopped": "No s'ha pogut iniciar la resposta següent. S'ha aturat la reproducció contínua.",
     },
     "cs": {
         "pTitle": "Zvukový přehrávač ChatGPT",
@@ -202,6 +208,7 @@ PLAYER = {
         "pPaused": "Zvuk je pozastaven",
         "pReplayUnavailable": "Tento úryvek už není v paměti. Znovu ho uslyšíte po obnovení stránky.",
         "pContinuous": "Pokračovat přehráváním dalších odpovědí",
+        "pContinuousStopped": "Další odpověď se nepodařilo spustit. Přehrávání dalších odpovědí bylo zastaveno.",
     },
     "da": {
         "pTitle": "ChatGPT-lydafspiller",
@@ -231,6 +238,7 @@ PLAYER = {
         "pPaused": "Lyden er sat på pause",
         "pReplayUnavailable": "Dette klip er ikke længere i hukommelsen. Genindlæs siden for at høre det igen.",
         "pContinuous": "Fortsæt med at afspille de næste svar",
+        "pContinuousStopped": "Kunne ikke starte det næste svar. Afspilning af de næste svar er stoppet.",
     },
     "de": {
         "pTitle": "ChatGPT-Audioplayer",
@@ -260,6 +268,7 @@ PLAYER = {
         "pPaused": "Audio ist pausiert",
         "pReplayUnavailable": "Dieser Clip ist nicht mehr im Speicher. Lade die Seite neu, um ihn erneut anzuhören.",
         "pContinuous": "Nächste Antworten weiter abspielen",
+        "pContinuousStopped": "Nächste Antwort konnte nicht gestartet werden. Weiterspielen wurde beendet.",
     },
     "el": {
         "pTitle": "Πρόγραμμα αναπαραγωγής ήχου ChatGPT",
@@ -289,6 +298,7 @@ PLAYER = {
         "pPaused": "Ο ήχος είναι σε παύση",
         "pReplayUnavailable": "Αυτό το απόσπασμα δεν είναι πλέον στη μνήμη. Επαναφορτώστε τη σελίδα για να το ακούσετε ξανά.",
         "pContinuous": "Συνέχιση αναπαραγωγής των επόμενων απαντήσεων",
+        "pContinuousStopped": "Δεν ήταν δυνατή η έναρξη της επόμενης απάντησης. Η συνεχής αναπαραγωγή διακόπηκε.",
     },
     "es": {
         "pTitle": "Reproductor de audio de ChatGPT",
@@ -318,6 +328,7 @@ PLAYER = {
         "pPaused": "Audio en pausa",
         "pReplayUnavailable": "Este clip ya no está en memoria. Vuelve a cargar la página para escucharlo de nuevo.",
         "pContinuous": "Seguir reproduciendo las siguientes respuestas",
+        "pContinuousStopped": "No se pudo iniciar la siguiente respuesta. Se detuvo la reproducción continua.",
     },
     "et": {
         "pTitle": "ChatGPT helimängija",
@@ -347,6 +358,7 @@ PLAYER = {
         "pPaused": "Heli on peatatud",
         "pReplayUnavailable": "Seda klippi pole enam mälus. Selle uuesti kuulamiseks laadi leht uuesti.",
         "pContinuous": "Esita järgmised vastused automaatselt",
+        "pContinuousStopped": "Järgmist vastust ei õnnestunud käivitada. Automaatne esitamine peatati.",
     },
     "fa": {
         "pTitle": "پخش‌کننده صوتی ChatGPT",
@@ -376,6 +388,7 @@ PLAYER = {
         "pPaused": "صدا متوقف شده است",
         "pReplayUnavailable": "این کلیپ دیگر در حافظه نیست. برای شنیدن دوباره، صفحه را دوباره بارگیری کنید.",
         "pContinuous": "ادامهٔ پخش پاسخ‌های بعدی",
+        "pContinuousStopped": "شروع پاسخ بعدی ممکن نشد. پخش پاسخ‌های بعدی متوقف شد.",
     },
     "fi": {
         "pTitle": "ChatGPT-äänisoitin",
@@ -405,6 +418,7 @@ PLAYER = {
         "pPaused": "Ääni on tauolla",
         "pReplayUnavailable": "Tämä leike ei ole enää muistissa. Lataa sivu uudelleen kuullaksesi sen uudestaan.",
         "pContinuous": "Jatka seuraavien vastausten toistoa",
+        "pContinuousStopped": "Seuraavaa vastausta ei voitu käynnistää. Seuraavien vastausten toisto lopetettiin.",
     },
     "fil": {
         "pTitle": "ChatGPT Audio Player",
@@ -434,6 +448,7 @@ PLAYER = {
         "pPaused": "Naka-pause ang audio",
         "pReplayUnavailable": "Wala na sa memory ang clip na ito. I-reload ang page para marinig ito ulit.",
         "pContinuous": "Ituloy ang pag-play ng mga susunod na sagot",
+        "pContinuousStopped": "Hindi masimulan ang susunod na sagot. Itinigil ang pag-play ng mga susunod na sagot.",
     },
     "fr": {
         "pTitle": "Lecteur audio ChatGPT",
@@ -463,6 +478,7 @@ PLAYER = {
         "pPaused": "Audio en pause",
         "pReplayUnavailable": "Cet extrait n'est plus en mémoire. Rechargez la page pour l'écouter à nouveau.",
         "pContinuous": "Enchaîner la lecture des réponses suivantes",
+        "pContinuousStopped": "Impossible de lancer la réponse suivante. Enchaînement de la lecture arrêté.",
     },
     "gu": {
         "pTitle": "ChatGPT ઑડિયો પ્લેયર",
@@ -492,6 +508,7 @@ PLAYER = {
         "pPaused": "ઑડિયો થોભાવેલો છે",
         "pReplayUnavailable": "આ ક્લિપ હવે મેમરીમાં નથી. ફરી સાંભળવા માટે પેજ ફરીથી લોડ કરો.",
         "pContinuous": "આગળના જવાબો ચલાવતા રહો",
+        "pContinuousStopped": "આગળનો જવાબ શરૂ કરી શકાયો નહીં. આગળના જવાબો ચલાવવાનું બંધ થયું.",
     },
     "he": {
         "pTitle": "נגן האודיו של ChatGPT",
@@ -521,6 +538,7 @@ PLAYER = {
         "pPaused": "האודיו מושהה",
         "pReplayUnavailable": "הקטע הזה כבר לא נמצא בזיכרון. יש לטעון מחדש את הדף כדי לשמוע אותו שוב.",
         "pContinuous": "המשך הפעלה של התשובות הבאות",
+        "pContinuousStopped": "לא ניתן היה להפעיל את התשובה הבאה. הפעלת התשובות הבאות הופסקה.",
     },
     "hi": {
         "pTitle": "ChatGPT ऑडियो प्लेयर",
@@ -550,6 +568,7 @@ PLAYER = {
         "pPaused": "ऑडियो रुका हुआ है",
         "pReplayUnavailable": "यह क्लिप अब मेमोरी में नहीं है। इसे फिर से सुनने के लिए पेज रीलोड करें।",
         "pContinuous": "अगले जवाब भी चलाते रहें",
+        "pContinuousStopped": "अगला जवाब शुरू नहीं हो सका। अगले जवाब चलाना बंद हो गया।",
     },
     "hr": {
         "pTitle": "ChatGPT audio player",
@@ -579,6 +598,7 @@ PLAYER = {
         "pPaused": "Zvuk je pauziran",
         "pReplayUnavailable": "Ovaj isječak više nije u memoriji. Ponovno učitajte stranicu da biste ga opet čuli.",
         "pContinuous": "Nastavi reproducirati sljedeće odgovore",
+        "pContinuousStopped": "Sljedeći odgovor nije se mogao pokrenuti. Reprodukcija sljedećih odgovora zaustavljena.",
     },
     "hu": {
         "pTitle": "ChatGPT hanglejátszó",
@@ -608,6 +628,7 @@ PLAYER = {
         "pPaused": "A hang szüneteltetve",
         "pReplayUnavailable": "Ez a részlet már nincs a memóriában. Töltse be újra az oldalt, hogy újra meghallgathassa.",
         "pContinuous": "A következő válaszok folyamatos lejátszása",
+        "pContinuousStopped": "A következő válasz nem indítható el. A folyamatos lejátszás leállt.",
     },
     "id": {
         "pTitle": "Pemutar Audio ChatGPT",
@@ -637,6 +658,7 @@ PLAYER = {
         "pPaused": "Audio dijeda",
         "pReplayUnavailable": "Klip ini sudah tidak ada di memori. Muat ulang halaman untuk mendengarkannya lagi.",
         "pContinuous": "Terus putar balasan berikutnya",
+        "pContinuousStopped": "Tidak dapat memulai balasan berikutnya. Pemutaran berkelanjutan dihentikan.",
     },
     "it": {
         "pTitle": "Lettore audio ChatGPT",
@@ -666,6 +688,7 @@ PLAYER = {
         "pPaused": "Audio in pausa",
         "pReplayUnavailable": "Questa clip non è più in memoria. Ricarica la pagina per ascoltarla di nuovo.",
         "pContinuous": "Continua a riprodurre le risposte successive",
+        "pContinuousStopped": "Impossibile avviare la risposta successiva. Riproduzione continua interrotta.",
     },
     "ja": {
         "pTitle": "ChatGPT オーディオプレーヤー",
@@ -695,6 +718,7 @@ PLAYER = {
         "pPaused": "音声は一時停止中",
         "pReplayUnavailable": "このクリップはメモリから削除されました。もう一度聞くにはページを再読み込みしてください。",
         "pContinuous": "次の回答も続けて再生",
+        "pContinuousStopped": "次の回答を開始できませんでした。連続再生を停止しました。",
     },
     "kn": {
         "pTitle": "ChatGPT ಆಡಿಯೋ ಪ್ಲೇಯರ್",
@@ -724,6 +748,7 @@ PLAYER = {
         "pPaused": "ಆಡಿಯೋ ವಿರಾಮದಲ್ಲಿದೆ",
         "pReplayUnavailable": "ಈ ಕ್ಲಿಪ್ ಈಗ ಮೆಮೊರಿಯಲ್ಲಿ ಇಲ್ಲ. ಮತ್ತೆ ಕೇಳಲು ಪುಟವನ್ನು ರೀಲೋಡ್ ಮಾಡಿ.",
         "pContinuous": "ಮುಂದಿನ ಉತ್ತರಗಳನ್ನೂ ಪ್ಲೇ ಮಾಡುತ್ತಿರಿ",
+        "pContinuousStopped": "ಮುಂದಿನ ಉತ್ತರವನ್ನು ಪ್ರಾರಂಭಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಮುಂದಿನ ಉತ್ತರಗಳ ಪ್ಲೇ ನಿಲ್ಲಿಸಲಾಗಿದೆ.",
     },
     "ko": {
         "pTitle": "ChatGPT 오디오 플레이어",
@@ -753,6 +778,7 @@ PLAYER = {
         "pPaused": "오디오 일시정지됨",
         "pReplayUnavailable": "이 클립은 더 이상 메모리에 없습니다. 다시 들으려면 페이지를 새로고침하세요.",
         "pContinuous": "다음 답변 이어서 재생",
+        "pContinuousStopped": "다음 답변을 시작할 수 없습니다. 이어서 재생을 중지했습니다.",
     },
     "lt": {
         "pTitle": "ChatGPT garso grotuvas",
@@ -782,6 +808,7 @@ PLAYER = {
         "pPaused": "Garsas pristabdytas",
         "pReplayUnavailable": "Šio įrašo atmintyje nebėra. Įkelkite puslapį iš naujo, kad išgirstumėte jį dar kartą.",
         "pContinuous": "Toliau leisti kitus atsakymus",
+        "pContinuousStopped": "Nepavyko paleisti kito atsakymo. Kitų atsakymų leidimas sustabdytas.",
     },
     "lv": {
         "pTitle": "ChatGPT audio atskaņotājs",
@@ -811,6 +838,7 @@ PLAYER = {
         "pPaused": "Audio ir pauzēts",
         "pReplayUnavailable": "Šis klips vairs nav atmiņā. Pārlādējiet lapu, lai to noklausītos vēlreiz.",
         "pContinuous": "Turpināt atskaņot nākamās atbildes",
+        "pContinuousStopped": "Nevarēja sākt nākamo atbildi. Nākamo atbilžu atskaņošana apturēta.",
     },
     "ml": {
         "pTitle": "ChatGPT ഓഡിയോ പ്ലെയർ",
@@ -840,6 +868,7 @@ PLAYER = {
         "pPaused": "ഓഡിയോ താൽക്കാലികമായി നിർത്തി",
         "pReplayUnavailable": "ഈ ക്ലിപ്പ് ഇപ്പോൾ മെമ്മറിയിൽ ഇല്ല. വീണ്ടും കേൾക്കാൻ പേജ് റീലോഡ് ചെയ്യുക.",
         "pContinuous": "അടുത്ത മറുപടികളും പ്ലേ ചെയ്യുന്നത് തുടരുക",
+        "pContinuousStopped": "അടുത്ത മറുപടി ആരംഭിക്കാനായില്ല. അടുത്ത മറുപടികൾ പ്ലേ ചെയ്യുന്നത് നിർത്തി.",
     },
     "mr": {
         "pTitle": "ChatGPT ऑडिओ प्लेअर",
@@ -869,6 +898,7 @@ PLAYER = {
         "pPaused": "ऑडिओ थांबवला आहे",
         "pReplayUnavailable": "ही क्लिप आता मेमरीमध्ये नाही. पुन्हा ऐकण्यासाठी पेज रीलोड करा.",
         "pContinuous": "पुढील उत्तरे प्ले करत राहा",
+        "pContinuousStopped": "पुढील उत्तर सुरू करता आले नाही. पुढील उत्तरे प्ले करणे थांबवले.",
     },
     "ms": {
         "pTitle": "Pemain Audio ChatGPT",
@@ -898,6 +928,7 @@ PLAYER = {
         "pPaused": "Audio dijeda",
         "pReplayUnavailable": "Klip ini sudah tiada dalam memori. Muat semula halaman untuk mendengarnya lagi.",
         "pContinuous": "Terus mainkan balasan seterusnya",
+        "pContinuousStopped": "Tidak dapat memulakan balasan seterusnya. Main berterusan dihentikan.",
     },
     "nl": {
         "pTitle": "ChatGPT-audiospeler",
@@ -927,6 +958,7 @@ PLAYER = {
         "pPaused": "Audio is gepauzeerd",
         "pReplayUnavailable": "Deze clip staat niet meer in het geheugen. Laad de pagina opnieuw om hem nog eens te horen.",
         "pContinuous": "Volgende antwoorden blijven afspelen",
+        "pContinuousStopped": "Kan het volgende antwoord niet starten. Doorspelen is gestopt.",
     },
     "no": {
         "pTitle": "ChatGPT-lydspiller",
@@ -956,6 +988,7 @@ PLAYER = {
         "pPaused": "Lyden er satt på pause",
         "pReplayUnavailable": "Dette klippet er ikke lenger i minnet. Last inn siden på nytt for å høre det igjen.",
         "pContinuous": "Fortsett å spille av de neste svarene",
+        "pContinuousStopped": "Kunne ikke starte neste svar. Avspilling av de neste svarene er stoppet.",
     },
     "pl": {
         "pTitle": "Odtwarzacz audio ChatGPT",
@@ -985,6 +1018,7 @@ PLAYER = {
         "pPaused": "Audio wstrzymane",
         "pReplayUnavailable": "Tego fragmentu nie ma już w pamięci. Odśwież stronę, aby odsłuchać go ponownie.",
         "pContinuous": "Odtwarzaj kolejne odpowiedzi",
+        "pContinuousStopped": "Nie udało się uruchomić kolejnej odpowiedzi. Odtwarzanie kolejnych odpowiedzi zatrzymane.",
     },
     "pt_BR": {
         "pTitle": "Player de áudio do ChatGPT",
@@ -1014,6 +1048,7 @@ PLAYER = {
         "pPaused": "Áudio pausado",
         "pReplayUnavailable": "Este trecho não está mais na memória. Recarregue a página para ouvi-lo de novo.",
         "pContinuous": "Continuar reproduzindo as próximas respostas",
+        "pContinuousStopped": "Não foi possível iniciar a próxima resposta. A reprodução contínua foi interrompida.",
     },
     "pt_PT": {
         "pTitle": "Leitor de áudio do ChatGPT",
@@ -1043,6 +1078,7 @@ PLAYER = {
         "pPaused": "Áudio em pausa",
         "pReplayUnavailable": "Este excerto já não está na memória. Recarregue a página para o ouvir novamente.",
         "pContinuous": "Continuar a reproduzir as respostas seguintes",
+        "pContinuousStopped": "Não foi possível iniciar a resposta seguinte. A reprodução contínua foi interrompida.",
     },
     "ro": {
         "pTitle": "Player audio ChatGPT",
@@ -1072,6 +1108,7 @@ PLAYER = {
         "pPaused": "Audio întrerupt",
         "pReplayUnavailable": "Acest clip nu mai este în memorie. Reîncarcă pagina ca să-l asculți din nou.",
         "pContinuous": "Continuă redarea răspunsurilor următoare",
+        "pContinuousStopped": "Răspunsul următor nu a putut porni. Redarea continuă a fost oprită.",
     },
     "ru": {
         "pTitle": "Аудиоплеер ChatGPT",
@@ -1101,6 +1138,7 @@ PLAYER = {
         "pPaused": "Воспроизведение приостановлено",
         "pReplayUnavailable": "Этого фрагмента больше нет в памяти. Перезагрузите страницу, чтобы прослушать его снова.",
         "pContinuous": "Продолжать воспроизводить следующие ответы",
+        "pContinuousStopped": "Не удалось запустить следующий ответ. Воспроизведение следующих ответов остановлено.",
     },
     "sk": {
         "pTitle": "Zvukový prehrávač ChatGPT",
@@ -1130,6 +1168,7 @@ PLAYER = {
         "pPaused": "Zvuk je pozastavený",
         "pReplayUnavailable": "Tento úryvok už nie je v pamäti. Znova ho vypočujete po opätovnom načítaní stránky.",
         "pContinuous": "Pokračovať prehrávaním ďalších odpovedí",
+        "pContinuousStopped": "Ďalšiu odpoveď sa nepodarilo spustiť. Prehrávanie ďalších odpovedí sa zastavilo.",
     },
     "sl": {
         "pTitle": "Zvočni predvajalnik ChatGPT",
@@ -1159,6 +1198,7 @@ PLAYER = {
         "pPaused": "Zvok je zaustavljen",
         "pReplayUnavailable": "Tega posnetka ni več v pomnilniku. Znova naložite stran, da ga ponovno slišite.",
         "pContinuous": "Nadaljuj s predvajanjem naslednjih odgovorov",
+        "pContinuousStopped": "Naslednjega odgovora ni bilo mogoče zagnati. Predvajanje naslednjih odgovorov ustavljeno.",
     },
     "sr": {
         "pTitle": "ChatGPT аудио плејер",
@@ -1188,6 +1228,7 @@ PLAYER = {
         "pPaused": "Аудио је паузиран",
         "pReplayUnavailable": "Овај исечак више није у меморији. Поново учитајте страницу да бисте га поново чули.",
         "pContinuous": "Настави репродукцију следећих одговора",
+        "pContinuousStopped": "Није могуће покренути следећи одговор. Репродукција следећих одговора је заустављена.",
     },
     "sv": {
         "pTitle": "ChatGPT-ljudspelare",
@@ -1217,6 +1258,7 @@ PLAYER = {
         "pPaused": "Ljudet är pausat",
         "pReplayUnavailable": "Klippet finns inte längre i minnet. Läs in sidan igen för att höra det på nytt.",
         "pContinuous": "Fortsätt spela upp nästa svar",
+        "pContinuousStopped": "Det gick inte att starta nästa svar. Uppspelning av nästa svar har stoppats.",
     },
     "sw": {
         "pTitle": "Kicheza Sauti cha ChatGPT",
@@ -1246,6 +1288,7 @@ PLAYER = {
         "pPaused": "Sauti imesitishwa",
         "pReplayUnavailable": "Klipu hii haipo tena kwenye kumbukumbu. Pakia upya ukurasa ili uisikie tena.",
         "pContinuous": "Endelea kucheza majibu yanayofuata",
+        "pContinuousStopped": "Imeshindwa kuanzisha jibu linalofuata. Kucheza majibu yanayofuata kumesimamishwa.",
     },
     "ta": {
         "pTitle": "ChatGPT ஆடியோ பிளேயர்",
@@ -1275,6 +1318,7 @@ PLAYER = {
         "pPaused": "ஆடியோ இடைநிறுத்தப்பட்டுள்ளது",
         "pReplayUnavailable": "இந்தக் கிளிப் இனி நினைவகத்தில் இல்லை. மீண்டும் கேட்கப் பக்கத்தை மீண்டும் ஏற்றவும்.",
         "pContinuous": "அடுத்த பதில்களையும் தொடர்ந்து இயக்கு",
+        "pContinuousStopped": "அடுத்த பதிலைத் தொடங்க முடியவில்லை. அடுத்த பதில்களை இயக்குவது நிறுத்தப்பட்டது.",
     },
     "te": {
         "pTitle": "ChatGPT ఆడియో ప్లేయర్",
@@ -1304,6 +1348,7 @@ PLAYER = {
         "pPaused": "ఆడియో పాజ్ చేయబడింది",
         "pReplayUnavailable": "ఈ క్లిప్ ఇప్పుడు మెమరీలో లేదు. మళ్లీ వినడానికి పేజీని రీలోడ్ చేయండి.",
         "pContinuous": "తదుపరి సమాధానాలను కూడా ప్లే చేస్తూ ఉండు",
+        "pContinuousStopped": "తదుపరి సమాధానాన్ని ప్రారంభించలేకపోయాం. తదుపరి సమాధానాల ప్లేబ్యాక్ ఆపివేయబడింది.",
     },
     "th": {
         "pTitle": "เครื่องเล่นเสียง ChatGPT",
@@ -1333,6 +1378,7 @@ PLAYER = {
         "pPaused": "หยุดเสียงชั่วคราวแล้ว",
         "pReplayUnavailable": "คลิปนี้ไม่อยู่ในหน่วยความจำแล้ว โหลดหน้านี้ใหม่เพื่อฟังอีกครั้ง",
         "pContinuous": "เล่นคำตอบถัดไปต่อเนื่อง",
+        "pContinuousStopped": "ไม่สามารถเริ่มคำตอบถัดไปได้ หยุดการเล่นต่อเนื่องแล้ว",
     },
     "tr": {
         "pTitle": "ChatGPT Ses Oynatıcı",
@@ -1362,6 +1408,7 @@ PLAYER = {
         "pPaused": "Ses duraklatıldı",
         "pReplayUnavailable": "Bu klip artık bellekte değil. Tekrar dinlemek için sayfayı yeniden yükleyin.",
         "pContinuous": "Sonraki yanıtları oynatmaya devam et",
+        "pContinuousStopped": "Sonraki yanıt başlatılamadı. Sonraki yanıtları oynatma durduruldu.",
     },
     "uk": {
         "pTitle": "Аудіоплеєр ChatGPT",
@@ -1391,6 +1438,7 @@ PLAYER = {
         "pPaused": "Аудіо на паузі",
         "pReplayUnavailable": "Цього фрагмента вже немає в пам'яті. Перезавантажте сторінку, щоб прослухати його знову.",
         "pContinuous": "Продовжувати відтворювати наступні відповіді",
+        "pContinuousStopped": "Не вдалося запустити наступну відповідь. Відтворення наступних відповідей зупинено.",
     },
     "vi": {
         "pTitle": "Trình phát âm thanh ChatGPT",
@@ -1420,6 +1468,7 @@ PLAYER = {
         "pPaused": "Đã tạm dừng âm thanh",
         "pReplayUnavailable": "Đoạn âm thanh này không còn trong bộ nhớ. Hãy tải lại trang để nghe lại.",
         "pContinuous": "Tiếp tục phát các câu trả lời tiếp theo",
+        "pContinuousStopped": "Không thể bắt đầu câu trả lời tiếp theo. Đã dừng phát liên tục.",
     },
     "zh_CN": {
         "pTitle": "ChatGPT 音频播放器",
@@ -1449,6 +1498,7 @@ PLAYER = {
         "pPaused": "音频已暂停",
         "pReplayUnavailable": "此片段已不在内存中。请重新加载页面以再次收听。",
         "pContinuous": "继续播放后续回复",
+        "pContinuousStopped": "无法开始播放下一条回复。已停止继续播放。",
     },
     "zh_TW": {
         "pTitle": "ChatGPT 音訊播放器",
@@ -1478,5 +1528,6 @@ PLAYER = {
         "pPaused": "音訊已暫停",
         "pReplayUnavailable": "此片段已不在記憶體中。請重新載入頁面以再次收聽。",
         "pContinuous": "繼續播放後續回覆",
+        "pContinuousStopped": "無法開始播放下一則回覆。已停止繼續播放。",
     },
 }

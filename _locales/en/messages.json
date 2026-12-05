@@ -151,5 +151,9 @@
   "pContinuous": {
     "message": "Keep playing the next replies",
     "description": "Player UI. English: Keep playing the next replies"
+  },
+  "pContinuousStopped": {
+    "message": "Couldn't start the next reply. Continuous listening stopped.",
+    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
   }
 }

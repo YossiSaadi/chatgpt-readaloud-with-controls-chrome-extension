@@ -151,5 +151,9 @@
   "pContinuous": {
     "message": "Turpināt atskaņot nākamās atbildes",
     "description": "Player UI. English: Keep playing the next replies"
+  },
+  "pContinuousStopped": {
+    "message": "Nevarēja sākt nākamo atbildi. Nākamo atbilžu atskaņošana apturēta.",
+    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
   }
 }

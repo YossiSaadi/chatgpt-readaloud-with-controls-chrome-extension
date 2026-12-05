@@ -151,5 +151,9 @@
   "pContinuous": {
     "message": "Sonraki yanıtları oynatmaya devam et",
     "description": "Player UI. English: Keep playing the next replies"
+  },
+  "pContinuousStopped": {
+    "message": "Sonraki yanıt başlatılamadı. Sonraki yanıtları oynatma durduruldu.",
+    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
   }
 }

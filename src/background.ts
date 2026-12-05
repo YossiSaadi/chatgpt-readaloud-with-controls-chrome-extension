@@ -46,11 +46,13 @@ async function sendToPlayer(command: string): Promise<void> {
     try {
       // The content script replies true only if it has a clip, or one loading
       const audible = tab.audible === true;
+      const timeout = audible ? AUDIBLE_REPLY_TIMEOUT_MS : REPLY_TIMEOUT_MS;
+      // The tab ignores the command after the deadline, so a slow tab can't
+      // act after we've moved on to the next one
+      const deadline = Date.now() + timeout;
       const handled = await Promise.race([
-        chrome.tabs.sendMessage(tab.id, { command }, { frameId: 0 }),
-        new Promise((resolve) =>
-          setTimeout(() => resolve(TIMED_OUT), audible ? AUDIBLE_REPLY_TIMEOUT_MS : REPLY_TIMEOUT_MS),
-        ),
+        chrome.tabs.sendMessage(tab.id, { command, deadline }, { frameId: 0 }),
+        new Promise((resolve) => setTimeout(() => resolve(TIMED_OUT), timeout)),
       ]);
       if (handled === true || (handled === TIMED_OUT && audible)) return;
     } catch {

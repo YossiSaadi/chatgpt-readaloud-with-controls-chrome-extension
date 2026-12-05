@@ -56,7 +56,11 @@ test('asks only chatgpt.com tabs, to the top frame', async () => {
   const worker = loadWorker([{ id: 1 }], () => true);
   await worker.press('rewind');
   assert.deepEqual(worker.queries, [{ url: 'https://chatgpt.com/*' }]);
-  assert.deepEqual(worker.sent, [{ tabId: 1, message: { command: 'rewind' }, options: { frameId: 0 } }]);
+  const [{ message, ...rest }] = worker.sent;
+  assert.deepEqual(rest, { tabId: 1, options: { frameId: 0 } });
+  assert.equal(message.command, 'rewind');
+  // A deadline, so a tab that answers late doesn't act after we moved on
+  assert.equal(typeof message.deadline, 'number');
 });
 
 test('tries the playing tab first, then the most recently used', async () => {

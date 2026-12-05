@@ -70,16 +70,17 @@ async function loadPlayer({ getMessage = () => '', geometry, runtimeId = 'test' 
     return audio;
   };
   // Loads a clip the way the interceptor does: started, element, completed
-  const loadClip = async (requestId = 'ra-1', options) => {
-    await send('SYNTHESIZE_REQUEST_INTERCEPTED', requestId);
+  // fromClick: the interceptor saw the request is for the message just clicked
+  const loadClip = async (requestId = 'ra-1', options, { fromClick = true } = {}) => {
+    await send('SYNTHESIZE_REQUEST_INTERCEPTED', requestId, { fromClick });
     const audio = addAudio(requestId, options);
     await send('SYNTHESIZE_REQUEST_COMPLETED', requestId);
     return audio;
   };
   // Sends a shortcut command; resolves with the reply, or 'no reply'
-  const command = (name) =>
+  const command = (name, extra = {}) =>
     new Promise((resolve) => {
-      const async = onCommand({ command: name }, {}, resolve);
+      const async = onCommand({ command: name, ...extra }, {}, resolve);
       if (async !== true) setTimeout(() => resolve('no reply'), 0);
     });
   const key = (element, key) =>
@@ -520,4 +521,95 @@ test('a corrupt saved width never yields a NaN position', async (t) => {
   const app = await loadPlayer({ geometry: '{"width":"abc","left":50,"top":40}' });
   t.after(app.close);
   assert.equal(app.player().style.left, '50px'); // an invalid NaN value would leave it unset
+});
+
+test('continuous listening ignores a click that was not on the message being read', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { buttons, clicked } = addReplies(app);
+  app.$('.continuous-button').click();
+  buttons[0].click(); // e.g. a Copy-like button with a label, then a request for another message
+  await end(app, await app.loadClip('ra-1', undefined, { fromClick: false }));
+  assert.deepEqual(clicked, ['1']);
+});
+
+test('a click elsewhere after the Read aloud click means it is no longer the source', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { buttons, clicked } = addReplies(app);
+  app.$('.continuous-button').click();
+  buttons[0].click();
+  app.window.document.body.click(); // an unlabelled click in between
+  await end(app, await app.loadClip('ra-1'));
+  assert.deepEqual(clicked, ['1']);
+});
+
+test('continuous listening follows Read aloud inside a "More actions" menu', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const doc = app.window.document;
+  const clicked = [];
+  // Each reply has a "More actions" button that opens a portalled menu
+  const triggers = [1, 2].map((n) => {
+    const more = doc.createElement('button');
+    more.setAttribute('aria-label', 'More actions');
+    more.addEventListener('click', () => {
+      doc.querySelector('[role="menu"]')?.remove();
+      const menu = doc.createElement('div');
+      menu.setAttribute('role', 'menu');
+      const item = doc.createElement('div');
+      item.setAttribute('role', 'menuitem');
+      item.textContent = 'Read aloud';
+      item.addEventListener('click', () => clicked.push(n));
+      menu.append(item);
+      doc.body.append(menu);
+    });
+    doc.body.insertBefore(more, app.player());
+    return more;
+  });
+  app.$('.continuous-button').click();
+  triggers[0].click();
+  doc.querySelector('[role="menuitem"]').click();
+  await end(app, await app.loadClip('ra-1'));
+  await tick(120); // the menu opens, then the item is clicked
+  assert.deepEqual(clicked, [1, 2]);
+});
+
+test('continuous listening survives ChatGPT re-rendering the source button', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { buttons, clicked } = addReplies(app);
+  app.$('.continuous-button').click();
+  buttons[0].click();
+  const audio = await app.loadClip('ra-1');
+  const copy = buttons[0].cloneNode(true); // same button, new node
+  buttons[0].replaceWith(copy);
+  await end(app, audio);
+  assert.deepEqual(clicked, ['1', '2']);
+});
+
+test('when the next reply does not start, the player says so and then closes', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const warnings = [];
+  app.window.console.warn = (text) => warnings.push(text);
+  const { buttons } = addReplies(app);
+  app.$('.continuous-button').click();
+  buttons[0].click();
+  await end(app, await app.loadClip('ra-1')); // clicks reply 2, but no request follows
+  await tick(4100);
+  assert.match(app.$('.error-text').textContent, /next reply/);
+  assert.equal(warnings.length, 1);
+  assert.ok(!app.player().classList.contains('hidden'), 'the notice shows first');
+  await tick(4100);
+  assert.ok(app.player().classList.contains('hidden'));
+});
+
+test('a shortcut that arrives after the worker gave up on this tab is ignored', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await app.loadClip();
+  audio.currentTime = 20;
+  assert.equal(await app.command('rewind', { deadline: Date.now() - 1 }), 'no reply');
+  assert.equal(audio.currentTime, 20);
 });

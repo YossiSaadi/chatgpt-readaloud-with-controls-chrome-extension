@@ -151,5 +151,9 @@
   "pContinuous": {
     "message": "Συνέχιση αναπαραγωγής των επόμενων απαντήσεων",
     "description": "Player UI. English: Keep playing the next replies"
+  },
+  "pContinuousStopped": {
+    "message": "Δεν ήταν δυνατή η έναρξη της επόμενης απάντησης. Η συνεχής αναπαραγωγή διακόπηκε.",
+    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
   }
 }
