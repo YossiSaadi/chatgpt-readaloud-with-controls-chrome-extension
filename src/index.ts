@@ -1551,6 +1551,12 @@ class ChatGPTReadAloudController {
         inset: 0;
         transform: rotate(-90deg);
         pointer-events: none;
+        transition: opacity 0.25s ease;
+      }
+
+      /* Paused: just the button, no ring */
+      #custom-chatgpt-audio-player .play-ring:has(.play-pause-button.paused) .ra-ring {
+        opacity: 0;
       }
 
       #custom-chatgpt-audio-player .ring-track,
