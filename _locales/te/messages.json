@@ -155,5 +155,9 @@
   "pContinuousStopped": {
     "message": "తదుపరి సమాధానాన్ని ప్రారంభించలేకపోయాం. తదుపరి సమాధానాల ప్లేబ్యాక్ ఆపివేయబడింది.",
     "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+  },
+  "pAutoplay": {
+    "message": "ఆటోప్లే",
+    "description": "Player UI. English: Autoplay"
   }
 }

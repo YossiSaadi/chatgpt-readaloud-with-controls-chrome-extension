@@ -788,6 +788,7 @@ class ChatGPTReadAloudController {
             <div id="chatgpt-ra-playback-status" class="sr-only" aria-live="polite"></div>
           </section>
 
+          <div class="secondary-row">
           <section class="volume-container" role="group" aria-label="${esc(t('pVolume', 'Volume'))}">
             <button class="volume-button" aria-label="${esc(t('pMute', 'Mute / unmute'))}">
               <svg class="volume-on-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -801,13 +802,14 @@ class ChatGPTReadAloudController {
             <div id="chatgpt-ra-volume-description" class="sr-only">${esc(t('pVolumeHint', 'Use the left and right arrow keys to adjust the volume'))}</div>
           </section>
           <!-- Continuous listening: a labelled switch, in plain sight -->
-          <button class="continuous-button" type="button" aria-pressed="false">
+          <button class="continuous-button" type="button" aria-pressed="false" aria-label="${continuousLabel}" title="${continuousLabel}">
             <svg class="continuous-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M3 6h12v2H3zm0 4h12v2H3zm0 4h8v2H3zm13-1v8l6-4z"/>
             </svg>
-            <span class="continuous-label">${continuousLabel}</span>
+            <span class="continuous-label" aria-hidden="true">${esc(t('pAutoplay', 'Autoplay'))}</span>
             <span class="continuous-switch" aria-hidden="true"><span class="continuous-knob"></span></span>
           </button>
+          </div>
           <div class="error-message" role="alert" style="display: none;" aria-live="assertive">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="color: #ef4444;" aria-hidden="true">
               <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>
@@ -1268,19 +1270,38 @@ class ChatGPTReadAloudController {
         color: #fff;
       }
 
-      /* Continuous listening: a pill with a switch, its own row */
+      /* Volume and continuous listening share one row, to keep the player
+         compact */
+      #custom-chatgpt-audio-player .secondary-row {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+
+      #custom-chatgpt-audio-player .secondary-row .volume-container {
+        flex: 1 1 90px;
+        width: auto;
+        margin: 0;
+        min-width: 0;
+      }
+
+      #custom-chatgpt-audio-player .secondary-row .volume-input {
+        min-width: 0;
+      }
+
+      /* Continuous listening: a pill with a switch */
       #custom-chatgpt-audio-player .continuous-button {
         display: flex;
         align-items: center;
-        gap: 8px;
-        margin: 2px auto 0;
-        max-width: 100%;
-        padding: 6px 10px 6px 12px;
+        gap: 6px;
+        flex: 0 1 auto;
+        min-width: 0;
+        padding: 4px 6px 4px 10px;
         border: 1px solid rgba(255, 255, 255, 0.25);
         border-radius: 999px;
         background: rgba(255, 255, 255, 0.08);
         color: #fff;
-        font-size: 13px;
+        font-size: 12px;
         font-weight: 500;
         cursor: pointer;
         transition: background-color 0.2s, border-color 0.2s;
@@ -1290,8 +1311,17 @@ class ChatGPTReadAloudController {
         background: rgba(255, 255, 255, 0.16);
       }
 
+      /* Long translations shorten with … (the full text is the tooltip) */
       #custom-chatgpt-audio-player .continuous-label {
+        min-width: 0;
+        overflow: hidden;
+        white-space: nowrap;
+        text-overflow: ellipsis;
         text-align: start;
+      }
+
+      #custom-chatgpt-audio-player .continuous-icon {
+        flex: none;
       }
 
       #custom-chatgpt-audio-player .continuous-switch {

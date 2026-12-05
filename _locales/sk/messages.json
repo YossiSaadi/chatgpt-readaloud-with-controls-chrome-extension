@@ -155,5 +155,9 @@
   "pContinuousStopped": {
     "message": "Ďalšiu odpoveď sa nepodarilo spustiť. Prehrávanie ďalších odpovedí sa zastavilo.",
     "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+  },
+  "pAutoplay": {
+    "message": "Autoprehrávanie",
+    "description": "Player UI. English: Autoplay"
   }
 }

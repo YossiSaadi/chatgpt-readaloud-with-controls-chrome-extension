@@ -155,5 +155,9 @@
   "pContinuousStopped": {
     "message": "Răspunsul următor nu a putut porni. Redarea continuă a fost oprită.",
     "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+  },
+  "pAutoplay": {
+    "message": "Redare automată",
+    "description": "Player UI. English: Autoplay"
   }
 }

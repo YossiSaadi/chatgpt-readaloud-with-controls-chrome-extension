@@ -155,5 +155,9 @@
   "pContinuousStopped": {
     "message": "அடுத்த பதிலைத் தொடங்க முடியவில்லை. அடுத்த பதில்களை இயக்குவது நிறுத்தப்பட்டது.",
     "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+  },
+  "pAutoplay": {
+    "message": "தானாக இயக்கு",
+    "description": "Player UI. English: Autoplay"
   }
 }

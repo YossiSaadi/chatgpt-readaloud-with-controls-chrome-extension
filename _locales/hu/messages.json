@@ -155,5 +155,9 @@
   "pContinuousStopped": {
     "message": "A következő válasz nem indítható el. A folyamatos lejátszás leállt.",
     "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+  },
+  "pAutoplay": {
+    "message": "Automatikus lejátszás",
+    "description": "Player UI. English: Autoplay"
   }
 }

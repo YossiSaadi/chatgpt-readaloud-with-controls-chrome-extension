@@ -155,5 +155,9 @@
   "pContinuousStopped": {
     "message": "अगला जवाब शुरू नहीं हो सका। अगले जवाब चलाना बंद हो गया।",
     "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+  },
+  "pAutoplay": {
+    "message": "ऑटोप्ले",
+    "description": "Player UI. English: Autoplay"
   }
 }

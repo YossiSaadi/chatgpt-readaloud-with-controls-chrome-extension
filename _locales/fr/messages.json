@@ -155,5 +155,9 @@
   "pContinuousStopped": {
     "message": "Impossible de lancer la réponse suivante. Enchaînement de la lecture arrêté.",
     "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+  },
+  "pAutoplay": {
+    "message": "Lecture auto",
+    "description": "Player UI. English: Autoplay"
   }
 }
