@@ -1,0 +1,22 @@
+{
+  "extName": {
+    "message": "ChatGPT Bacakan: Kecepatan, Jeda & Unduh",
+    "description": "Extension name in the Chrome Web Store and browser (max 75 chars)"
+  },
+  "extDescription": {
+    "message": "Jeda, lompat ±10 dtk, bilah progres, kecepatan (0.25–2x), volume, dan unduh audio untuk fitur Bacakan di ChatGPT. Gratis dan privat.",
+    "description": "Short description in the Chrome Web Store (max 132 chars)"
+  },
+  "rateTitle": {
+    "message": "Suka pemutarnya?",
+    "description": "Rating prompt shown in the player after a few uses"
+  },
+  "rateAction": {
+    "message": "Beri nilai",
+    "description": "Rating prompt button that opens the store review page"
+  },
+  "rateDismiss": {
+    "message": "Tutup",
+    "description": "Rating prompt button that hides the prompt for good"
+  }
+}

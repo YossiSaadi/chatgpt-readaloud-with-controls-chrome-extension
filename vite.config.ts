@@ -20,6 +20,7 @@ export default defineConfig({
       targets: [
         { src: 'manifest.json', dest: 'dist' },
         { src: 'public/icons', dest: 'dist' },
+        { src: '_locales', dest: 'dist' },
         { src: 'README.md', dest: 'dist' },
         { src: 'privacy.md', dest: 'dist' },
       ],

@@ -1,0 +1,22 @@
+{
+  "extName": {
+    "message": "ChatGPT Lue ääneen: nopeus, tauko ja lataus",
+    "description": "Extension name in the Chrome Web Store and browser (max 75 chars)"
+  },
+  "extDescription": {
+    "message": "Tauko, ±10 s hyppy, edistymispalkki, nopeus (0.25–2x), äänenvoimakkuus ja äänen lataus ChatGPT:n Lue ääneen -toimintoon. Ilmainen.",
+    "description": "Short description in the Chrome Web Store (max 132 chars)"
+  },
+  "rateTitle": {
+    "message": "Pidätkö soittimesta?",
+    "description": "Rating prompt shown in the player after a few uses"
+  },
+  "rateAction": {
+    "message": "Arvioi",
+    "description": "Rating prompt button that opens the store review page"
+  },
+  "rateDismiss": {
+    "message": "Sulje",
+    "description": "Rating prompt button that hides the prompt for good"
+  }
+}

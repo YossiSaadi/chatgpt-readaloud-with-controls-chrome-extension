@@ -44,6 +44,28 @@ const PLAYER_MAX_WIDTH = 720;
 const DOWNLOAD_PENDING_HINT = 'Download will be available once the audio finishes loading';
 const DOWNLOAD_READY_HINT = 'Download audio (.aac)';
 
+// Rating prompt: shown in the player from the Nth clip on, until the user
+// rates or dismisses it. Only for the Chrome Web Store build — other stores
+// (e.g. Edge Add-ons) give the extension a different id.
+const RATING_STORAGE_KEY = 'chatgpt-read-aloud-controls:rating';
+const RATING_PROMPT_AFTER_PLAYS = 5;
+const CHROME_WEB_STORE_ID = 'bgilonanhcpkjfeldiaalcnmilafljac';
+const CHROME_WEB_STORE_REVIEWS_URL = `https://chromewebstore.google.com/detail/${CHROME_WEB_STORE_ID}/reviews`;
+
+interface RatingState {
+  plays: number;
+  done: boolean;
+}
+
+// Localized UI string from _locales, with an English fallback
+function t(key: string, fallback: string): string {
+  try {
+    return chrome.i18n.getMessage(key) || fallback;
+  } catch {
+    return fallback; // extension context invalidated (e.g. after an update)
+  }
+}
+
 interface PlayerGeometry {
   left?: number;
   top?: number;
@@ -174,6 +196,7 @@ class ChatGPTReadAloudController {
     this.setupAudioEventsNonDestructive();
 
     this.updateDownloadButton();
+    this.recordPlayForRating();
 
     // Enable our custom player (it should already be visible from the immediate show)
     if (this.playerUI?.classList.contains('disabled')) {
@@ -534,6 +557,11 @@ class ChatGPTReadAloudController {
             <span class="loading-spinner" aria-hidden="true"></span>
             <span class="loading-text">Loading audio from OpenAI…</span>
           </div>
+          <div class="rating-prompt" hidden>
+            <span class="rating-text"></span>
+            <a class="rating-action" target="_blank" rel="noopener noreferrer"></a>
+            <button class="rating-dismiss" type="button"></button>
+          </div>
           <div class="resize-handle" aria-hidden="true" title="Drag to resize"></div>
         </div>
       </div>
@@ -871,6 +899,43 @@ class ChatGPTReadAloudController {
         color: #fff;
       }
 
+      .rating-prompt {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        margin-top: 12px;
+        font-size: 12px;
+        color: #cbd5e1;
+      }
+
+      .rating-prompt[hidden] {
+        display: none;
+      }
+
+      .rating-prompt .rating-action {
+        color: #34d399;
+        font-weight: 600;
+        text-decoration: none;
+      }
+
+      .rating-prompt .rating-action:hover {
+        text-decoration: underline;
+      }
+
+      .rating-prompt .rating-dismiss {
+        background: none;
+        border: none;
+        padding: 0;
+        color: #94a3b8;
+        font-size: 12px;
+        cursor: pointer;
+      }
+
+      .rating-prompt .rating-dismiss:hover {
+        color: #fff;
+      }
+
       .download-button {
         position: relative;
         display: inline-flex;
@@ -1163,6 +1228,19 @@ class ChatGPTReadAloudController {
     closeButton?.addEventListener('click', () => {
       this.stopAudio();
     });
+
+    // Rating prompt (texts set here, not in the markup, so they stay plain text)
+    const ratingPrompt = this.playerUI.querySelector('.rating-prompt') as HTMLElement | null;
+    if (ratingPrompt) {
+      ratingPrompt.querySelector('.rating-text')!.textContent = t('rateTitle', 'Enjoying the player?');
+      const ratingAction = ratingPrompt.querySelector('.rating-action') as HTMLAnchorElement;
+      ratingAction.textContent = `${t('rateAction', 'Rate it')} ★`;
+      ratingAction.href = CHROME_WEB_STORE_REVIEWS_URL;
+      ratingAction.addEventListener('click', () => this.finishRatingPrompt());
+      const ratingDismiss = ratingPrompt.querySelector('.rating-dismiss') as HTMLButtonElement;
+      ratingDismiss.textContent = t('rateDismiss', 'Dismiss');
+      ratingDismiss.addEventListener('click', () => this.finishRatingPrompt());
+    }
 
     // Download button
     const downloadButton = this.playerUI.querySelector('.download-button');
@@ -1533,6 +1611,49 @@ class ChatGPTReadAloudController {
     }
 
     debugLog('[ChatGPT Read Aloud Controller]: Enabled duration-dependent controls');
+  }
+
+  private readRatingState(): RatingState {
+    try {
+      const raw = localStorage.getItem(RATING_STORAGE_KEY);
+      const state = raw ? (JSON.parse(raw) as Partial<RatingState>) : {};
+      return { plays: Number(state.plays) || 0, done: state.done === true };
+    } catch {
+      return { plays: 0, done: false };
+    }
+  }
+
+  private writeRatingState(state: RatingState): void {
+    try {
+      localStorage.setItem(RATING_STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // Storage unavailable: the prompt may show again later, which is harmless
+    }
+  }
+
+  private recordPlayForRating(): void {
+    let storeId: string | undefined;
+    try {
+      storeId = chrome.runtime?.id;
+    } catch {
+      return;
+    }
+    if (storeId !== CHROME_WEB_STORE_ID) return;
+    const state = this.readRatingState();
+    if (state.done) return;
+    state.plays += 1;
+    this.writeRatingState(state);
+    if (state.plays >= RATING_PROMPT_AFTER_PLAYS) {
+      const prompt = this.playerUI?.querySelector('.rating-prompt') as HTMLElement | null;
+      if (prompt) prompt.hidden = false;
+    }
+  }
+
+  // Rated or dismissed: never show the prompt again
+  private finishRatingPrompt(): void {
+    this.writeRatingState({ ...this.readRatingState(), done: true });
+    const prompt = this.playerUI?.querySelector('.rating-prompt') as HTMLElement | null;
+    if (prompt) prompt.hidden = true;
   }
 
   private isDownloadReady(): boolean {
