@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "このクリップはメモリから削除されました。もう一度聞くにはページを再読み込みしてください。",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "次の回答も続けて再生",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

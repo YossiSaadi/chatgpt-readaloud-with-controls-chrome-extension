@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "Šio įrašo atmintyje nebėra. Įkelkite puslapį iš naujo, kad išgirstumėte jį dar kartą.",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "Toliau leisti kitus atsakymus",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "Seda klippi pole enam mälus. Selle uuesti kuulamiseks laadi leht uuesti.",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "Esita järgmised vastused automaatselt",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

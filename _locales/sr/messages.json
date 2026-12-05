@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "Овај исечак више није у меморији. Поново учитајте страницу да бисте га поново чули.",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "Настави репродукцију следећих одговора",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

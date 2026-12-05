@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "Ez a részlet már nincs a memóriában. Töltse be újra az oldalt, hogy újra meghallgathassa.",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "A következő válaszok folyamatos lejátszása",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

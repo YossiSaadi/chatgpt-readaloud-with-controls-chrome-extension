@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "이 클립은 더 이상 메모리에 없습니다. 다시 들으려면 페이지를 새로고침하세요.",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "다음 답변 이어서 재생",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

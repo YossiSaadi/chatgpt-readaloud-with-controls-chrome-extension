@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "Tega posnetka ni več v pomnilniku. Znova naložite stran, da ga ponovno slišite.",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "Nadaljuj s predvajanjem naslednjih odgovorov",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "Cet extrait n'est plus en mémoire. Rechargez la page pour l'écouter à nouveau.",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "Enchaîner la lecture des réponses suivantes",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

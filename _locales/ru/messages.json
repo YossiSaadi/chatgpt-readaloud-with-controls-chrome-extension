@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "Этого фрагмента больше нет в памяти. Перезагрузите страницу, чтобы прослушать его снова.",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "Продолжать воспроизводить следующие ответы",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

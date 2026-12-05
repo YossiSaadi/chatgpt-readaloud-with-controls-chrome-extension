@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "Đoạn âm thanh này không còn trong bộ nhớ. Hãy tải lại trang để nghe lại.",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "Tiếp tục phát các câu trả lời tiếp theo",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }

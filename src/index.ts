@@ -36,6 +36,9 @@ const MESSAGE_SOURCE = 'chatgpt-read-aloud-controls';
 const AUDIO_ELEMENT_ID = 'chatgpt-read-aloud-controls-audio';
 const MEDIA_TITLE = 'ChatGPT Read Aloud'; // must match src/interceptor.ts
 
+// A read-aloud request follows its button click almost at once
+const CLICK_TO_REQUEST_MS = 3000;
+
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 
 // Remembered speed and volume (per browser, via localStorage)
@@ -44,14 +47,16 @@ interface PlayerPrefs {
   speed: number;
   volume: number;
   muted: boolean;
+  continuous: boolean; // play the next reply when a clip ends
 }
 function loadPrefs(): PlayerPrefs {
-  const prefs: PlayerPrefs = { speed: 1, volume: 1, muted: false };
+  const prefs: PlayerPrefs = { speed: 1, volume: 1, muted: false, continuous: false };
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_STORAGE_KEY) || '{}') as Partial<PlayerPrefs>;
     if (SPEEDS.includes(saved.speed as number)) prefs.speed = saved.speed as number;
     if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) prefs.volume = saved.volume;
     if (typeof saved.muted === 'boolean') prefs.muted = saved.muted;
+    if (typeof saved.continuous === 'boolean') prefs.continuous = saved.continuous;
   } catch {
     // unavailable or corrupt: defaults
   }
@@ -166,6 +171,11 @@ class ChatGPTReadAloudController {
     isMuted: false,
   };
   private pendingRequestId: string | null = null;
+  // Continuous listening: the page button that started the current clip. Its
+  // label (in the page's language) finds the next reply's Read aloud button.
+  private continuous = loadPrefs().continuous;
+  private lastClicked: { button: HTMLButtonElement; label: string; at: number } | null = null;
+  private currentSource: { button: HTMLButtonElement; label: string } | null = null;
   private tipIndex = Math.floor(Math.random() * (SHORTCUT_TIPS.length + 1));
   private tips: LoadingTip[] | null = null;
   private tipTimer: ReturnType<typeof setInterval> | null = null;
@@ -176,6 +186,7 @@ class ChatGPTReadAloudController {
     debugLog('[ChatGPT Read Aloud Controller]: Current URL:', window.location.href);
     this.setupMessageListener();
     this.setupShortcutListener();
+    this.trackReadAloudClicks();
     this.createPlayerUI(); // Player is always present
     debugLog('[ChatGPT Read Aloud Controller]: Initialization complete');
   }
@@ -270,6 +281,8 @@ class ChatGPTReadAloudController {
           // disabled state until the clip has downloaded
           this.resetToInitialState();
           this.pendingRequestId = message.requestId;
+          this.currentSource =
+            this.lastClicked && Date.now() - this.lastClicked.at < CLICK_TO_REQUEST_MS ? this.lastClicked : null;
           this.showPlayerDisabled();
           break;
 
@@ -347,6 +360,46 @@ class ChatGPTReadAloudController {
     const text = document.createElement('span');
     text.textContent = label;
     tip.replaceChildren(keycaps, text);
+  }
+
+  // Remember the last page button clicked (capture phase, before ChatGPT acts),
+  // so a read-aloud request can be traced to the button that started it
+  private trackReadAloudClicks(): void {
+    document.addEventListener(
+      'click',
+      (event) => {
+        const button = (event.target as Element | null)?.closest?.('button');
+        const label = button?.getAttribute('aria-label');
+        if (!button || !label || button.closest('#custom-chatgpt-audio-player')) return;
+        this.lastClicked = { button, label, at: Date.now() };
+      },
+      { capture: true, passive: true },
+    );
+  }
+
+  // Clicks the next button after the current one that has the same label as
+  // the one that started this clip: the next reply's Read aloud, in whatever
+  // language the page is in. Returns whether one was clicked.
+  private playNextReply(): boolean {
+    const source = this.currentSource;
+    if (!source?.button.isConnected) return false;
+    const next = [...document.querySelectorAll<HTMLButtonElement>('button[aria-label]')].find(
+      (button) =>
+        button.getAttribute('aria-label') === source.label &&
+        !button.closest('#custom-chatgpt-audio-player') &&
+        source.button.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    if (!next) return false;
+    next.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    next.click();
+    return true;
+  }
+
+  private setContinuous(on: boolean): void {
+    this.continuous = on;
+    const button = this.playerUI?.querySelector('.continuous-button');
+    button?.setAttribute('aria-pressed', String(on));
+    this.rememberPrefs();
   }
 
   // Loading ended without a clip: say so, and stop claiming shortcut commands
@@ -448,11 +501,17 @@ class ChatGPTReadAloudController {
         this.currentState.isPlaying = false;
         this.updatePlayPauseButton();
         debugLog('[ChatGPT Read Aloud Controller]: Audio playback ended');
+        // Continuous listening: start the next reply. If nothing starts (no
+        // next reply, or ChatGPT changed), fall through to closing below.
+        const continued = this.continuous && this.playNextReply();
         // Auto-hide player when done — unless a newer read-aloud has started
         // in the meantime (stopAudio would revoke the new clip's blob)
-        setTimeout(() => {
-          if (this.audioPlayer === boundAudio && boundAudio.ended) this.stopAudio();
-        }, 1000);
+        setTimeout(
+          () => {
+            if (this.audioPlayer === boundAudio && boundAudio.ended && !this.pendingRequestId) this.stopAudio();
+          },
+          continued ? CLICK_TO_REQUEST_MS : 1000,
+        );
       },
       { passive: true },
     );
@@ -572,6 +631,7 @@ class ChatGPTReadAloudController {
     const rewind = esc(t('cmdRewind', 'Rewind 10 seconds'));
     const forward = esc(t('cmdForward', 'Forward 10 seconds'));
     const progress = esc(t('pProgress', 'Audio progress'));
+    const continuousLabel = esc(t('pContinuous', 'Keep playing the next replies'));
     player.innerHTML = `
               <div class="player-container" role="region" aria-label="${esc(t('pRegion', 'Audio player controls'))}">
           <header class="player-header">
@@ -596,6 +656,11 @@ class ChatGPTReadAloudController {
                   ).join('')}
                 </ul>
               </div>
+              <button class="continuous-button" type="button" aria-pressed="false" aria-label="${continuousLabel}" title="${continuousLabel}">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+                  <path d="M3 6h12v2H3zm0 4h12v2H3zm0 4h8v2H3zm13-1v8l6-4z"/>
+                </svg>
+              </button>
               <button class="download-button pending" type="button" aria-disabled="true" aria-label="${downloadPending}" title="${downloadPending}">
                 <svg class="download-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/>
@@ -1086,6 +1151,29 @@ class ChatGPTReadAloudController {
         color: #fff;
       }
 
+      .continuous-button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        background: none;
+        border: none;
+        color: #e0e0e0;
+        border-radius: 4px;
+        cursor: pointer;
+        transition: color 0.2s, background-color 0.2s;
+      }
+
+      .continuous-button:hover {
+        color: #fff;
+      }
+
+      .continuous-button[aria-pressed='true'] {
+        color: #10a37f;
+        background: rgba(16, 163, 127, 0.15);
+      }
+
       .download-button {
         position: relative;
         display: inline-flex;
@@ -1459,6 +1547,10 @@ class ChatGPTReadAloudController {
     });
 
     this.setupSpeedMenu();
+
+    const continuousButton = this.playerUI.querySelector('.continuous-button');
+    continuousButton?.setAttribute('aria-pressed', String(this.continuous));
+    continuousButton?.addEventListener('click', () => this.setContinuous(!this.continuous));
 
     // Draggable / resizable window + restore any saved geometry
     this.makePlayerDraggable();
@@ -2125,6 +2217,7 @@ class ChatGPTReadAloudController {
       speed: this.currentState.playbackRate,
       volume: this.currentState.volume,
       muted: this.currentState.isMuted,
+      continuous: this.continuous,
     });
   }
 

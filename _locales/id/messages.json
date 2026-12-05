@@ -147,5 +147,9 @@
   "pReplayUnavailable": {
     "message": "Klip ini sudah tidak ada di memori. Muat ulang halaman untuk mendengarkannya lagi.",
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
+  },
+  "pContinuous": {
+    "message": "Terus putar balasan berikutnya",
+    "description": "Player UI. English: Keep playing the next replies"
   }
 }
