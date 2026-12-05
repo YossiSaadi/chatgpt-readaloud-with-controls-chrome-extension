@@ -682,3 +682,28 @@ test('Escape closes the speed menu first, then the player', async (t) => {
   app.key(app.window.document.activeElement, 'Escape');
   assert.ok(app.player().classList.contains('hidden'));
 });
+
+test('a streaming clip binds as soon as it plays; seek and download unlock when it completes', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1', { fromClick: true });
+  let duration = 4; // grows while downloading
+  const audio = app.addAudio('ra-1');
+  Object.defineProperty(audio, 'duration', { configurable: true, get: () => duration });
+  audio.dataset.streaming = 'true';
+  await app.send('SYNTHESIZE_REQUEST_STREAMING', 'ra-1');
+
+  assert.ok(!app.player().classList.contains('disabled'), 'controls usable while it downloads');
+  assert.ok(app.shown('.loading-spinner'), 'still shows it is downloading');
+  assert.equal(app.$('.download-button').getAttribute('aria-disabled'), 'true');
+  await tick(150); // the poll must not take a partial duration
+  assert.notEqual(app.$('.total-time').textContent, '0:04');
+
+  duration = 30;
+  delete audio.dataset.streaming;
+  audio.dataset.downloadUrl = 'blob:https://chatgpt.com/full';
+  await app.send('SYNTHESIZE_REQUEST_COMPLETED', 'ra-1');
+  assert.equal(app.$('.total-time').textContent, '0:30');
+  assert.ok(!app.shown('.loading-spinner'));
+  assert.notEqual(app.$('.download-button').getAttribute('aria-disabled'), 'true');
+});

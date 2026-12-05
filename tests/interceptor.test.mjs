@@ -9,7 +9,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/interceptor.ts', im
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;
 
-function loadInterceptor(fetch) {
+function loadInterceptor(fetch, { MediaSource } = {}) {
   const messages = [];
   const elements = [];
   const blobs = [];
@@ -34,7 +34,10 @@ function loadInterceptor(fetch) {
     getElementById: (id) => elements.find((element) => element.id === id),
     createElement: () => {
       const element = {
-        src: '', style: {}, dataset: {}, isConnected: false, paused: false,
+        src: '', style: {}, dataset: {}, isConnected: false, paused: false, currentTime: 0,
+        listeners: {},
+        addEventListener(type, listener) { (this.listeners[type] ??= []).push(listener); },
+        dispatch(type) { (this.listeners[type] ?? []).forEach((listener) => listener()); },
         pause() { this.paused = true; },
         remove() { elements.splice(elements.indexOf(this), 1); this.isConnected = false; },
       };
@@ -51,7 +54,8 @@ function loadInterceptor(fetch) {
   }
   const clock = { now: 0 };
   vm.runInNewContext(code, {
-    window, document, URL: TestURL, Response, Uint8Array, atob, exports: {},
+    window, document, URL: TestURL, Response, Uint8Array, Blob, atob, exports: {}, MediaSource,
+    console: { warn: () => {}, log: () => {} }, setTimeout,
     HTMLMediaElement: TestMediaElement, Date: { now: () => clock.now },
     navigator: { mediaSession },
     MediaMetadata: class { constructor(init) { this.title = init.title; } },
@@ -401,4 +405,137 @@ test('a click on neither a button nor a menu item disarms replay', async () => {
   app.clickElsewhere();
   await app.chatGPTPlays();
   assert.equal(app.messages.length, 0);
+});
+
+// A fake MediaSource that records what is appended (Chrome's real one was
+// exercised with real ChatGPT audio in a browser)
+function fakeMediaSource({ failAppend = false } = {}) {
+  const sources = [];
+  class FakeSourceBuffer {
+    constructor() { this.updating = false; this.appended = []; this.listeners = {}; }
+    addEventListener(type, listener) { (this.listeners[type] ??= []).push(listener); }
+    appendBuffer(bytes) {
+      if (failAppend) throw new Error('decode');
+      this.updating = true;
+      this.appended.push([...bytes]);
+      setTimeout(() => { this.updating = false; (this.listeners.updateend ?? []).forEach((f) => f()); }, 0);
+    }
+  }
+  class FakeMediaSource {
+    static isTypeSupported(type) { return type === 'audio/aac'; }
+    constructor() {
+      this.readyState = 'closed'; this.ended = false; this.listeners = {}; sources.push(this);
+      setTimeout(() => { this.readyState = 'open'; (this.listeners.sourceopen ?? []).forEach((f) => f()); }, 0);
+    }
+    addEventListener(type, listener) { (this.listeners[type] ??= []).push(listener); }
+    addSourceBuffer() { this.buffer = new FakeSourceBuffer(); return this.buffer; }
+    endOfStream() { this.ended = true; this.readyState = 'ended'; }
+  }
+  return { MediaSource: FakeMediaSource, sources };
+}
+
+// ADTS frames of the given lengths (headers only matter here)
+function adts(...lengths) {
+  return lengths.map((length) => {
+    const frame = new Uint8Array(length);
+    frame.set([0xff, 0xf9, 0x58, 0x40 | ((length >> 11) & 3), (length >> 3) & 0xff, ((length & 7) << 5) | 0x1f, 0xfc]);
+    return frame;
+  });
+}
+
+// A response whose body arrives in the given pieces, one per turn
+function streamedResponse(pieces, delay = 5) {
+  let i = 0;
+  const body = new ReadableStream({
+    async pull(controller) {
+      await new Promise((r) => setTimeout(r, delay));
+      if (i < pieces.length) controller.enqueue(pieces[i++]);
+      else controller.close();
+    },
+  });
+  return new Response(body, { headers: { 'content-type': 'audio/aac' } });
+}
+
+const settle = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setTimeout(r, 0)); };
+
+const join = (...parts) => {
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.length; }
+  return out;
+};
+
+test('streams AAC: plays from the first whole frames, then completes with the full clip', async () => {
+  const [a, b, c] = adts(300, 200, 250);
+  const all = join(a, b, c);
+  // Network chunks split frames in the middle
+  const pieces = [all.slice(0, 350), all.slice(350, 600), all.slice(600)];
+  const mse = fakeMediaSource();
+  const app = loadInterceptor(async () => streamedResponse(pieces), mse);
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+
+  assert.deepEqual(types(app.messages), [
+    'SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_STREAMING', 'SYNTHESIZE_REQUEST_COMPLETED',
+  ]);
+  const buffer = mse.sources[0].buffer;
+  assert.equal(buffer.mode, 'sequence');
+  // Only whole frames are appended, and together they are the whole clip
+  assert.deepEqual(buffer.appended.map((bytes) => bytes.length), [300, 200, 250]);
+  assert.ok(mse.sources[0].ended, 'stream ended');
+  const audio = app.elements[0];
+  assert.equal(audio.dataset.streaming, undefined);
+  assert.match(audio.dataset.downloadUrl, /^blob:/);
+  assert.equal(app.titlesAtPlay.length, 1, 'played once, from the stream');
+  assert.equal((await app.blobs.at(-1).arrayBuffer()).byteLength, all.length, 'full clip kept');
+});
+
+test('if MediaSource rejects the stream, the same element plays the full clip', async () => {
+  const mse = fakeMediaSource({ failAppend: true });
+  const app = loadInterceptor(async () => streamedResponse(adts(300, 200)), mse);
+  await app.window.fetch(synthesizeUrl('m1'));
+  await setImmediate();
+
+  const audio = app.elements[0];
+  assert.equal(app.elements.length, 1);
+  assert.equal(audio.src, audio.dataset.downloadUrl, 'switched to the full clip');
+  assert.equal(app.titlesAtPlay.length, 1);
+  assert.equal(types(app.messages).at(-1), 'SYNTHESIZE_REQUEST_COMPLETED');
+});
+
+test('closing the player while it streams stops playback but keeps the clip for replay', async () => {
+  const mse = fakeMediaSource();
+  const app = loadInterceptor(async () => streamedResponse(adts(300, 200, 250, 280, 260)), mse);
+  const done = app.window.fetch(synthesizeUrl('m1'));
+  while (!types(app.messages).includes('SYNTHESIZE_REQUEST_STREAMING')) await new Promise((r) => setTimeout(r, 1));
+  const appendedAtClose = mse.sources[0].buffer.appended.length;
+  app.cancel(app.messages[0].requestId);
+  await done;
+  await settle();
+
+  assert.equal(app.elements.length, 0, 'element removed');
+  assert.equal(mse.sources[0].buffer.appended.length, appendedAtClose, 'nothing more fed to the closed player');
+  assert.ok(!mse.sources[0].ended, 'stream abandoned');
+  app.messages.length = 0;
+  app.clickInMessage('m1');
+  await app.chatGPTPlays();
+  assert.deepEqual(types(app.messages), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
+});
+
+test('non-AAC audio is not streamed', async () => {
+  const mse = fakeMediaSource();
+  const app = loadInterceptor(async () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/mpeg' } }), mse);
+  await app.window.fetch(synthesizeUrl('m1'));
+  assert.equal(mse.sources.length, 0);
+  assert.deepEqual(types(app.messages), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
+});
+
+test('a clip that finishes downloading before playback starts is announced once', async () => {
+  const mse = fakeMediaSource();
+  const app = loadInterceptor(async () => streamedResponse(adts(300), 0), mse);
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.deepEqual(types(app.messages), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
+  assert.equal(app.titlesAtPlay.length, 1, 'still plays');
+  assert.ok(mse.sources[0].ended);
 });

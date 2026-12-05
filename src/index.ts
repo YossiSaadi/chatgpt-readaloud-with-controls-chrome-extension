@@ -15,6 +15,7 @@ interface SynthesizeMessage {
   source: string;
   type:
     | 'SYNTHESIZE_REQUEST_INTERCEPTED'
+    | 'SYNTHESIZE_REQUEST_STREAMING'
     | 'SYNTHESIZE_REQUEST_COMPLETED'
     | 'REPLAY_UNAVAILABLE'
     | 'SYNTHESIZE_REQUEST_FAILED';
@@ -43,6 +44,11 @@ function debugLog(...args: unknown[]): void {
 // only; nothing is sent anywhere)
 function warn(reason: string): void {
   console.warn(`[ChatGPT Read Aloud Controls] ${reason}`);
+}
+
+// The interceptor marks a clip that is still downloading while it plays
+function isStreaming(audio: HTMLAudioElement): boolean {
+  return audio.dataset.streaming === 'true';
 }
 
 // Must match src/interceptor.ts
@@ -335,9 +341,19 @@ class ChatGPTReadAloudController {
           this.showPlayerDisabled();
           break;
 
+        // Audio started playing while it downloads: bind now. Seeking and
+        // download unlock when it completes.
+        case 'SYNTHESIZE_REQUEST_STREAMING':
+          if (message.requestId === this.pendingRequestId && !this.audioPlayer) {
+            this.bindCompletedAudio(message.requestId);
+          }
+          break;
+
         case 'SYNTHESIZE_REQUEST_COMPLETED':
           if (message.requestId === this.pendingRequestId && !this.audioPlayer) {
             this.bindCompletedAudio(message.requestId);
+          } else if (this.audioPlayer?.dataset.requestId === message.requestId) {
+            this.finishStreaming();
           }
           break;
 
@@ -539,7 +555,8 @@ class ChatGPTReadAloudController {
     this.currentState.hasError = false;
     this.currentState.errorMessage = '';
     this.currentState.isLoading = true;
-    this.currentState.audioUrl = this.audioPlayer.src;
+    // A streaming clip is downloadable once complete (finishStreaming)
+    this.currentState.audioUrl = isStreaming(this.audioPlayer) ? null : this.audioPlayer.src;
 
     // Each clip starts with the user's remembered speed and volume
     const prefs = loadPrefs();
@@ -590,7 +607,7 @@ class ChatGPTReadAloudController {
     this.audioPlayer.addEventListener(
       'loadedmetadata',
       () => {
-        if (this.audioPlayer !== boundAudio) return;
+        if (this.audioPlayer !== boundAudio || isStreaming(boundAudio)) return;
         const duration = this.audioPlayer!.duration;
         debugLog('[ChatGPT Read Aloud Controller]: Audio metadata loaded, duration:', duration);
         if (duration && isFinite(duration) && duration > 0) this.markLoaded(duration);
@@ -624,8 +641,9 @@ class ChatGPTReadAloudController {
     );
 
     // Start monitoring immediately if metadata is already loaded and valid
+    // (a streaming clip's duration keeps growing until it completes)
     const duration = this.audioPlayer.duration;
-    if (duration && isFinite(duration) && duration > 0) {
+    if (duration && isFinite(duration) && duration > 0 && !isStreaming(this.audioPlayer)) {
       this.markLoaded(duration);
     } else {
       debugLog('[ChatGPT Read Aloud Controller]: Initial duration not ready:', duration);
@@ -675,7 +693,8 @@ class ChatGPTReadAloudController {
         duration &&
         isFinite(duration) &&
         duration > 0 &&
-        this.currentState.duration !== duration
+        this.currentState.duration !== duration &&
+        !isStreaming(this.audioPlayer)
       ) {
         debugLog(
           '[ChatGPT Read Aloud Controller]: Duration updated from',
@@ -687,6 +706,16 @@ class ChatGPTReadAloudController {
       }
     }, 100);
     this.pollIntervalId = pollInterval;
+  }
+
+  // The streamed clip finished downloading: offer it for download and take
+  // its final duration (the poll also catches a later duration change)
+  private finishStreaming(): void {
+    if (!this.audioPlayer) return;
+    this.currentState.audioUrl = this.audioPlayer.dataset.downloadUrl ?? this.audioPlayer.src;
+    this.updateDownloadButton();
+    const duration = this.audioPlayer.duration;
+    if (duration && isFinite(duration) && duration > 0) this.markLoaded(duration);
   }
 
   // The clip's duration is known: leave the loading state. One place, so every
