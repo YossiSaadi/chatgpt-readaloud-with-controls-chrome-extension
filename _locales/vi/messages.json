@@ -155,5 +155,9 @@
   "pContinuousStopped": {
     "message": "Không thể bắt đầu câu trả lời tiếp theo. Đã dừng phát liên tục.",
     "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+  },
+  "pAutoplay": {
+    "message": "Tự động phát",
+    "description": "Player UI. English: Autoplay"
   }
 }

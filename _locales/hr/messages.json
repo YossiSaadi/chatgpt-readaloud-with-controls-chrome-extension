@@ -155,5 +155,9 @@
   "pContinuousStopped": {
     "message": "Sljedeći odgovor nije se mogao pokrenuti. Reprodukcija sljedećih odgovora zaustavljena.",
     "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+  },
+  "pAutoplay": {
+    "message": "Autoreprodukcija",
+    "description": "Player UI. English: Autoplay"
   }
 }

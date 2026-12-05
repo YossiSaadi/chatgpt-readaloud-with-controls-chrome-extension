@@ -155,5 +155,9 @@
   "pContinuousStopped": {
     "message": "다음 답변을 시작할 수 없습니다. 이어서 재생을 중지했습니다.",
     "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+  },
+  "pAutoplay": {
+    "message": "자동재생",
+    "description": "Player UI. English: Autoplay"
   }
 }

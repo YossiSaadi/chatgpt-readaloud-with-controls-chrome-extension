@@ -155,5 +155,9 @@
   "pContinuousStopped": {
     "message": "Imeshindwa kuanzisha jibu linalofuata. Kucheza majibu yanayofuata kumesimamishwa.",
     "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+  },
+  "pAutoplay": {
+    "message": "Cheza kiotomatiki",
+    "description": "Player UI. English: Autoplay"
   }
 }

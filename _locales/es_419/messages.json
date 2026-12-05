@@ -155,5 +155,9 @@
   "pContinuousStopped": {
     "message": "No se pudo iniciar la siguiente respuesta. Se detuvo la reproducción continua.",
     "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+  },
+  "pAutoplay": {
+    "message": "Autorreproducción",
+    "description": "Player UI. English: Autoplay"
   }
 }

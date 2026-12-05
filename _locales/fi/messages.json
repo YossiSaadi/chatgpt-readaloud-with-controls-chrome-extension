@@ -155,5 +155,9 @@
   "pContinuousStopped": {
     "message": "Seuraavaa vastausta ei voitu käynnistää. Seuraavien vastausten toisto lopetettiin.",
     "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+  },
+  "pAutoplay": {
+    "message": "Automaattitoisto",
+    "description": "Player UI. English: Autoplay"
   }
 }

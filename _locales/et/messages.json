@@ -155,5 +155,9 @@
   "pContinuousStopped": {
     "message": "Järgmist vastust ei õnnestunud käivitada. Automaatne esitamine peatati.",
     "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+  },
+  "pAutoplay": {
+    "message": "Automaatesitus",
+    "description": "Player UI. English: Autoplay"
   }
 }

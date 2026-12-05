@@ -2,7 +2,7 @@
 
 ## What's New in 1.5.0
 
-- Continuous listening: turn on ≡▶ in the player and the next reply plays when a clip ends (off by default).
+- Autoplay: turn on the Autoplay switch in the player and the next reply plays when a clip ends (off by default).
 - Speeds up to 3x, and your speed, volume and mute are remembered between clips.
 - The player is in your ChatGPT language (52 languages), works fully from the keyboard, and fits narrow windows.
 - Fixes: the player closes by itself when a clip ends, and the closed player no longer sits in the Tab order.

@@ -155,5 +155,9 @@
   "pContinuousStopped": {
     "message": "Kunne ikke starte neste svar. Avspilling av de neste svarene er stoppet.",
     "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+  },
+  "pAutoplay": {
+    "message": "Autoavspilling",
+    "description": "Player UI. English: Autoplay"
   }
 }

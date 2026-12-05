@@ -155,5 +155,9 @@
   "pContinuousStopped": {
     "message": "Nepavyko paleisti kito atsakymo. Kitų atsakymų leidimas sustabdytas.",
     "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+  },
+  "pAutoplay": {
+    "message": "Automatinis leidimas",
+    "description": "Player UI. English: Autoplay"
   }
 }

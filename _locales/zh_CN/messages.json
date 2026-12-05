@@ -155,5 +155,9 @@
   "pContinuousStopped": {
     "message": "无法开始播放下一条回复。已停止继续播放。",
     "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+  },
+  "pAutoplay": {
+    "message": "自动播放",
+    "description": "Player UI. English: Autoplay"
   }
 }
