@@ -30,5 +30,118 @@
   "cmdForward": {
     "message": "Напред 10 секунди",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
+  },
+  "pTitle": {
+    "message": "ChatGPT аудио плејер",
+    "description": "Player UI. English: ChatGPT Audio Player"
+  },
+  "pRegion": {
+    "message": "Контроле аудио плејера",
+    "description": "Player UI. English: Audio player controls"
+  },
+  "pControls": {
+    "message": "Контроле репродукције",
+    "description": "Player UI. English: Playback controls"
+  },
+  "pSpeed": {
+    "message": "Брзина репродукције",
+    "description": "Player UI. English: Playback speed"
+  },
+  "pSpeedCurrent": {
+    "message": "Брзина $arg1$. Изаберите другу брзину",
+    "description": "Player UI. English: Speed $1. Choose a different speed",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pDownload": {
+    "message": "Преузми аудио (.aac)",
+    "description": "Player UI. English: Download audio (.aac)"
+  },
+  "pDownloadPending": {
+    "message": "Преузимање ће бити доступно када се аудио учита",
+    "description": "Player UI. English: Download will be available once the audio finishes loading"
+  },
+  "pClose": {
+    "message": "Затвори плејер и заустави репродукцију",
+    "description": "Player UI. English: Close player and stop playback"
+  },
+  "pPlay": {
+    "message": "Пусти",
+    "description": "Player UI. English: Play"
+  },
+  "pPause": {
+    "message": "Паузирај",
+    "description": "Player UI. English: Pause"
+  },
+  "pProgress": {
+    "message": "Напредак аудио снимка",
+    "description": "Player UI. English: Audio progress"
+  },
+  "pTimeOf": {
+    "message": "$arg1$ од $arg2$",
+    "description": "Player UI. English: $1 of $2",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      }
+    }
+  },
+  "pCurrentTime": {
+    "message": "Тренутно време",
+    "description": "Player UI. English: Current time"
+  },
+  "pDuration": {
+    "message": "Укупно трајање",
+    "description": "Player UI. English: Total duration"
+  },
+  "pCalculating": {
+    "message": "Израчунавање…",
+    "description": "Player UI. English: Calculating…"
+  },
+  "pVolume": {
+    "message": "Јачина звука",
+    "description": "Player UI. English: Volume"
+  },
+  "pVolumeHint": {
+    "message": "Користите тастере са стрелицама лево и десно да бисте подесили јачину звука",
+    "description": "Player UI. English: Use the left and right arrow keys to adjust the volume"
+  },
+  "pMute": {
+    "message": "Искључи / укључи звук",
+    "description": "Player UI. English: Mute / unmute"
+  },
+  "pLoading": {
+    "message": "Учитавање аудио снимка",
+    "description": "Player UI. English: Loading audio"
+  },
+  "pLoadError": {
+    "message": "Учитавање аудио снимка није успело. Поново пробајте Читање наглас.",
+    "description": "Player UI. English: Couldn't load the audio. Try Read aloud again."
+  },
+  "pPlaybackError": {
+    "message": "Репродукција аудио снимка није успела",
+    "description": "Player UI. English: Audio playback failed"
+  },
+  "pResize": {
+    "message": "Превуците да бисте променили величину",
+    "description": "Player UI. English: Drag to resize"
+  },
+  "pMediaKeys": {
+    "message": "Раде и медијски тастери",
+    "description": "Player UI. English: Media keys work too"
+  },
+  "pPlaying": {
+    "message": "Аудио се репродукује",
+    "description": "Player UI. English: Audio is playing"
+  },
+  "pPaused": {
+    "message": "Аудио је паузиран",
+    "description": "Player UI. English: Audio is paused"
   }
 }

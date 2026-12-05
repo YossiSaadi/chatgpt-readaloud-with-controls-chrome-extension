@@ -30,5 +30,118 @@
   "cmdForward": {
     "message": "10 സെക്കൻഡ് മുന്നോട്ട്",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
+  },
+  "pTitle": {
+    "message": "ChatGPT ഓഡിയോ പ്ലെയർ",
+    "description": "Player UI. English: ChatGPT Audio Player"
+  },
+  "pRegion": {
+    "message": "ഓഡിയോ പ്ലെയർ നിയന്ത്രണങ്ങൾ",
+    "description": "Player UI. English: Audio player controls"
+  },
+  "pControls": {
+    "message": "പ്ലേബാക്ക് നിയന്ത്രണങ്ങൾ",
+    "description": "Player UI. English: Playback controls"
+  },
+  "pSpeed": {
+    "message": "പ്ലേബാക്ക് വേഗത",
+    "description": "Player UI. English: Playback speed"
+  },
+  "pSpeedCurrent": {
+    "message": "വേഗത $arg1$. മറ്റൊരു വേഗത തിരഞ്ഞെടുക്കുക",
+    "description": "Player UI. English: Speed $1. Choose a different speed",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pDownload": {
+    "message": "ഓഡിയോ ഡൗൺലോഡ് ചെയ്യുക (.aac)",
+    "description": "Player UI. English: Download audio (.aac)"
+  },
+  "pDownloadPending": {
+    "message": "ഓഡിയോ ലോഡ് ചെയ്തു കഴിഞ്ഞാൽ ഡൗൺലോഡ് ലഭ്യമാകും",
+    "description": "Player UI. English: Download will be available once the audio finishes loading"
+  },
+  "pClose": {
+    "message": "പ്ലെയർ അടച്ച് പ്ലേബാക്ക് നിർത്തുക",
+    "description": "Player UI. English: Close player and stop playback"
+  },
+  "pPlay": {
+    "message": "പ്ലേ",
+    "description": "Player UI. English: Play"
+  },
+  "pPause": {
+    "message": "താൽക്കാലികമായി നിർത്തുക",
+    "description": "Player UI. English: Pause"
+  },
+  "pProgress": {
+    "message": "ഓഡിയോ പുരോഗതി",
+    "description": "Player UI. English: Audio progress"
+  },
+  "pTimeOf": {
+    "message": "$arg2$-ൽ $arg1$",
+    "description": "Player UI. English: $1 of $2",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      }
+    }
+  },
+  "pCurrentTime": {
+    "message": "നിലവിലെ സമയം",
+    "description": "Player UI. English: Current time"
+  },
+  "pDuration": {
+    "message": "ആകെ ദൈർഘ്യം",
+    "description": "Player UI. English: Total duration"
+  },
+  "pCalculating": {
+    "message": "കണക്കാക്കുന്നു…",
+    "description": "Player UI. English: Calculating…"
+  },
+  "pVolume": {
+    "message": "വോളിയം",
+    "description": "Player UI. English: Volume"
+  },
+  "pVolumeHint": {
+    "message": "വോളിയം ക്രമീകരിക്കാൻ ഇടത്, വലത് അമ്പടയാള കീകൾ ഉപയോഗിക്കുക",
+    "description": "Player UI. English: Use the left and right arrow keys to adjust the volume"
+  },
+  "pMute": {
+    "message": "മ്യൂട്ട് / അൺമ്യൂട്ട്",
+    "description": "Player UI. English: Mute / unmute"
+  },
+  "pLoading": {
+    "message": "ഓഡിയോ ലോഡ് ചെയ്യുന്നു",
+    "description": "Player UI. English: Loading audio"
+  },
+  "pLoadError": {
+    "message": "ഓഡിയോ ലോഡ് ചെയ്യാനായില്ല. ഉറക്കെ വായിക്കുക വീണ്ടും ശ്രമിക്കുക.",
+    "description": "Player UI. English: Couldn't load the audio. Try Read aloud again."
+  },
+  "pPlaybackError": {
+    "message": "ഓഡിയോ പ്ലേ ചെയ്യാനായില്ല",
+    "description": "Player UI. English: Audio playback failed"
+  },
+  "pResize": {
+    "message": "വലുപ്പം മാറ്റാൻ വലിച്ചിടുക",
+    "description": "Player UI. English: Drag to resize"
+  },
+  "pMediaKeys": {
+    "message": "മീഡിയ കീകളും പ്രവർത്തിക്കും",
+    "description": "Player UI. English: Media keys work too"
+  },
+  "pPlaying": {
+    "message": "ഓഡിയോ പ്ലേ ചെയ്യുന്നു",
+    "description": "Player UI. English: Audio is playing"
+  },
+  "pPaused": {
+    "message": "ഓഡിയോ താൽക്കാലികമായി നിർത്തി",
+    "description": "Player UI. English: Audio is paused"
   }
 }

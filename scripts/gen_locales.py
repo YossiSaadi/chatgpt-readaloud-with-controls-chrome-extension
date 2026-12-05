@@ -2,12 +2,17 @@
 
 Usage: python3 -I scripts/gen_locales.py .
 Fields per locale: extName, extDescription, rateTitle, rateAction, rateDismiss,
-cmdRewind, cmdPlayPause, cmdForward.
+cmdRewind, cmdPlayPause, cmdForward, and the player UI strings (p*) from
+player_strings.py.
 Validates Web Store limits: name <= 75 chars, description <= 132 chars.
 """
 import json
 import os
+import re
 import sys
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from player_strings import PLAYER  # noqa: E402  (player UI strings)
 
 T = {
     "en": ("ChatGPT Read Aloud Controls: Speed, Pause & Download",
@@ -248,6 +253,19 @@ for lang, values in sorted(T.items()):
     if "ChatGPT" not in name or "ChatGPT" not in desc:
         problems.append(f"{lang}: missing 'ChatGPT'")
     messages = {key: {"message": value, "description": note} for (key, note), value in zip(KEYS, values)}
+    player = PLAYER["es" if lang == "es_419" else lang]
+    if set(player) != set(PLAYER["en"]):
+        problems.append(f"{lang}: player keys differ from en")
+    for key, value in player.items():
+        if value.count("$") != PLAYER["en"][key].count("$"):
+            problems.append(f"{lang}: {key} placeholders differ from en")
+        entry = {"message": value, "description": f"Player UI. English: {PLAYER['en'][key]}"}
+        # Chrome's documented form: named placeholders whose content is $1, $2
+        numbers = sorted(set(re.findall(r"\$(\d)", value)))
+        if numbers:
+            entry["message"] = re.sub(r"\$(\d)", r"$arg\1$", value)
+            entry["placeholders"] = {f"arg{n}": {"content": f"${n}"} for n in numbers}
+        messages[key] = entry
     folder = os.path.join(root, "_locales", lang)
     os.makedirs(folder, exist_ok=True)
     with open(os.path.join(folder, "messages.json"), "w", encoding="utf-8") as f:

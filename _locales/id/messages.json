@@ -30,5 +30,118 @@
   "cmdForward": {
     "message": "Maju 10 detik",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
+  },
+  "pTitle": {
+    "message": "Pemutar Audio ChatGPT",
+    "description": "Player UI. English: ChatGPT Audio Player"
+  },
+  "pRegion": {
+    "message": "Kontrol pemutar audio",
+    "description": "Player UI. English: Audio player controls"
+  },
+  "pControls": {
+    "message": "Kontrol pemutaran",
+    "description": "Player UI. English: Playback controls"
+  },
+  "pSpeed": {
+    "message": "Kecepatan pemutaran",
+    "description": "Player UI. English: Playback speed"
+  },
+  "pSpeedCurrent": {
+    "message": "Kecepatan $arg1$. Pilih kecepatan lain",
+    "description": "Player UI. English: Speed $1. Choose a different speed",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pDownload": {
+    "message": "Unduh audio (.aac)",
+    "description": "Player UI. English: Download audio (.aac)"
+  },
+  "pDownloadPending": {
+    "message": "Unduhan akan tersedia setelah audio selesai dimuat",
+    "description": "Player UI. English: Download will be available once the audio finishes loading"
+  },
+  "pClose": {
+    "message": "Tutup pemutar dan hentikan pemutaran",
+    "description": "Player UI. English: Close player and stop playback"
+  },
+  "pPlay": {
+    "message": "Putar",
+    "description": "Player UI. English: Play"
+  },
+  "pPause": {
+    "message": "Jeda",
+    "description": "Player UI. English: Pause"
+  },
+  "pProgress": {
+    "message": "Progres audio",
+    "description": "Player UI. English: Audio progress"
+  },
+  "pTimeOf": {
+    "message": "$arg1$ dari $arg2$",
+    "description": "Player UI. English: $1 of $2",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      }
+    }
+  },
+  "pCurrentTime": {
+    "message": "Waktu saat ini",
+    "description": "Player UI. English: Current time"
+  },
+  "pDuration": {
+    "message": "Durasi total",
+    "description": "Player UI. English: Total duration"
+  },
+  "pCalculating": {
+    "message": "Menghitung…",
+    "description": "Player UI. English: Calculating…"
+  },
+  "pVolume": {
+    "message": "Volume",
+    "description": "Player UI. English: Volume"
+  },
+  "pVolumeHint": {
+    "message": "Gunakan tombol panah kiri dan kanan untuk mengatur volume",
+    "description": "Player UI. English: Use the left and right arrow keys to adjust the volume"
+  },
+  "pMute": {
+    "message": "Bisukan / suarakan",
+    "description": "Player UI. English: Mute / unmute"
+  },
+  "pLoading": {
+    "message": "Memuat audio",
+    "description": "Player UI. English: Loading audio"
+  },
+  "pLoadError": {
+    "message": "Tidak dapat memuat audio. Coba Bacakan lagi.",
+    "description": "Player UI. English: Couldn't load the audio. Try Read aloud again."
+  },
+  "pPlaybackError": {
+    "message": "Gagal memutar audio",
+    "description": "Player UI. English: Audio playback failed"
+  },
+  "pResize": {
+    "message": "Seret untuk mengubah ukuran",
+    "description": "Player UI. English: Drag to resize"
+  },
+  "pMediaKeys": {
+    "message": "Tombol media juga berfungsi",
+    "description": "Player UI. English: Media keys work too"
+  },
+  "pPlaying": {
+    "message": "Audio sedang diputar",
+    "description": "Player UI. English: Audio is playing"
+  },
+  "pPaused": {
+    "message": "Audio dijeda",
+    "description": "Player UI. English: Audio is paused"
   }
 }

@@ -30,5 +30,118 @@
   "cmdForward": {
     "message": "10 sekuntia eteenpäin",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
+  },
+  "pTitle": {
+    "message": "ChatGPT-äänisoitin",
+    "description": "Player UI. English: ChatGPT Audio Player"
+  },
+  "pRegion": {
+    "message": "Äänisoittimen säätimet",
+    "description": "Player UI. English: Audio player controls"
+  },
+  "pControls": {
+    "message": "Toiston säätimet",
+    "description": "Player UI. English: Playback controls"
+  },
+  "pSpeed": {
+    "message": "Toistonopeus",
+    "description": "Player UI. English: Playback speed"
+  },
+  "pSpeedCurrent": {
+    "message": "Nopeus $arg1$. Valitse toinen nopeus",
+    "description": "Player UI. English: Speed $1. Choose a different speed",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pDownload": {
+    "message": "Lataa ääni (.aac)",
+    "description": "Player UI. English: Download audio (.aac)"
+  },
+  "pDownloadPending": {
+    "message": "Lataus on käytettävissä, kun ääni on latautunut",
+    "description": "Player UI. English: Download will be available once the audio finishes loading"
+  },
+  "pClose": {
+    "message": "Sulje soitin ja lopeta toisto",
+    "description": "Player UI. English: Close player and stop playback"
+  },
+  "pPlay": {
+    "message": "Toista",
+    "description": "Player UI. English: Play"
+  },
+  "pPause": {
+    "message": "Tauko",
+    "description": "Player UI. English: Pause"
+  },
+  "pProgress": {
+    "message": "Äänen edistyminen",
+    "description": "Player UI. English: Audio progress"
+  },
+  "pTimeOf": {
+    "message": "$arg1$ / $arg2$",
+    "description": "Player UI. English: $1 of $2",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      }
+    }
+  },
+  "pCurrentTime": {
+    "message": "Nykyinen aika",
+    "description": "Player UI. English: Current time"
+  },
+  "pDuration": {
+    "message": "Kokonaiskesto",
+    "description": "Player UI. English: Total duration"
+  },
+  "pCalculating": {
+    "message": "Lasketaan…",
+    "description": "Player UI. English: Calculating…"
+  },
+  "pVolume": {
+    "message": "Äänenvoimakkuus",
+    "description": "Player UI. English: Volume"
+  },
+  "pVolumeHint": {
+    "message": "Säädä äänenvoimakkuutta vasemmalla ja oikealla nuolinäppäimellä",
+    "description": "Player UI. English: Use the left and right arrow keys to adjust the volume"
+  },
+  "pMute": {
+    "message": "Mykistä / poista mykistys",
+    "description": "Player UI. English: Mute / unmute"
+  },
+  "pLoading": {
+    "message": "Ladataan ääntä",
+    "description": "Player UI. English: Loading audio"
+  },
+  "pLoadError": {
+    "message": "Äänen lataaminen epäonnistui. Kokeile Lue ääneen -toimintoa uudelleen.",
+    "description": "Player UI. English: Couldn't load the audio. Try Read aloud again."
+  },
+  "pPlaybackError": {
+    "message": "Äänen toisto epäonnistui",
+    "description": "Player UI. English: Audio playback failed"
+  },
+  "pResize": {
+    "message": "Muuta kokoa vetämällä",
+    "description": "Player UI. English: Drag to resize"
+  },
+  "pMediaKeys": {
+    "message": "Myös medianäppäimet toimivat",
+    "description": "Player UI. English: Media keys work too"
+  },
+  "pPlaying": {
+    "message": "Ääntä toistetaan",
+    "description": "Player UI. English: Audio is playing"
+  },
+  "pPaused": {
+    "message": "Ääni on tauolla",
+    "description": "Player UI. English: Audio is paused"
   }
 }

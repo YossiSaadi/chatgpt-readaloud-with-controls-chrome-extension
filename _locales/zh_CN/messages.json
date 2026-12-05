@@ -30,5 +30,118 @@
   "cmdForward": {
     "message": "前进 10 秒",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
+  },
+  "pTitle": {
+    "message": "ChatGPT 音频播放器",
+    "description": "Player UI. English: ChatGPT Audio Player"
+  },
+  "pRegion": {
+    "message": "音频播放器控件",
+    "description": "Player UI. English: Audio player controls"
+  },
+  "pControls": {
+    "message": "播放控件",
+    "description": "Player UI. English: Playback controls"
+  },
+  "pSpeed": {
+    "message": "播放速度",
+    "description": "Player UI. English: Playback speed"
+  },
+  "pSpeedCurrent": {
+    "message": "速度 $arg1$。选择其他速度",
+    "description": "Player UI. English: Speed $1. Choose a different speed",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pDownload": {
+    "message": "下载音频 (.aac)",
+    "description": "Player UI. English: Download audio (.aac)"
+  },
+  "pDownloadPending": {
+    "message": "音频加载完成后即可下载",
+    "description": "Player UI. English: Download will be available once the audio finishes loading"
+  },
+  "pClose": {
+    "message": "关闭播放器并停止播放",
+    "description": "Player UI. English: Close player and stop playback"
+  },
+  "pPlay": {
+    "message": "播放",
+    "description": "Player UI. English: Play"
+  },
+  "pPause": {
+    "message": "暂停",
+    "description": "Player UI. English: Pause"
+  },
+  "pProgress": {
+    "message": "音频进度",
+    "description": "Player UI. English: Audio progress"
+  },
+  "pTimeOf": {
+    "message": "$arg1$ / $arg2$",
+    "description": "Player UI. English: $1 of $2",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      }
+    }
+  },
+  "pCurrentTime": {
+    "message": "当前时间",
+    "description": "Player UI. English: Current time"
+  },
+  "pDuration": {
+    "message": "总时长",
+    "description": "Player UI. English: Total duration"
+  },
+  "pCalculating": {
+    "message": "正在计算…",
+    "description": "Player UI. English: Calculating…"
+  },
+  "pVolume": {
+    "message": "音量",
+    "description": "Player UI. English: Volume"
+  },
+  "pVolumeHint": {
+    "message": "使用左右方向键调节音量",
+    "description": "Player UI. English: Use the left and right arrow keys to adjust the volume"
+  },
+  "pMute": {
+    "message": "静音 / 取消静音",
+    "description": "Player UI. English: Mute / unmute"
+  },
+  "pLoading": {
+    "message": "正在加载音频",
+    "description": "Player UI. English: Loading audio"
+  },
+  "pLoadError": {
+    "message": "无法加载音频。请重试“朗读”。",
+    "description": "Player UI. English: Couldn't load the audio. Try Read aloud again."
+  },
+  "pPlaybackError": {
+    "message": "音频播放失败",
+    "description": "Player UI. English: Audio playback failed"
+  },
+  "pResize": {
+    "message": "拖动以调整大小",
+    "description": "Player UI. English: Drag to resize"
+  },
+  "pMediaKeys": {
+    "message": "也可以使用媒体键",
+    "description": "Player UI. English: Media keys work too"
+  },
+  "pPlaying": {
+    "message": "正在播放音频",
+    "description": "Player UI. English: Audio is playing"
+  },
+  "pPaused": {
+    "message": "音频已暂停",
+    "description": "Player UI. English: Audio is paused"
   }
 }

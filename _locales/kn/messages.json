@@ -30,5 +30,118 @@
   "cmdForward": {
     "message": "10 ಸೆಕೆಂಡ್ ಮುಂದೆ",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
+  },
+  "pTitle": {
+    "message": "ChatGPT ಆಡಿಯೋ ಪ್ಲೇಯರ್",
+    "description": "Player UI. English: ChatGPT Audio Player"
+  },
+  "pRegion": {
+    "message": "ಆಡಿಯೋ ಪ್ಲೇಯರ್ ನಿಯಂತ್ರಣಗಳು",
+    "description": "Player UI. English: Audio player controls"
+  },
+  "pControls": {
+    "message": "ಪ್ಲೇಬ್ಯಾಕ್ ನಿಯಂತ್ರಣಗಳು",
+    "description": "Player UI. English: Playback controls"
+  },
+  "pSpeed": {
+    "message": "ಪ್ಲೇಬ್ಯಾಕ್ ವೇಗ",
+    "description": "Player UI. English: Playback speed"
+  },
+  "pSpeedCurrent": {
+    "message": "ವೇಗ $arg1$. ಬೇರೆ ವೇಗವನ್ನು ಆಯ್ಕೆಮಾಡಿ",
+    "description": "Player UI. English: Speed $1. Choose a different speed",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pDownload": {
+    "message": "ಆಡಿಯೋ ಡೌನ್‌ಲೋಡ್ ಮಾಡಿ (.aac)",
+    "description": "Player UI. English: Download audio (.aac)"
+  },
+  "pDownloadPending": {
+    "message": "ಆಡಿಯೋ ಲೋಡ್ ಆದ ನಂತರ ಡೌನ್‌ಲೋಡ್ ಲಭ್ಯವಾಗುತ್ತದೆ",
+    "description": "Player UI. English: Download will be available once the audio finishes loading"
+  },
+  "pClose": {
+    "message": "ಪ್ಲೇಯರ್ ಮುಚ್ಚಿ ಮತ್ತು ಪ್ಲೇಬ್ಯಾಕ್ ನಿಲ್ಲಿಸಿ",
+    "description": "Player UI. English: Close player and stop playback"
+  },
+  "pPlay": {
+    "message": "ಪ್ಲೇ",
+    "description": "Player UI. English: Play"
+  },
+  "pPause": {
+    "message": "ವಿರಾಮ",
+    "description": "Player UI. English: Pause"
+  },
+  "pProgress": {
+    "message": "ಆಡಿಯೋ ಪ್ರಗತಿ",
+    "description": "Player UI. English: Audio progress"
+  },
+  "pTimeOf": {
+    "message": "$arg2$ ರಲ್ಲಿ $arg1$",
+    "description": "Player UI. English: $1 of $2",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      }
+    }
+  },
+  "pCurrentTime": {
+    "message": "ಪ್ರಸ್ತುತ ಸಮಯ",
+    "description": "Player UI. English: Current time"
+  },
+  "pDuration": {
+    "message": "ಒಟ್ಟು ಅವಧಿ",
+    "description": "Player UI. English: Total duration"
+  },
+  "pCalculating": {
+    "message": "ಲೆಕ್ಕಹಾಕಲಾಗುತ್ತಿದೆ…",
+    "description": "Player UI. English: Calculating…"
+  },
+  "pVolume": {
+    "message": "ವಾಲ್ಯೂಮ್",
+    "description": "Player UI. English: Volume"
+  },
+  "pVolumeHint": {
+    "message": "ವಾಲ್ಯೂಮ್ ಹೊಂದಿಸಲು ಎಡ ಮತ್ತು ಬಲ ಬಾಣದ ಕೀಗಳನ್ನು ಬಳಸಿ",
+    "description": "Player UI. English: Use the left and right arrow keys to adjust the volume"
+  },
+  "pMute": {
+    "message": "ಮ್ಯೂಟ್ / ಅನ್‌ಮ್ಯೂಟ್",
+    "description": "Player UI. English: Mute / unmute"
+  },
+  "pLoading": {
+    "message": "ಆಡಿಯೋ ಲೋಡ್ ಆಗುತ್ತಿದೆ",
+    "description": "Player UI. English: Loading audio"
+  },
+  "pLoadError": {
+    "message": "ಆಡಿಯೋ ಲೋಡ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಗಟ್ಟಿಯಾಗಿ ಓದು ಅನ್ನು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+    "description": "Player UI. English: Couldn't load the audio. Try Read aloud again."
+  },
+  "pPlaybackError": {
+    "message": "ಆಡಿಯೋ ಪ್ಲೇ ಮಾಡಲು ವಿಫಲವಾಗಿದೆ",
+    "description": "Player UI. English: Audio playback failed"
+  },
+  "pResize": {
+    "message": "ಗಾತ್ರ ಬದಲಿಸಲು ಎಳೆಯಿರಿ",
+    "description": "Player UI. English: Drag to resize"
+  },
+  "pMediaKeys": {
+    "message": "ಮೀಡಿಯಾ ಕೀಗಳೂ ಕೆಲಸ ಮಾಡುತ್ತವೆ",
+    "description": "Player UI. English: Media keys work too"
+  },
+  "pPlaying": {
+    "message": "ಆಡಿಯೋ ಪ್ಲೇ ಆಗುತ್ತಿದೆ",
+    "description": "Player UI. English: Audio is playing"
+  },
+  "pPaused": {
+    "message": "ಆಡಿಯೋ ವಿರಾಮದಲ್ಲಿದೆ",
+    "description": "Player UI. English: Audio is paused"
   }
 }

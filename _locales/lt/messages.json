@@ -30,5 +30,118 @@
   "cmdForward": {
     "message": "Pirmyn 10 sekundžių",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
+  },
+  "pTitle": {
+    "message": "ChatGPT garso grotuvas",
+    "description": "Player UI. English: ChatGPT Audio Player"
+  },
+  "pRegion": {
+    "message": "Garso grotuvo valdikliai",
+    "description": "Player UI. English: Audio player controls"
+  },
+  "pControls": {
+    "message": "Atkūrimo valdikliai",
+    "description": "Player UI. English: Playback controls"
+  },
+  "pSpeed": {
+    "message": "Atkūrimo greitis",
+    "description": "Player UI. English: Playback speed"
+  },
+  "pSpeedCurrent": {
+    "message": "Greitis $arg1$. Pasirinkite kitą greitį",
+    "description": "Player UI. English: Speed $1. Choose a different speed",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pDownload": {
+    "message": "Atsisiųsti garsą (.aac)",
+    "description": "Player UI. English: Download audio (.aac)"
+  },
+  "pDownloadPending": {
+    "message": "Atsisiųsti bus galima, kai garsas bus įkeltas",
+    "description": "Player UI. English: Download will be available once the audio finishes loading"
+  },
+  "pClose": {
+    "message": "Uždaryti grotuvą ir sustabdyti atkūrimą",
+    "description": "Player UI. English: Close player and stop playback"
+  },
+  "pPlay": {
+    "message": "Leisti",
+    "description": "Player UI. English: Play"
+  },
+  "pPause": {
+    "message": "Pristabdyti",
+    "description": "Player UI. English: Pause"
+  },
+  "pProgress": {
+    "message": "Garso eiga",
+    "description": "Player UI. English: Audio progress"
+  },
+  "pTimeOf": {
+    "message": "$arg1$ iš $arg2$",
+    "description": "Player UI. English: $1 of $2",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      }
+    }
+  },
+  "pCurrentTime": {
+    "message": "Dabartinis laikas",
+    "description": "Player UI. English: Current time"
+  },
+  "pDuration": {
+    "message": "Bendra trukmė",
+    "description": "Player UI. English: Total duration"
+  },
+  "pCalculating": {
+    "message": "Skaičiuojama…",
+    "description": "Player UI. English: Calculating…"
+  },
+  "pVolume": {
+    "message": "Garsumas",
+    "description": "Player UI. English: Volume"
+  },
+  "pVolumeHint": {
+    "message": "Garsumą reguliuokite kairiuoju ir dešiniuoju rodyklių klavišais",
+    "description": "Player UI. English: Use the left and right arrow keys to adjust the volume"
+  },
+  "pMute": {
+    "message": "Nutildyti / įjungti garsą",
+    "description": "Player UI. English: Mute / unmute"
+  },
+  "pLoading": {
+    "message": "Įkeliamas garsas",
+    "description": "Player UI. English: Loading audio"
+  },
+  "pLoadError": {
+    "message": "Nepavyko įkelti garso. Dar kartą pabandykite Skaityti garsiai.",
+    "description": "Player UI. English: Couldn't load the audio. Try Read aloud again."
+  },
+  "pPlaybackError": {
+    "message": "Nepavyko paleisti garso",
+    "description": "Player UI. English: Audio playback failed"
+  },
+  "pResize": {
+    "message": "Vilkite, kad pakeistumėte dydį",
+    "description": "Player UI. English: Drag to resize"
+  },
+  "pMediaKeys": {
+    "message": "Veikia ir medijos klavišai",
+    "description": "Player UI. English: Media keys work too"
+  },
+  "pPlaying": {
+    "message": "Garsas leidžiamas",
+    "description": "Player UI. English: Audio is playing"
+  },
+  "pPaused": {
+    "message": "Garsas pristabdytas",
+    "description": "Player UI. English: Audio is paused"
   }
 }

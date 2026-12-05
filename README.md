@@ -318,6 +318,7 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 
 ### Unreleased
 
+- The player speaks your language: every label, tooltip and screen-reader text is translated into all 52 store languages.
 - Accessibility: the speed menu opens by click, tap or keyboard (arrow keys, Enter, Escape); the progress bar responds to arrow keys, Page Up/Down, Home and End and tells screen readers the current time; the time no longer chatters to screen readers.
 - Better contrast for the time and icons on ChatGPT's light theme.
 - Drag and resize the player by touch.

@@ -30,5 +30,118 @@
   "cmdForward": {
     "message": "10 સેકન્ડ આગળ",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
+  },
+  "pTitle": {
+    "message": "ChatGPT ઑડિયો પ્લેયર",
+    "description": "Player UI. English: ChatGPT Audio Player"
+  },
+  "pRegion": {
+    "message": "ઑડિયો પ્લેયર નિયંત્રણો",
+    "description": "Player UI. English: Audio player controls"
+  },
+  "pControls": {
+    "message": "પ્લેબેક નિયંત્રણો",
+    "description": "Player UI. English: Playback controls"
+  },
+  "pSpeed": {
+    "message": "પ્લેબેક ઝડપ",
+    "description": "Player UI. English: Playback speed"
+  },
+  "pSpeedCurrent": {
+    "message": "ઝડપ $arg1$. બીજી ઝડપ પસંદ કરો",
+    "description": "Player UI. English: Speed $1. Choose a different speed",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pDownload": {
+    "message": "ઑડિયો ડાઉનલોડ કરો (.aac)",
+    "description": "Player UI. English: Download audio (.aac)"
+  },
+  "pDownloadPending": {
+    "message": "ઑડિયો લોડ થઈ જાય પછી ડાઉનલોડ ઉપલબ્ધ થશે",
+    "description": "Player UI. English: Download will be available once the audio finishes loading"
+  },
+  "pClose": {
+    "message": "પ્લેયર બંધ કરો અને પ્લેબેક રોકો",
+    "description": "Player UI. English: Close player and stop playback"
+  },
+  "pPlay": {
+    "message": "ચલાવો",
+    "description": "Player UI. English: Play"
+  },
+  "pPause": {
+    "message": "થોભાવો",
+    "description": "Player UI. English: Pause"
+  },
+  "pProgress": {
+    "message": "ઑડિયોની પ્રગતિ",
+    "description": "Player UI. English: Audio progress"
+  },
+  "pTimeOf": {
+    "message": "$arg2$ માંથી $arg1$",
+    "description": "Player UI. English: $1 of $2",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      }
+    }
+  },
+  "pCurrentTime": {
+    "message": "વર્તમાન સમય",
+    "description": "Player UI. English: Current time"
+  },
+  "pDuration": {
+    "message": "કુલ અવધિ",
+    "description": "Player UI. English: Total duration"
+  },
+  "pCalculating": {
+    "message": "ગણતરી થઈ રહી છે…",
+    "description": "Player UI. English: Calculating…"
+  },
+  "pVolume": {
+    "message": "વૉલ્યૂમ",
+    "description": "Player UI. English: Volume"
+  },
+  "pVolumeHint": {
+    "message": "વૉલ્યૂમ ગોઠવવા માટે ડાબી અને જમણી એરો કીનો ઉપયોગ કરો",
+    "description": "Player UI. English: Use the left and right arrow keys to adjust the volume"
+  },
+  "pMute": {
+    "message": "મ્યૂટ / અનમ્યૂટ",
+    "description": "Player UI. English: Mute / unmute"
+  },
+  "pLoading": {
+    "message": "ઑડિયો લોડ થઈ રહ્યો છે",
+    "description": "Player UI. English: Loading audio"
+  },
+  "pLoadError": {
+    "message": "ઑડિયો લોડ થઈ શક્યો નહીં. ફરીથી મોટેથી વાંચો અજમાવો.",
+    "description": "Player UI. English: Couldn't load the audio. Try Read aloud again."
+  },
+  "pPlaybackError": {
+    "message": "ઑડિયો ચલાવી શકાયો નહીં",
+    "description": "Player UI. English: Audio playback failed"
+  },
+  "pResize": {
+    "message": "કદ બદલવા માટે ખેંચો",
+    "description": "Player UI. English: Drag to resize"
+  },
+  "pMediaKeys": {
+    "message": "મીડિયા કી પણ કામ કરે છે",
+    "description": "Player UI. English: Media keys work too"
+  },
+  "pPlaying": {
+    "message": "ઑડિયો ચાલી રહ્યો છે",
+    "description": "Player UI. English: Audio is playing"
+  },
+  "pPaused": {
+    "message": "ઑડિયો થોભાવેલો છે",
+    "description": "Player UI. English: Audio is paused"
   }
 }

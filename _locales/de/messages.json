@@ -30,5 +30,118 @@
   "cmdForward": {
     "message": "10 Sekunden vor",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
+  },
+  "pTitle": {
+    "message": "ChatGPT-Audioplayer",
+    "description": "Player UI. English: ChatGPT Audio Player"
+  },
+  "pRegion": {
+    "message": "Steuerung des Audioplayers",
+    "description": "Player UI. English: Audio player controls"
+  },
+  "pControls": {
+    "message": "Wiedergabesteuerung",
+    "description": "Player UI. English: Playback controls"
+  },
+  "pSpeed": {
+    "message": "Wiedergabegeschwindigkeit",
+    "description": "Player UI. English: Playback speed"
+  },
+  "pSpeedCurrent": {
+    "message": "Tempo $arg1$. Anderes Tempo wählen",
+    "description": "Player UI. English: Speed $1. Choose a different speed",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pDownload": {
+    "message": "Audio herunterladen (.aac)",
+    "description": "Player UI. English: Download audio (.aac)"
+  },
+  "pDownloadPending": {
+    "message": "Der Download ist verfügbar, sobald das Audio fertig geladen ist",
+    "description": "Player UI. English: Download will be available once the audio finishes loading"
+  },
+  "pClose": {
+    "message": "Player schließen und Wiedergabe beenden",
+    "description": "Player UI. English: Close player and stop playback"
+  },
+  "pPlay": {
+    "message": "Wiedergabe",
+    "description": "Player UI. English: Play"
+  },
+  "pPause": {
+    "message": "Pause",
+    "description": "Player UI. English: Pause"
+  },
+  "pProgress": {
+    "message": "Audiofortschritt",
+    "description": "Player UI. English: Audio progress"
+  },
+  "pTimeOf": {
+    "message": "$arg1$ von $arg2$",
+    "description": "Player UI. English: $1 of $2",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      }
+    }
+  },
+  "pCurrentTime": {
+    "message": "Aktuelle Zeit",
+    "description": "Player UI. English: Current time"
+  },
+  "pDuration": {
+    "message": "Gesamtdauer",
+    "description": "Player UI. English: Total duration"
+  },
+  "pCalculating": {
+    "message": "Wird berechnet…",
+    "description": "Player UI. English: Calculating…"
+  },
+  "pVolume": {
+    "message": "Lautstärke",
+    "description": "Player UI. English: Volume"
+  },
+  "pVolumeHint": {
+    "message": "Mit den Pfeiltasten links und rechts stellst du die Lautstärke ein",
+    "description": "Player UI. English: Use the left and right arrow keys to adjust the volume"
+  },
+  "pMute": {
+    "message": "Stummschalten / Ton an",
+    "description": "Player UI. English: Mute / unmute"
+  },
+  "pLoading": {
+    "message": "Audio wird geladen",
+    "description": "Player UI. English: Loading audio"
+  },
+  "pLoadError": {
+    "message": "Audio konnte nicht geladen werden. Versuche es erneut mit Vorlesen.",
+    "description": "Player UI. English: Couldn't load the audio. Try Read aloud again."
+  },
+  "pPlaybackError": {
+    "message": "Audiowiedergabe fehlgeschlagen",
+    "description": "Player UI. English: Audio playback failed"
+  },
+  "pResize": {
+    "message": "Ziehen, um die Größe zu ändern",
+    "description": "Player UI. English: Drag to resize"
+  },
+  "pMediaKeys": {
+    "message": "Medientasten funktionieren auch",
+    "description": "Player UI. English: Media keys work too"
+  },
+  "pPlaying": {
+    "message": "Audio wird abgespielt",
+    "description": "Player UI. English: Audio is playing"
+  },
+  "pPaused": {
+    "message": "Audio ist pausiert",
+    "description": "Player UI. English: Audio is paused"
   }
 }

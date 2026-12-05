@@ -30,5 +30,118 @@
   "cmdForward": {
     "message": "10 שניות קדימה",
     "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
+  },
+  "pTitle": {
+    "message": "נגן האודיו של ChatGPT",
+    "description": "Player UI. English: ChatGPT Audio Player"
+  },
+  "pRegion": {
+    "message": "פקדי נגן האודיו",
+    "description": "Player UI. English: Audio player controls"
+  },
+  "pControls": {
+    "message": "פקדי הפעלה",
+    "description": "Player UI. English: Playback controls"
+  },
+  "pSpeed": {
+    "message": "מהירות הפעלה",
+    "description": "Player UI. English: Playback speed"
+  },
+  "pSpeedCurrent": {
+    "message": "מהירות $arg1$. בחירת מהירות אחרת",
+    "description": "Player UI. English: Speed $1. Choose a different speed",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pDownload": {
+    "message": "הורדת האודיו (.aac)",
+    "description": "Player UI. English: Download audio (.aac)"
+  },
+  "pDownloadPending": {
+    "message": "ההורדה תהיה זמינה לאחר שהאודיו ייטען במלואו",
+    "description": "Player UI. English: Download will be available once the audio finishes loading"
+  },
+  "pClose": {
+    "message": "סגירת הנגן ועצירת ההפעלה",
+    "description": "Player UI. English: Close player and stop playback"
+  },
+  "pPlay": {
+    "message": "הפעלה",
+    "description": "Player UI. English: Play"
+  },
+  "pPause": {
+    "message": "השהיה",
+    "description": "Player UI. English: Pause"
+  },
+  "pProgress": {
+    "message": "התקדמות האודיו",
+    "description": "Player UI. English: Audio progress"
+  },
+  "pTimeOf": {
+    "message": "$arg1$ מתוך $arg2$",
+    "description": "Player UI. English: $1 of $2",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      },
+      "arg2": {
+        "content": "$2"
+      }
+    }
+  },
+  "pCurrentTime": {
+    "message": "זמן נוכחי",
+    "description": "Player UI. English: Current time"
+  },
+  "pDuration": {
+    "message": "משך כולל",
+    "description": "Player UI. English: Total duration"
+  },
+  "pCalculating": {
+    "message": "מתבצע חישוב…",
+    "description": "Player UI. English: Calculating…"
+  },
+  "pVolume": {
+    "message": "עוצמת קול",
+    "description": "Player UI. English: Volume"
+  },
+  "pVolumeHint": {
+    "message": "אפשר לכוונן את עוצמת הקול בעזרת מקשי החצים ימינה ושמאלה",
+    "description": "Player UI. English: Use the left and right arrow keys to adjust the volume"
+  },
+  "pMute": {
+    "message": "השתקה / ביטול השתקה",
+    "description": "Player UI. English: Mute / unmute"
+  },
+  "pLoading": {
+    "message": "האודיו נטען",
+    "description": "Player UI. English: Loading audio"
+  },
+  "pLoadError": {
+    "message": "לא ניתן לטעון את האודיו. כדאי לנסות שוב את הקראה בקול.",
+    "description": "Player UI. English: Couldn't load the audio. Try Read aloud again."
+  },
+  "pPlaybackError": {
+    "message": "הפעלת האודיו נכשלה",
+    "description": "Player UI. English: Audio playback failed"
+  },
+  "pResize": {
+    "message": "יש לגרור כדי לשנות גודל",
+    "description": "Player UI. English: Drag to resize"
+  },
+  "pMediaKeys": {
+    "message": "גם מקשי המדיה עובדים",
+    "description": "Player UI. English: Media keys work too"
+  },
+  "pPlaying": {
+    "message": "האודיו מתנגן",
+    "description": "Player UI. English: Audio is playing"
+  },
+  "pPaused": {
+    "message": "האודיו מושהה",
+    "description": "Player UI. English: Audio is paused"
   }
 }
