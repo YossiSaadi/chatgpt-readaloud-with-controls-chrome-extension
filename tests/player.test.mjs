@@ -1,0 +1,262 @@
+// Tests for the content script (src/index.ts): the player, its loading flow,
+// shortcut commands, media keys and the speed menu. The real script runs in a
+// jsdom page; audio playback, chrome.* and Media Session are faked.
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { JSDOM } from 'jsdom';
+import ts from 'typescript';
+
+const code = ts.transpileModule(readFileSync(new URL('../src/index.ts', import.meta.url), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+}).outputText;
+
+const SOURCE = 'chatgpt-read-aloud-controls';
+const AUDIO_ID = 'chatgpt-read-aloud-controls-audio';
+const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function loadPlayer() {
+  const dom = new JSDOM('<!DOCTYPE html><body><textarea id="composer"></textarea></body>', {
+    url: 'https://chatgpt.com/c/test',
+    runScripts: 'outside-only',
+    pretendToBeVisual: true,
+  });
+  const { window } = dom;
+  const posted = [];
+  let onCommand;
+  window.chrome = {
+    runtime: {
+      id: 'test',
+      onMessage: { addListener: (listener) => (onCommand = listener) },
+      sendMessage: async () => ({ rewind: 'Alt+Shift+J', 'play-pause': '', forward: 'Alt+Shift+L' }),
+    },
+    i18n: { getMessage: () => '' },
+  };
+  const mediaSession = { metadata: null, handlers: {}, setActionHandler(action, handler) { this.handlers[action] = handler; } };
+  Object.defineProperty(window.navigator, 'mediaSession', { value: mediaSession });
+  window.MediaMetadata = class { constructor(init) { Object.assign(this, init); } };
+  // jsdom has no media playback: play/pause just flip a flag
+  const media = window.HTMLMediaElement.prototype;
+  Object.defineProperty(media, 'paused', { configurable: true, get() { return this._paused ?? true; } });
+  media.play = function () { this._paused = false; return Promise.resolve(); };
+  media.pause = function () { this._paused = true; };
+  // jsdom has no blob URLs
+  window.URL.createObjectURL = () => 'blob:https://chatgpt.com/test';
+  window.URL.revokeObjectURL = () => {};
+  // Record what the player posts to the interceptor
+  const postMessage = window.postMessage.bind(window);
+  window.postMessage = (data, origin) => { posted.push(data); postMessage(data, origin); };
+  window.eval(code);
+  // The page is still loading here; the script starts on DOMContentLoaded
+  while (!window.document.getElementById('custom-chatgpt-audio-player')) await tick(1);
+
+  const $ = (selector) => window.document.querySelector(selector);
+  const player = () => window.document.getElementById('custom-chatgpt-audio-player');
+  const send = async (type, requestId, extra = {}) => {
+    window.dispatchEvent(new window.MessageEvent('message', { data: { source: SOURCE, type, requestId, ...extra }, source: window }));
+    await tick();
+  };
+  // The interceptor's part: an element stamped with the request, playing a blob
+  const addAudio = (requestId, { duration = 30, src = 'blob:https://chatgpt.com/clip' } = {}) => {
+    window.document.getElementById(AUDIO_ID)?.remove();
+    const audio = window.document.createElement('audio');
+    audio.id = AUDIO_ID;
+    audio.dataset.requestId = requestId;
+    Object.defineProperty(audio, 'src', { configurable: true, get: () => src, set() {} });
+    Object.defineProperty(audio, 'duration', { configurable: true, get: () => duration });
+    window.document.body.appendChild(audio);
+    audio.play();
+    return audio;
+  };
+  // Loads a clip the way the interceptor does: started, element, completed
+  const loadClip = async (requestId = 'ra-1', options) => {
+    await send('SYNTHESIZE_REQUEST_INTERCEPTED', requestId);
+    const audio = addAudio(requestId, options);
+    await send('SYNTHESIZE_REQUEST_COMPLETED', requestId);
+    return audio;
+  };
+  // Sends a shortcut command; resolves with the reply, or 'no reply'
+  const command = (name) =>
+    new Promise((resolve) => {
+      const async = onCommand({ command: name }, {}, resolve);
+      if (async !== true) setTimeout(() => resolve('no reply'), 0);
+    });
+  const key = (element, key) =>
+    element.dispatchEvent(new window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+  const shown = (selector) => {
+    const element = $(selector);
+    return !!element && element.style.display !== 'none';
+  };
+  return { window, $, player, send, addAudio, loadClip, command, key, shown, posted, mediaSession, close: () => window.close() };
+}
+
+test('loading: shows the player disabled with a spinner, then enables it on completion', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1');
+  assert.ok(app.player().classList.contains('disabled'));
+  assert.ok(app.shown('.loading-spinner'));
+
+  app.addAudio('ra-1');
+  await app.send('SYNTHESIZE_REQUEST_COMPLETED', 'ra-1');
+  assert.ok(!app.player().classList.contains('disabled'));
+  assert.ok(!app.shown('.loading-spinner'), 'spinner hides once the duration is known');
+  assert.ok(app.shown('.loading-indicator'), 'the tip line stays');
+  assert.equal(app.$('.total-time').textContent, '0:30');
+});
+
+test('loading: an element from another request is never bound; the error shows and shortcuts are released', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-2');
+  app.addAudio('ra-1'); // stale element from an older click
+  await app.send('SYNTHESIZE_REQUEST_COMPLETED', 'ra-2');
+  assert.ok(app.shown('.error-message'));
+  assert.equal(await app.command('play-pause'), 'no reply');
+});
+
+test('loading: an element without a blob src is never bound', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1');
+  app.addAudio('ra-1', { src: 'https://example.com/other.mp3' });
+  await app.send('SYNTHESIZE_REQUEST_COMPLETED', 'ra-1');
+  assert.ok(app.shown('.error-message'));
+});
+
+test('loading: an aborted request closes the player quietly', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1');
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { aborted: true });
+  assert.ok(app.player().classList.contains('hidden'));
+  assert.ok(!app.shown('.error-message'));
+});
+
+test('closing while loading tells the interceptor to cancel that request', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-7');
+  app.$('.close-button').click();
+  assert.deepEqual(
+    app.posted.filter((m) => m.type === 'CANCEL_PLAYBACK').map((m) => m.requestId),
+    ['ra-7'],
+  );
+});
+
+test('shortcuts: act on the clip and claim the command; no clip means no reply', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  assert.equal(await app.command('rewind'), 'no reply');
+
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1');
+  assert.equal(await app.command('rewind'), true, 'a loading clip claims the command');
+
+  const audio = app.addAudio('ra-1');
+  await app.send('SYNTHESIZE_REQUEST_COMPLETED', 'ra-1');
+  audio.currentTime = 15;
+  assert.equal(await app.command('rewind'), true);
+  assert.equal(audio.currentTime, 5);
+  assert.equal(await app.command('forward'), true);
+  assert.equal(audio.currentTime, 15);
+  assert.equal(audio.paused, false);
+  assert.equal(await app.command('play-pause'), true);
+  assert.equal(audio.paused, true, 'toggle reads the element, not polled state');
+  assert.equal(await app.command('play-pause'), true);
+  assert.equal(audio.paused, false);
+});
+
+test('forward does nothing while the duration is unknown', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await app.loadClip('ra-1', { duration: Infinity });
+  audio.currentTime = 3;
+  await app.command('forward');
+  assert.equal(audio.currentTime, 3);
+});
+
+test('media keys: neutral title, ±10s handlers, and only our own metadata is cleared', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await app.loadClip();
+  assert.equal(app.mediaSession.metadata.title, 'ChatGPT Read Aloud');
+  audio.currentTime = 20;
+  app.mediaSession.handlers.previoustrack();
+  assert.equal(audio.currentTime, 10);
+  app.mediaSession.handlers.nexttrack();
+  assert.equal(audio.currentTime, 20);
+
+  app.$('.close-button').click();
+  assert.equal(app.mediaSession.metadata, null);
+  assert.equal(app.mediaSession.handlers.nexttrack, null);
+
+  // Someone else's metadata is left alone
+  const theirs = new app.window.MediaMetadata({ title: 'Something else' });
+  app.mediaSession.metadata = theirs;
+  app.mediaSession.handlers.nexttrack = 'theirs';
+  await app.loadClip('ra-2');
+  app.mediaSession.metadata = theirs;
+  app.$('.close-button').click();
+  assert.equal(app.mediaSession.metadata, theirs);
+});
+
+test('tips: show the assigned keys as keycaps and skip unassigned ones', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.loadClip();
+  await tick(10);
+  const keys = [...app.$('.tip').querySelectorAll('kbd')].map((kbd) => kbd.textContent);
+  assert.ok(keys.length > 0, 'a tip is rendered');
+  assert.ok(
+    [['Alt', 'Shift', 'J'], ['Alt', 'Shift', 'L'], ['⏮︎', '⏯︎', '⏭︎']].some(
+      (expected) => JSON.stringify(expected) === JSON.stringify(keys),
+    ),
+    `unexpected keys ${keys}`,
+  );
+});
+
+test('speed menu: keyboard opens, moves, picks and closes', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await app.loadClip();
+  const button = app.$('.speed-button');
+  button.focus();
+  app.key(button, 'ArrowDown');
+  assert.equal(button.getAttribute('aria-expanded'), 'true');
+  assert.equal(app.window.document.activeElement.dataset.speed, '1.0');
+  app.key(app.window.document.activeElement, 'ArrowDown');
+  app.key(app.window.document.activeElement, 'Enter');
+  assert.equal(audio.playbackRate, 1.25);
+  assert.equal(button.getAttribute('aria-expanded'), 'false');
+  assert.equal(app.window.document.activeElement, button);
+
+  app.key(button, 'ArrowDown');
+  app.key(app.window.document.activeElement, 'Escape');
+  assert.equal(button.getAttribute('aria-expanded'), 'false');
+});
+
+test('progress slider: keys seek and the slider reports the time', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await app.loadClip('ra-1', { duration: 60 });
+  audio.currentTime = 0;
+  const slider = app.$('.progress-bar');
+  app.key(slider, 'ArrowRight');
+  app.key(slider, 'PageUp');
+  assert.equal(audio.currentTime, 15);
+  assert.equal(slider.getAttribute('aria-valuetext'), '0:15 of 1:00');
+  app.key(slider, 'End');
+  assert.equal(audio.currentTime, 60);
+  app.key(slider, 'Home');
+  assert.equal(audio.currentTime, 0);
+});
+
+test('opening the player never takes focus from the message box', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const composer = app.window.document.getElementById('composer');
+  composer.focus();
+  await app.loadClip();
+  await tick(150); // focus is moved after a short delay
+  assert.equal(app.window.document.activeElement, composer);
+});

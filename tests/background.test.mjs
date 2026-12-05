@@ -141,6 +141,12 @@ test('does nothing when no ChatGPT tab is open', async () => {
   assert.equal(worker.sent.length, 0);
 });
 
+test('manifest and package versions match', () => {
+  const manifest = JSON.parse(readFileSync(new URL('manifest.json', root), 'utf8'));
+  const pkg = JSON.parse(readFileSync(new URL('package.json', root), 'utf8'));
+  assert.equal(manifest.version, pkg.version);
+});
+
 test('manifest asks for no new permissions and every command is translated', () => {
   const manifest = JSON.parse(readFileSync(new URL('manifest.json', root), 'utf8'));
   // A new permission would disable the extension for existing users until
