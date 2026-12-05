@@ -161,8 +161,8 @@ function playBlob(requestId: string, blob: Blob): void {
   const audio = createAudioElement(requestId);
   audio.src = URL.createObjectURL(blob);
   setNeutralMediaTitle();
-  // The user just clicked "Read aloud" so transient activation should allow
-  // autoplay; if the browser blocks it, the player UI's play button works.
+  // Follows a Read aloud click (the user's, or continuous listening's); if
+  // the browser blocks autoplay, the player's play button works.
   nativePlay.call(audio).catch(() => {});
 }
 
