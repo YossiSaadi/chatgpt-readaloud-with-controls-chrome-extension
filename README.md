@@ -24,7 +24,7 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 - **Volume Control**: Native slider with mute toggle button
 - **Download Audio**: Save the clip as an `.aac` file once it has loaded
 - **Instant Replay**: Read aloud the same message again — even after closing the player — without a page refresh or a new download
-- **Movable & Resizable Player**: Drag it by its header, resize it from the corner — position and size are remembered
+- **Movable, folding player**: Drag it anywhere — its position is remembered. It folds to a mini player when idle and grows back on hover
 
 ### 🎯 **Intelligent Integration**
 
@@ -208,7 +208,7 @@ Wakes when a keyboard shortcut is pressed, or when the player asks which keys ar
 #### **Content Script (`src/index.ts`)**
 
 - **ChatGPTReadAloudController**: Main class managing the entire player lifecycle
-- **Player UI**: Creates and manages the floating, draggable, resizable player
+- **Player UI**: Creates and manages the floating, draggable player
 - **Audio Binding**: Binds playback controls to the interceptor's audio element
 - **Shortcuts & Media Session**: Handles shortcut commands from the worker, and registers media-key handlers (⏮/⏭ skip 10s) with a neutral title so the OS never shows the conversation's title
 - **State Management**: Comprehensive state tracking, cleanup, and blob-URL lifecycle
@@ -322,14 +322,14 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 
 - Audio starts right away: playback begins as the audio arrives, instead of after the whole clip has downloaded (seeking and download unlock once it has).
 - Autoplay switch in the player: the next reply plays when a clip ends.
-- A compact two-row player (half the height): transport and progress on top; volume, Autoplay, speed, download and close below. Drag it by its background.
+- A new sleek player: a slim pill with a progress ring around play. Left alone for 1.5 seconds it folds to a mini player (play, time, Autoplay, close) and grows back on hover or keyboard focus. Drag it by its background.
 - The player closes by itself when a clip ends, hides fully from keyboard and screen readers when closed, and never moves your focus during continuous listening.
 - Play/pause pressed while a clip loads now pauses it when it arrives.
 - Settings can't be reset by accident (only the setting you change is saved).
 - Continuous listening only follows ChatGPT's own Read aloud (never a Copy or feedback button), works if Read aloud moves into the "More actions" menu, survives ChatGPT re-drawing the page, and says so if the next reply can't start.
 - Replay works when Read aloud is a menu item too.
 - A shortcut can no longer act in two ChatGPT tabs at once.
-- The player's styles can no longer touch ChatGPT's own buttons; progress and controls stay left-to-right in Hebrew, Arabic and Persian; the speed menu opens upward near the bottom of the window; the player resizes from the keyboard, closes with Escape, and fits narrow windows; better contrast on the light theme.
+- The player's styles can no longer touch ChatGPT's own buttons; progress and controls stay left-to-right in Hebrew, Arabic and Persian; the speed menu opens upward near the bottom of the window; the player closes with Escape and fits narrow windows; better contrast on the light theme.
 - Diagnostics: warnings in the page console when ChatGPT changes something the extension relies on; verbose logs with `localStorage['chatgpt-read-aloud-controls:debug'] = '1'`.
 - **Continuous listening**: turn on the ≡▶ button in the player and, when a reply finishes, the next reply starts by itself — a long chat plays like an audiobook. Off by default; your choice is remembered.
 - Speed and volume (and mute) are remembered for the next clip.

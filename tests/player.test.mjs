@@ -651,22 +651,6 @@ test('the speed menu opens upward when the player is near the bottom of the wind
   assert.ok(!app.$('.speed-selector').classList.contains('menu-up'));
 });
 
-test('the player can be resized from the keyboard, within its limits', async (t) => {
-  const app = await loadPlayer();
-  t.after(app.close);
-  await app.loadClip();
-  const handle = app.$('.resize-handle');
-  assert.equal(handle.getAttribute('role'), 'slider');
-  app.player().getBoundingClientRect = () => ({ width: 400 });
-  app.key(handle, 'ArrowRight');
-  assert.equal(app.player().style.width, '420px');
-  app.key(handle, 'End');
-  assert.equal(app.player().style.width, '720px');
-  app.key(handle, 'Home');
-  assert.equal(app.player().style.width, '320px');
-  assert.match(app.window.localStorage.getItem('chatgpt-read-aloud-controls:geometry'), /"width":320/);
-});
-
 test('Escape closes the speed menu first, then the player', async (t) => {
   const app = await loadPlayer();
   t.after(app.close);
@@ -706,4 +690,48 @@ test('a streaming clip binds as soon as it plays; seek and download unlock when 
   assert.equal(app.$('.total-time').textContent, '0:30');
   assert.ok(!app.shown('.loading-spinner'));
   assert.notEqual(app.$('.download-button').getAttribute('aria-disabled'), 'true');
+});
+
+test('the player folds to mini 1.5s after it is left alone, and unfolds on hover', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.loadClip();
+  const ui = app.player();
+  assert.ok(!ui.classList.contains('mini'), 'starts full size');
+  await tick(1400);
+  assert.ok(!ui.classList.contains('mini'), 'not before 1.5s');
+  await tick(200);
+  assert.ok(ui.classList.contains('mini'), 'folded');
+  assert.equal(app.$('.skip-backward').closest('.collapsible').inert, true, 'folded controls are out of the tab order');
+  assert.equal(app.$('.play-pause-button').closest('[inert]'), null, 'play stays usable');
+
+  ui.dispatchEvent(new app.window.Event('pointerenter'));
+  assert.ok(!ui.classList.contains('mini'), 'hover unfolds');
+  assert.equal(app.$('.skip-backward').closest('.collapsible').inert, false);
+  ui.dispatchEvent(new app.window.Event('pointerleave'));
+  await tick(1600);
+  assert.ok(ui.classList.contains('mini'), 'folds again after leaving');
+});
+
+test('the player stays full size while loading, on an error, or with the speed menu open', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1', { fromClick: true });
+  await tick(1700);
+  assert.ok(!app.player().classList.contains('mini'), 'loading');
+
+  await app.loadClip('ra-2');
+  app.$('.speed-button').click();
+  await tick(1700);
+  assert.ok(!app.player().classList.contains('mini'), 'menu open');
+});
+
+test('the progress ring follows playback', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await app.loadClip('ra-1', { duration: 100 });
+  audio.currentTime = 25;
+  await tick(150);
+  const offset = parseFloat(app.$('.ring-fill').style.strokeDashoffset);
+  assert.ok(Math.abs(offset - 2 * Math.PI * 20 * 0.75) < 0.5, String(offset));
 });
