@@ -1473,6 +1473,7 @@ class ChatGPTReadAloudController {
     button.addEventListener('keydown', (e) => {
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
+        e.stopPropagation(); // the list's own handler would move one further
         setOpen(true, true);
       }
     });
