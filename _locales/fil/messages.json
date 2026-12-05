@@ -4,7 +4,7 @@
     "description": "Extension name in the Chrome Web Store and browser (max 75 chars)"
   },
   "extDescription": {
-    "message": "Pause, laktaw ±10s, seek bar, bilis (0.25–2x), volume at pag-download ng audio para sa Read Aloud ng ChatGPT. Libre at pribado.",
+    "message": "Pause, laktaw ±10s, seek bar, bilis (0.25–3x), volume at pag-download ng audio para sa Read Aloud ng ChatGPT. Libre at pribado.",
     "description": "Short description in the Chrome Web Store (max 132 chars)"
   },
   "rateTitle": {

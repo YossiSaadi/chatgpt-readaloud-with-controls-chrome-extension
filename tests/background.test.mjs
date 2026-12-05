@@ -174,3 +174,34 @@ test('manifest asks for no new permissions and every command is translated', () 
     for (const key of keys) assert.ok(messages[key]?.message, `${locale} is missing ${key}`);
   }
 });
+
+test('no other permission, host or external entry point is declared', () => {
+  const manifest = JSON.parse(readFileSync(new URL('manifest.json', root), 'utf8'));
+  for (const key of ['optional_permissions', 'optional_host_permissions', 'externally_connectable', 'web_accessible_resources']) {
+    assert.equal(manifest[key], undefined, key);
+  }
+  for (const script of manifest.content_scripts) assert.deepEqual(script.matches, ['https://chatgpt.com/*']);
+});
+
+test('the source makes no network calls of its own', () => {
+  const sources = readdirSync(new URL('src', root)).filter((name) => name.endsWith('.ts'));
+  for (const name of sources) {
+    const text = readFileSync(new URL(`src/${name}`, root), 'utf8').replace(/\/\/.*$/gm, '');
+    for (const call of ['XMLHttpRequest', 'sendBeacon', 'WebSocket', 'EventSource', 'importScripts', 'new Image(']) {
+      assert.ok(!text.includes(call), `${name} uses ${call}`);
+    }
+    // The only fetch is ChatGPT's own, passed through by the interceptor
+    const fetches = text.match(/\bfetch\s*\(/g) ?? [];
+    assert.equal(fetches.length, 0, `${name} calls fetch() directly`);
+  }
+});
+
+test('protocol constants match between the interceptor and the player', () => {
+  const read = (name) => readFileSync(new URL(`src/${name}`, root), 'utf8');
+  const constant = (text, key) => text.match(new RegExp(`const ${key} = '([^']+)'`))?.[1];
+  for (const key of ['MESSAGE_SOURCE', 'AUDIO_ELEMENT_ID', 'MEDIA_TITLE']) {
+    const value = constant(read('interceptor.ts'), key);
+    assert.ok(value, key);
+    assert.equal(constant(read('index.ts'), key), value, key);
+  }
+});

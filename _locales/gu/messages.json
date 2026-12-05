@@ -4,7 +4,7 @@
     "description": "Extension name in the Chrome Web Store and browser (max 75 chars)"
   },
   "extDescription": {
-    "message": "ChatGPT ના મોટેથી વાંચન માટે થોભો, ±10 સેકન્ડ સ્કિપ, સીક બાર, ઝડપ (0.25–2x), વોલ્યુમ અને ઑડિયો ડાઉનલોડ. મફત અને ખાનગી.",
+    "message": "ChatGPT ના મોટેથી વાંચન માટે થોભો, ±10 સેકન્ડ સ્કિપ, સીક બાર, ઝડપ (0.25–3x), વોલ્યુમ અને ઑડિયો ડાઉનલોડ. મફત અને ખાનગી.",
     "description": "Short description in the Chrome Web Store (max 132 chars)"
   },
   "rateTitle": {

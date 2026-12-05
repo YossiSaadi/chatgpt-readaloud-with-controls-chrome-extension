@@ -2,6 +2,8 @@
 
 A Chrome extension that enhances ChatGPT's read-aloud feature with a custom audio player providing advanced playback controls and seamless integration.
 
+_Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
+
 ![ChatGPT Audio Player](public/readme.png)
 
 ## 🌟 Key Features
@@ -9,7 +11,7 @@ A Chrome extension that enhances ChatGPT's read-aloud feature with a custom audi
 ### 🎵 **Advanced Audio Player**
 
 - **Floating Interface**: Beautiful, non-intrusive player that appears at the top of the screen
-- **Instant Loading**: Player appears immediately when read-aloud is clicked, with loading state
+- **Shows up at once**: The player appears as soon as you click Read aloud, with a loading state until the clip has downloaded
 - **Smart State Management**: Completely resets between different audio sessions
 - **Smooth Animations**: Fade-in/slide-down effects with professional polish
 
@@ -253,7 +255,7 @@ The extension holds **no API permissions at all** — only host access to `chatg
 
 ### **Security Guarantees**
 
-- **No Data Collection**: Extension doesn't collect any personal data; it stores only the player's on-screen position/size and the rating prompt's play counter, in chatgpt.com's site storage in your browser (never leaves your browser)
+- **No Data Collection**: Extension doesn't collect any personal data; it stores only the player's on-screen position/size, the rating prompt's play counter, and your speed, volume, mute and continuous-listening settings, in chatgpt.com's site storage in your browser (never leaves your browser)
 - **Local Processing**: All audio capture and control happens locally in your browser tab
 - **Minimal Permissions**: No `webRequest`, no `storage`, no `tabs` — only chatgpt.com host access. The background worker only forwards keyboard shortcuts and reports which keys are assigned
 - **Open Source**: Code is fully auditable - you can verify exactly what it does
@@ -324,6 +326,7 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 - Continuous listening only follows ChatGPT's own Read aloud (never a Copy or feedback button), works if Read aloud moves into the "More actions" menu, survives ChatGPT re-drawing the page, and says so if the next reply can't start.
 - Replay works when Read aloud is a menu item too.
 - A shortcut can no longer act in two ChatGPT tabs at once.
+- The player's styles can no longer touch ChatGPT's own buttons; progress and controls stay left-to-right in Hebrew, Arabic and Persian; the speed menu opens upward near the bottom of the window; the player resizes from the keyboard, closes with Escape, and fits narrow windows; better contrast on the light theme.
 - Diagnostics: warnings in the page console when ChatGPT changes something the extension relies on; verbose logs with `localStorage['chatgpt-read-aloud-controls:debug'] = '1'`.
 - **Continuous listening**: turn on the ≡▶ button in the player and, when a reply finishes, the next reply starts by itself — a long chat plays like an audiobook. Off by default; your choice is remembered.
 - Speed and volume (and mute) are remembered for the next clip.
@@ -390,6 +393,16 @@ We welcome contributions!
 3. Make your changes and test thoroughly
 4. Commit with descriptive messages
 5. Push to your branch and create a Pull Request
+
+### Releasing
+
+1. Bump `version` in both `manifest.json` and `package.json` (a test checks they match).
+2. Update the changelog here, "What's New" in `chrome-web-store-summary.md`, and the version in `privacy.md`.
+3. `pnpm test && pnpm type-check && pnpm lint`, then `pnpm build:zip` (strips the dev `key` from the manifest).
+4. After a smoke test in a fresh ChatGPT tab (Read aloud, replay, shortcuts, continuous listening, download), upload the zip to the Chrome Web Store and Edge Add-ons.
+5. Tag the release commit: `git tag vX.Y.Z && git push origin vX.Y.Z`.
+
+If ChatGPT changes its page, the extension warns in the page console (`[ChatGPT Read Aloud Controls] …`). For verbose logs run `localStorage['chatgpt-read-aloud-controls:debug'] = '1'` in the console and reload.
 
 ### Code Standards
 

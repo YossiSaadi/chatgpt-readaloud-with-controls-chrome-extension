@@ -765,7 +765,7 @@ class ChatGPTReadAloudController {
               <span aria-hidden="true">-10</span>
             </button>
             
-            <button class="play-pause-button" aria-label="${esc(t('pPlay', 'Play'))}" aria-describedby="playback-status">
+            <button class="play-pause-button" aria-label="${esc(t('pPlay', 'Play'))}" aria-describedby="chatgpt-ra-playback-status">
               <svg class="play-icon" width="24" height="24" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                 <path d="M8 5v14l11-7z"/>
               </svg>
@@ -790,7 +790,7 @@ class ChatGPTReadAloudController {
               <time class="current-time" aria-label="${esc(t('pCurrentTime', 'Current time'))}">0:00</time>
               <time class="total-time" aria-label="${esc(t('pDuration', 'Total duration'))}">${esc(t('pCalculating', 'Calculating…'))}</time>
             </div>
-            <div id="playback-status" class="sr-only" aria-live="polite"></div>
+            <div id="chatgpt-ra-playback-status" class="sr-only" aria-live="polite"></div>
           </section>
 
           <section class="volume-container" role="group" aria-label="${esc(t('pVolume', 'Volume'))}">
@@ -802,8 +802,8 @@ class ChatGPTReadAloudController {
                 <path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z"/>
               </svg>
             </button>
-            <input type="range" class="volume-input" min="0" max="100" value="100" aria-label="${esc(t('pVolume', 'Volume'))}" aria-describedby="volume-description">
-            <div id="volume-description" class="sr-only">${esc(t('pVolumeHint', 'Use the left and right arrow keys to adjust the volume'))}</div>
+            <input type="range" class="volume-input" min="0" max="100" value="100" aria-label="${esc(t('pVolume', 'Volume'))}" aria-describedby="chatgpt-ra-volume-description">
+            <div id="chatgpt-ra-volume-description" class="sr-only">${esc(t('pVolumeHint', 'Use the left and right arrow keys to adjust the volume'))}</div>
           </section>
           <div class="error-message" role="alert" style="display: none;" aria-live="assertive">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="color: #ef4444;" aria-hidden="true">
@@ -820,7 +820,7 @@ class ChatGPTReadAloudController {
             <a class="rating-action" target="_blank" rel="noopener noreferrer"></a>
             <button class="rating-dismiss" type="button"></button>
           </div>
-          <div class="resize-handle" aria-hidden="true" title="${esc(t('pResize', 'Drag to resize'))}"></div>
+          <div class="resize-handle" role="slider" tabindex="0" aria-orientation="horizontal" aria-label="${esc(t('pResize', 'Drag to resize'))}" title="${esc(t('pResize', 'Drag to resize'))}" aria-valuemin="${PLAYER_MIN_WIDTH}" aria-valuemax="${PLAYER_MAX_WIDTH}"></div>
         </div>
       </div>
     `;
@@ -834,6 +834,7 @@ class ChatGPTReadAloudController {
         left: 50%;
         transform: translateX(-50%) translateY(-10px);
         width: 300px;
+        max-width: calc(100vw - 16px); /* fits narrow windows */
         border: 1px solid rgba(255, 255, 255, 0.2);
         border-radius: 16px;
         box-shadow: 0px 0 24px 4px rgba(0, 0, 0, 0.3);
@@ -867,12 +868,12 @@ class ChatGPTReadAloudController {
         transform: none;
       }
 
-      .player-container {
+      #custom-chatgpt-audio-player .player-container {
         position: relative;
       }
 
       /* Header doubles as the drag handle */
-      .player-header {
+      #custom-chatgpt-audio-player .player-header {
         cursor: grab;
         user-select: none;
         touch-action: none;
@@ -883,13 +884,13 @@ class ChatGPTReadAloudController {
       }
 
       /* Interactive controls in the header shouldn't start a drag */
-      .player-header .speed-selector,
-      .player-header .download-button,
-      .player-header .close-button {
+      #custom-chatgpt-audio-player .player-header .speed-selector,
+      #custom-chatgpt-audio-player .player-header .download-button,
+      #custom-chatgpt-audio-player .player-header .close-button {
         cursor: pointer;
       }
 
-      .resize-handle {
+      #custom-chatgpt-audio-player .resize-handle {
         position: absolute;
         right: 2px;
         bottom: 2px;
@@ -904,7 +905,7 @@ class ChatGPTReadAloudController {
           linear-gradient(135deg, transparent 0 70%, rgba(255,255,255,0.6) 70% 80%, transparent 80% 100%);
       }
 
-      .resize-handle:hover {
+      #custom-chatgpt-audio-player .resize-handle:hover {
         opacity: 1;
       }
 
@@ -913,17 +914,17 @@ class ChatGPTReadAloudController {
         pointer-events: none;
       }
 
-      .loading-indicator {
+      #custom-chatgpt-audio-player .loading-indicator {
         display: flex;
         align-items: center;
         justify-content: center;
         gap: 10px;
         padding: 10px 12px;
-        color: #cbd5e1;
+        color: #e2e8f0; /* 5.3:1 over the glass on a white page */
         font-size: 13px;
       }
 
-      .tip {
+      #custom-chatgpt-audio-player .tip {
         display: inline-flex;
         align-items: center;
         gap: 8px;
@@ -932,28 +933,28 @@ class ChatGPTReadAloudController {
         transition: opacity ${TIP_FADE_MS}ms ease, transform ${TIP_FADE_MS}ms ease;
       }
 
-      .tip.tip-out {
+      #custom-chatgpt-audio-player .tip.tip-out {
         opacity: 0;
         transform: translateY(6px);
       }
 
-      .tip.tip-in {
+      #custom-chatgpt-audio-player .tip.tip-in {
         opacity: 0;
         transform: translateY(6px);
         transition: none;
       }
 
       @media (prefers-reduced-motion: reduce) {
-        .tip, .tip.tip-out, .tip.tip-in { transform: none; }
+        #custom-chatgpt-audio-player .tip, #custom-chatgpt-audio-player .tip.tip-out, #custom-chatgpt-audio-player .tip.tip-in{ transform: none; }
       }
 
-      .tip .tip-keys {
+      #custom-chatgpt-audio-player .tip .tip-keys {
         display: inline-flex;
         gap: 4px;
       }
 
       /* Keycaps */
-      .tip kbd {
+      #custom-chatgpt-audio-player .tip kbd {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -970,7 +971,7 @@ class ChatGPTReadAloudController {
         letter-spacing: 0.02em;
       }
 
-      .loading-spinner {
+      #custom-chatgpt-audio-player .loading-spinner {
         width: 16px;
         height: 16px;
         border: 2px solid rgba(255, 255, 255, 0.25);
@@ -1010,23 +1011,23 @@ class ChatGPTReadAloudController {
         pointer-events: auto;
       }
 
-      .skip-button.no-duration,
-      .speed-selector.no-duration {
+      #custom-chatgpt-audio-player .skip-button.no-duration,
+      #custom-chatgpt-audio-player .speed-selector.no-duration {
         opacity: 0.5;
         cursor: not-allowed;
         pointer-events: none;
       }
 
       /* Focus ring styles for accessibility */
-      button:focus-visible,
-      input:focus-visible,
-      .speed-selector:focus-within {
+      #custom-chatgpt-audio-player button:focus-visible,
+      #custom-chatgpt-audio-player input:focus-visible,
+      #custom-chatgpt-audio-player .speed-selector:focus-within {
         outline: 2px solid #10a37f;
         outline-offset: 2px;
         box-shadow: 0 0 0 4px rgba(16, 163, 127, 0.2);
       }
 
-      .play-pause-button:focus-visible {
+      #custom-chatgpt-audio-player .play-pause-button:focus-visible {
         outline: 3px solid #10a37f;
         outline-offset: 3px;
         box-shadow: 0 0 0 6px rgba(16, 163, 127, 0.3);
@@ -1040,7 +1041,7 @@ class ChatGPTReadAloudController {
       }
 
       /* Screen reader only content */
-      .sr-only {
+      #custom-chatgpt-audio-player .sr-only {
         position: absolute;
         width: 1px;
         height: 1px;
@@ -1053,21 +1054,21 @@ class ChatGPTReadAloudController {
       }
 
       /* Remove default list styling for speed dropdown */
-      .speed-dropdown {
+      #custom-chatgpt-audio-player .speed-dropdown {
         list-style: none;
         padding: 0;
         margin: 0;
       }
 
       /* Fix header and main styling for semantic elements */
-      .player-header {
+      #custom-chatgpt-audio-player .player-header {
         display: flex;
         justify-content: space-between;
         align-items: center;
         margin-bottom: 16px;
       }
 
-      .player-title {
+      #custom-chatgpt-audio-player .player-title {
         margin: 0;
         font-size: 14px;
         font-weight: 600;
@@ -1075,22 +1076,22 @@ class ChatGPTReadAloudController {
       }
 
 
-      .player-container {
+      #custom-chatgpt-audio-player .player-container {
         padding: 16px;
       }
 
-      .header-controls {
+      #custom-chatgpt-audio-player .header-controls {
         display: flex;
         align-items: center;
         gap: 8px;
       }
 
-      .speed-selector {
+      #custom-chatgpt-audio-player .speed-selector {
         position: relative;
         display: inline-block;
       }
 
-      .speed-button {
+      #custom-chatgpt-audio-player .speed-button {
         background: rgba(255, 255, 255, 0.1);
         border: 1px solid rgba(255, 255, 255, 0.2);
         color: #fff;
@@ -1105,22 +1106,24 @@ class ChatGPTReadAloudController {
         gap: 4px;
       }
 
-      .speed-button:hover {
+      #custom-chatgpt-audio-player .speed-button:hover {
         background: rgba(255, 255, 255, 0.2);
         color: #fff;
       }
 
-      .dropdown-arrow {
+      #custom-chatgpt-audio-player .dropdown-arrow {
         transition: transform 0.2s;
       }
 
-      .speed-selector:hover .dropdown-arrow,
-      .speed-selector.open .dropdown-arrow {
+      #custom-chatgpt-audio-player .speed-selector:hover .dropdown-arrow,
+      #custom-chatgpt-audio-player .speed-selector.open .dropdown-arrow {
         transform: rotate(180deg);
       }
 
-      .speed-dropdown {
+      #custom-chatgpt-audio-player .speed-dropdown {
         position: absolute;
+        overflow-y: auto;
+        overscroll-behavior: contain;
         top: 100%;
         inset-inline-end: 0;
         margin-top: 4px;
@@ -1137,8 +1140,16 @@ class ChatGPTReadAloudController {
         z-index: 1000;
       }
 
-      .speed-selector:hover .speed-dropdown,
-      .speed-selector.open .speed-dropdown {
+      #custom-chatgpt-audio-player .speed-selector.menu-up .speed-dropdown {
+        top: auto;
+        bottom: 100%;
+        margin-top: 0;
+        margin-bottom: 4px;
+        transform: translateY(10px);
+      }
+
+      #custom-chatgpt-audio-player .speed-selector:hover .speed-dropdown,
+      #custom-chatgpt-audio-player .speed-selector.open .speed-dropdown {
         opacity: 1;
         visibility: visible;
         /* Visible at once (only the fade animates), so focus can move in */
@@ -1146,7 +1157,7 @@ class ChatGPTReadAloudController {
         transform: translateY(0);
       }
 
-      .speed-option {
+      #custom-chatgpt-audio-player .speed-option {
         display: flex;
         align-items: center;
         justify-content: space-between;
@@ -1157,38 +1168,38 @@ class ChatGPTReadAloudController {
         color: #fff;
       }
 
-      .speed-option:hover,
-      .speed-option:focus {
+      #custom-chatgpt-audio-player .speed-option:hover,
+      #custom-chatgpt-audio-player .speed-option:focus {
         outline: none;
         background: rgba(255, 255, 255, 0.1);
       }
 
-      .speed-option:focus-visible {
+      #custom-chatgpt-audio-player .speed-option:focus-visible {
         box-shadow: inset 0 0 0 2px #10a37f;
       }
 
-      .speed-option.selected {
+      #custom-chatgpt-audio-player .speed-option.selected {
         background: rgba(255, 255, 255, 0.15);
       }
 
-      .speed-option:first-child {
+      #custom-chatgpt-audio-player .speed-option:first-child {
         border-radius: 8px 8px 0 0;
       }
 
-      .speed-option:last-child {
+      #custom-chatgpt-audio-player .speed-option:last-child {
         border-radius: 0 0 8px 8px;
       }
 
-      .check-icon {
+      #custom-chatgpt-audio-player .check-icon {
         opacity: 0;
         transition: opacity 0.2s;
       }
 
-      .speed-option.selected .check-icon {
+      #custom-chatgpt-audio-player .speed-option.selected .check-icon {
         opacity: 1;
       }
 
-      .close-button {
+      #custom-chatgpt-audio-player .close-button {
         background: none;
         border: none;
         color: #e0e0e0;
@@ -1199,11 +1210,11 @@ class ChatGPTReadAloudController {
         transition: color 0.2s;
       }
 
-      .close-button:hover {
+      #custom-chatgpt-audio-player .close-button:hover {
         color: #fff;
       }
 
-      .rating-prompt {
+      #custom-chatgpt-audio-player .rating-prompt {
         display: flex;
         align-items: center;
         justify-content: center;
@@ -1213,34 +1224,35 @@ class ChatGPTReadAloudController {
         color: #cbd5e1;
       }
 
-      .rating-prompt[hidden] {
+      #custom-chatgpt-audio-player .rating-prompt[hidden] {
         display: none;
       }
 
-      .rating-prompt .rating-action {
-        color: #34d399;
+      #custom-chatgpt-audio-player .rating-prompt .rating-action {
+        color: #a7f3d0; /* 5:1 over the glass on a white page */
         font-weight: 600;
         text-decoration: none;
       }
 
-      .rating-prompt .rating-action:hover {
+      #custom-chatgpt-audio-player .rating-prompt .rating-action:hover {
         text-decoration: underline;
       }
 
-      .rating-prompt .rating-dismiss {
+      #custom-chatgpt-audio-player .rating-prompt .rating-dismiss {
         background: none;
         border: none;
         padding: 0;
-        color: #94a3b8;
+        color: #e2e8f0; /* 5.3:1 over the glass on a white page */
         font-size: 12px;
+        text-decoration: underline;
         cursor: pointer;
       }
 
-      .rating-prompt .rating-dismiss:hover {
+      #custom-chatgpt-audio-player .rating-prompt .rating-dismiss:hover {
         color: #fff;
       }
 
-      .continuous-button {
+      #custom-chatgpt-audio-player .continuous-button {
         display: inline-flex;
         align-items: center;
         justify-content: center;
@@ -1254,16 +1266,17 @@ class ChatGPTReadAloudController {
         transition: color 0.2s, background-color 0.2s;
       }
 
-      .continuous-button:hover {
+      #custom-chatgpt-audio-player .continuous-button:hover {
         color: #fff;
       }
 
-      .continuous-button[aria-pressed='true'] {
-        color: #10a37f;
-        background: rgba(16, 163, 127, 0.15);
+      /* Filled when on, so it never reads as disabled on a light page */
+      #custom-chatgpt-audio-player .continuous-button[aria-pressed='true'] {
+        color: #fff;
+        background: #10a37f;
       }
 
-      .download-button {
+      #custom-chatgpt-audio-player .download-button {
         position: relative;
         display: inline-flex;
         align-items: center;
@@ -1277,11 +1290,11 @@ class ChatGPTReadAloudController {
         transition: color 0.2s;
       }
 
-      .download-button:not(.pending):hover {
+      #custom-chatgpt-audio-player .download-button:not(.pending):hover {
         color: #fff;
       }
 
-      .download-button .download-spinner {
+      #custom-chatgpt-audio-player .download-button .download-spinner {
         display: none;
         position: absolute;
         width: 20px;
@@ -1292,15 +1305,15 @@ class ChatGPTReadAloudController {
         animation: chatgpt-ra-spin 0.8s linear infinite;
       }
 
-      .download-button.pending .download-spinner {
+      #custom-chatgpt-audio-player .download-button.pending .download-spinner {
         display: block;
       }
 
-      .download-button.pending .download-icon {
+      #custom-chatgpt-audio-player .download-button.pending .download-icon {
         transform: scale(0.65);
       }
 
-      .main-controls {
+      #custom-chatgpt-audio-player .main-controls {
         display: flex;
         align-items: center;
         justify-content: center;
@@ -1308,7 +1321,7 @@ class ChatGPTReadAloudController {
         margin-bottom: 16px;
       }
 
-      .skip-button {
+      #custom-chatgpt-audio-player .skip-button {
         border-radius: 8px;
         padding: 10px;
         display: flex;
@@ -1321,14 +1334,14 @@ class ChatGPTReadAloudController {
         font-weight: bold;
       }
 
-      .skip-button:hover {
+      #custom-chatgpt-audio-player .skip-button:hover {
         background: rgba(255, 255, 255, 0.2);
         color: #fff;
       }
 
 
 
-      .play-pause-button {
+      #custom-chatgpt-audio-player .play-pause-button {
         background: #10a37f;
         border: none;
         border-radius: 50%;
@@ -1343,25 +1356,33 @@ class ChatGPTReadAloudController {
         color: #fff;
       }
 
-      .play-pause-button:hover {
+      #custom-chatgpt-audio-player .play-pause-button:hover {
         background: #0d8a6b;
         transform: scale(1.05);
       }
 
-      .play-pause-button.paused {
+      #custom-chatgpt-audio-player .play-pause-button.paused {
         border-radius: 12px;
         background: rgba(16, 163, 127, 0.8);
         border: 1px solid rgba(255, 255, 255, 0.3);
       }
 
-      .progress-container {
+      /* Time, seeking and transport read left to right in every language (as
+         in ChatGPT's own media UI), so the bar fills the way the handle moves */
+      #custom-chatgpt-audio-player .progress-container,
+      #custom-chatgpt-audio-player .main-controls,
+      #custom-chatgpt-audio-player .tip .tip-keys {
+        direction: ltr;
+      }
+
+      #custom-chatgpt-audio-player .progress-container {
         flex: 1;
         display: flex;
         flex-direction: column;
         gap: 4px;
       }
 
-      .time-display {
+      #custom-chatgpt-audio-player .time-display {
         display: flex;
         justify-content: space-between;
         font-size: 11px;
@@ -1369,12 +1390,12 @@ class ChatGPTReadAloudController {
         margin-bottom: 4px;
       }
 
-      .progress-bar {
+      #custom-chatgpt-audio-player .progress-bar {
         position: relative;
         height: 6px;
       }
 
-      .progress-track {
+      #custom-chatgpt-audio-player .progress-track {
         width: 100%;
         height: 6px;
         background: rgba(255, 255, 255, 0.18);
@@ -1383,7 +1404,7 @@ class ChatGPTReadAloudController {
         cursor: pointer;
       }
 
-      .progress-fill {
+      #custom-chatgpt-audio-player .progress-fill {
         height: 100%;
         background: #10b981;
         border-radius: 3px;
@@ -1391,7 +1412,7 @@ class ChatGPTReadAloudController {
         transition: width 0.1s;
       }
 
-      .progress-handle {
+      #custom-chatgpt-audio-player .progress-handle {
         position: absolute;
         top: 50%;
         left: 0%;
@@ -1405,11 +1426,11 @@ class ChatGPTReadAloudController {
         transition: opacity 0.2s;
       }
 
-      .progress-track:hover .progress-handle {
+      #custom-chatgpt-audio-player .progress-track:hover .progress-handle {
         opacity: 1;
       }
 
-      .volume-container {
+      #custom-chatgpt-audio-player .volume-container {
         display: flex;
         align-items: center;
         gap: 8px;
@@ -1417,7 +1438,7 @@ class ChatGPTReadAloudController {
         width: 50%;
       }
 
-      .volume-button {
+      #custom-chatgpt-audio-player .volume-button {
         background: none;
         border: none;
         color: #e0e0e0;
@@ -1427,12 +1448,12 @@ class ChatGPTReadAloudController {
         transition: all 0.2s;
       }
 
-      .volume-button:hover {
+      #custom-chatgpt-audio-player .volume-button:hover {
         background: rgba(255, 255, 255, 0.12);
         color: #fff;
       }
 
-      .volume-input {
+      #custom-chatgpt-audio-player .volume-input {
         width: 100%;
         height: 4px;
         background: rgba(255, 255, 255, 0.2);
@@ -1443,7 +1464,7 @@ class ChatGPTReadAloudController {
         appearance: none;
       }
 
-      .volume-input::-webkit-slider-thumb {
+      #custom-chatgpt-audio-player .volume-input::-webkit-slider-thumb {
         -webkit-appearance: none;
         appearance: none;
         width: 12px;
@@ -1454,7 +1475,7 @@ class ChatGPTReadAloudController {
         cursor: pointer;
       }
 
-      .volume-input::-moz-range-thumb {
+      #custom-chatgpt-audio-player .volume-input::-moz-range-thumb {
         width: 12px;
         height: 12px;
         background: #fff;
@@ -1463,7 +1484,7 @@ class ChatGPTReadAloudController {
         cursor: pointer;
       }
 
-      .error-message {
+      #custom-chatgpt-audio-player .error-message {
         display: flex;
         align-items: center;
         gap: 8px;
@@ -1476,7 +1497,7 @@ class ChatGPTReadAloudController {
         margin-top: 8px;
       }
 
-      .error-message svg {
+      #custom-chatgpt-audio-player .error-message svg {
         flex-shrink: 0;
       }
 
@@ -1555,6 +1576,13 @@ class ChatGPTReadAloudController {
     // Close button
     const closeButton = this.playerUI.querySelector('.close-button');
     closeButton?.addEventListener('click', () => {
+      this.stopAudio();
+    });
+    // Escape anywhere in the player closes it (the speed menu takes Escape
+    // first when open)
+    this.playerUI.addEventListener('keydown', (e) => {
+      if ((e as KeyboardEvent).key !== 'Escape' || e.defaultPrevented) return;
+      e.preventDefault();
       this.stopAudio();
     });
 
@@ -1655,7 +1683,21 @@ class ChatGPTReadAloudController {
     if (!selector || !button) return;
     const options = (): HTMLElement[] => [...selector.querySelectorAll<HTMLElement>('.speed-option')];
 
+    // Opens upward when the player sits near the bottom of the window, and
+    // scrolls if neither side has room for all the speeds
+    const dropdown = selector.querySelector('.speed-dropdown') as HTMLElement | null;
+    const place = (): void => {
+      if (!dropdown) return;
+      const rect = button.getBoundingClientRect();
+      const below = window.innerHeight - rect.bottom - 12;
+      const above = rect.top - 12;
+      const up = below < dropdown.scrollHeight && above > below;
+      selector.classList.toggle('menu-up', up);
+      dropdown.style.maxHeight = `${Math.max(120, up ? above : below)}px`;
+    };
+    selector.addEventListener('pointerenter', place);
     const setOpen = (open: boolean, focusOption = false): void => {
+      if (open) place();
       selector.classList.toggle('open', open);
       button.setAttribute('aria-expanded', String(open));
       if (open && focusOption) (selector.querySelector<HTMLElement>('.speed-option.selected') ?? options()[0])?.focus();
@@ -1683,6 +1725,7 @@ class ChatGPTReadAloudController {
     selector.addEventListener('keydown', (e) => {
       if (e.key === 'Escape' && selector.classList.contains('open')) {
         e.preventDefault();
+        e.stopPropagation(); // closes the menu, not the player
         setOpen(false);
         button.focus();
         return;
@@ -1771,12 +1814,34 @@ class ChatGPTReadAloudController {
     let startX = 0;
     let startWidth = 0;
 
-    const onMouseMove = (e: MouseEvent): void => {
+    const setWidth = (width: number): void => {
       if (!this.playerUI) return;
-      const width = startWidth + (e.clientX - startX);
-      const clamped = Math.max(PLAYER_MIN_WIDTH, Math.min(width, PLAYER_MAX_WIDTH));
+      const clamped = Math.round(Math.max(PLAYER_MIN_WIDTH, Math.min(width, PLAYER_MAX_WIDTH)));
       this.playerUI.style.width = `${clamped}px`;
+      handle.setAttribute('aria-valuenow', String(clamped));
     };
+    const onMouseMove = (e: MouseEvent): void => setWidth(startWidth + (e.clientX - startX));
+
+    // Keyboard resizing: arrows by 20px, Home/End to the limits
+    handle.addEventListener('keydown', (e) => {
+      if (!this.playerUI || this.playerUI.classList.contains('disabled')) return;
+      const width = this.playerUI.getBoundingClientRect().width || PLAYER_MIN_WIDTH;
+      const next =
+        e.key === 'ArrowRight' || e.key === 'ArrowUp'
+          ? width + 20
+          : e.key === 'ArrowLeft' || e.key === 'ArrowDown'
+            ? width - 20
+            : e.key === 'Home'
+              ? PLAYER_MIN_WIDTH
+              : e.key === 'End'
+                ? PLAYER_MAX_WIDTH
+                : null;
+      if (next === null) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setWidth(next);
+      this.savePlayerGeometry();
+    });
 
     const onMouseUp = (): void => {
       document.removeEventListener('pointermove', onMouseMove);
@@ -2231,7 +2296,7 @@ class ChatGPTReadAloudController {
     const playIcon = this.playerUI.querySelector('.play-icon') as HTMLElement | null;
     const pauseIcon = this.playerUI.querySelector('.pause-icon') as HTMLElement | null;
     const playPauseButton = this.playerUI.querySelector('.play-pause-button') as HTMLElement | null;
-    const playbackStatus = this.playerUI.querySelector('#playback-status') as HTMLElement | null;
+    const playbackStatus = this.playerUI.querySelector('#chatgpt-ra-playback-status') as HTMLElement | null;
     if (!playIcon || !pauseIcon || !playPauseButton) return;
 
     if (this.currentState.isPlaying) {
@@ -2320,7 +2385,7 @@ class ChatGPTReadAloudController {
 
   // Screen-reader status line (polite)
   private announce(text: string): void {
-    const status = this.playerUI?.querySelector('#playback-status');
+    const status = this.playerUI?.querySelector('#chatgpt-ra-playback-status');
     if (status) status.textContent = text;
   }
 
