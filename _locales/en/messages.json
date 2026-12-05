@@ -18,5 +18,17 @@
   "rateDismiss": {
     "message": "Dismiss",
     "description": "Rating prompt button that hides the prompt for good"
+  },
+  "cmdRewind": {
+    "message": "Rewind 10 seconds",
+    "description": "Keyboard shortcut name: jump back 10 seconds in the playing audio"
+  },
+  "cmdPlayPause": {
+    "message": "Play / pause",
+    "description": "Keyboard shortcut name: play or pause the audio"
+  },
+  "cmdForward": {
+    "message": "Forward 10 seconds",
+    "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
   }
 }

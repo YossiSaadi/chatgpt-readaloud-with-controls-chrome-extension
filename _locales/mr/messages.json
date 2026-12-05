@@ -18,5 +18,17 @@
   "rateDismiss": {
     "message": "बंद करा",
     "description": "Rating prompt button that hides the prompt for good"
+  },
+  "cmdRewind": {
+    "message": "10 सेकंद मागे",
+    "description": "Keyboard shortcut name: jump back 10 seconds in the playing audio"
+  },
+  "cmdPlayPause": {
+    "message": "प्ले / थांबवा",
+    "description": "Keyboard shortcut name: play or pause the audio"
+  },
+  "cmdForward": {
+    "message": "10 सेकंद पुढे",
+    "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
   }
 }

@@ -1,0 +1,166 @@
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { setImmediate } from 'node:timers/promises';
+import test from 'node:test';
+import vm from 'node:vm';
+import ts from 'typescript';
+
+const root = new URL('../', import.meta.url);
+const code = ts.transpileModule(readFileSync(new URL('src/background.ts', root), 'utf8'), {
+  compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+}).outputText;
+
+// Loads the worker with fake tabs. `reply(tab)` decides each tab's answer:
+// true (handled), anything else (no clip), or a thrown error (no content script).
+function loadWorker(tabs, reply) {
+  const queries = [];
+  const sent = [];
+  let onCommand;
+  let onMessage;
+  const chrome = {
+    runtime: { id: 'our-extension', onMessage: { addListener: (listener) => (onMessage = listener) } },
+    commands: {
+      onCommand: { addListener: (listener) => (onCommand = listener) },
+      getAll: async () => [
+        { name: 'rewind', shortcut: '⌃⇧J' },
+        { name: 'play-pause', shortcut: '' }, // unassigned
+        { name: '_execute_action', shortcut: '' },
+      ],
+    },
+    tabs: {
+      query: async (filter) => {
+        queries.push(JSON.parse(JSON.stringify(filter))); // out of the sandbox realm
+        return tabs.map((tab) => ({ ...tab }));
+      },
+      sendMessage: async (tabId, message, options) => {
+        sent.push(JSON.parse(JSON.stringify({ tabId, message, options })));
+        return reply(tabs.find((tab) => tab.id === tabId));
+      },
+    },
+  };
+  vm.runInNewContext(code, { chrome, exports: {}, setTimeout });
+  const press = async (command) => {
+    onCommand(command);
+    for (let i = 0; i < 10; i++) await setImmediate();
+  };
+  // Returns the reply, or 'no reply' if the listener declined the message
+  const ask = (message, senderId = 'our-extension') =>
+    new Promise((resolve) => {
+      const async = onMessage(message, { id: senderId }, (value) => resolve(JSON.parse(JSON.stringify(value))));
+      if (async !== true) resolve('no reply');
+    });
+  return { press, queries, sent, ask };
+}
+
+test('asks only chatgpt.com tabs, to the top frame', async () => {
+  const worker = loadWorker([{ id: 1 }], () => true);
+  await worker.press('rewind');
+  assert.deepEqual(worker.queries, [{ url: 'https://chatgpt.com/*' }]);
+  assert.deepEqual(worker.sent, [{ tabId: 1, message: { command: 'rewind' }, options: { frameId: 0 } }]);
+});
+
+test('tries the playing tab first, then the most recently used', async () => {
+  const worker = loadWorker(
+    [
+      { id: 1, audible: false, lastAccessed: 300 },
+      { id: 2, audible: true, lastAccessed: 100 },
+      { id: 3, audible: false, lastAccessed: 200 },
+    ],
+    () => undefined, // nobody has a clip, so every tab is asked
+  );
+  await worker.press('play-pause');
+  assert.deepEqual(worker.sent.map((s) => s.tabId), [2, 1, 3]);
+});
+
+test('a tab without the optional audible field never jumps ahead of a playing one', async () => {
+  const worker = loadWorker(
+    [
+      { id: 1, lastAccessed: 999 }, // Chrome may omit `audible`
+      { id: 2, audible: true, lastAccessed: 1 },
+    ],
+    () => undefined,
+  );
+  await worker.press('rewind');
+  assert.deepEqual(worker.sent.map((s) => s.tabId), [2, 1]);
+});
+
+test('stops at the first tab that handles it, skipping tabs without our script', async () => {
+  const worker = loadWorker([{ id: 1, audible: true }, { id: 2 }, { id: 3 }], (tab) => {
+    if (tab.id === 1) throw new Error('Could not establish connection. Receiving end does not exist.');
+    return tab.id === 2;
+  });
+  await worker.press('forward');
+  assert.deepEqual(worker.sent.map((s) => s.tabId), [1, 2]);
+});
+
+test('skips sleeping tabs and does not wait on a tab that never answers', async () => {
+  const worker = loadWorker(
+    [
+      { id: 1, audible: true, discarded: true },
+      { id: 2, audible: true, frozen: true },
+      { id: 3, lastAccessed: 300 }, // hangs
+      { id: 4, lastAccessed: 200 },
+    ],
+    (tab) => (tab.id === 3 ? new Promise(() => {}) : tab.id === 4),
+  );
+  await worker.press('rewind');
+  await new Promise((resolve) => setTimeout(resolve, 350));
+  for (let i = 0; i < 10; i++) await setImmediate();
+  assert.deepEqual(worker.sent.map((s) => s.tabId), [3, 4]);
+});
+
+test('a busy playing tab is not skipped in favour of another tab', async () => {
+  const worker = loadWorker(
+    [{ id: 1, audible: true }, { id: 2, lastAccessed: 999 }],
+    (tab) => (tab.id === 1 ? new Promise(() => {}) : true),
+  );
+  await worker.press('play-pause');
+  await new Promise((resolve) => setTimeout(resolve, 1600));
+  for (let i = 0; i < 10; i++) await setImmediate();
+  assert.deepEqual(worker.sent.map((s) => s.tabId), [1]);
+});
+
+test('tells the player which shortcut keys are assigned', async () => {
+  const worker = loadWorker([], () => true);
+  assert.deepEqual(await worker.ask({ type: 'get-shortcuts' }), {
+    rewind: '⌃⇧J',
+    'play-pause': '',
+    _execute_action: '',
+  });
+});
+
+test('ignores messages from anyone but the extension itself', async () => {
+  const worker = loadWorker([], () => true);
+  assert.equal(await worker.ask({ type: 'get-shortcuts' }, 'another-extension'), 'no reply');
+  assert.equal(await worker.ask({ type: 'something-else' }), 'no reply');
+});
+
+test('does nothing when no ChatGPT tab is open', async () => {
+  const worker = loadWorker([], () => true);
+  await worker.press('rewind');
+  assert.equal(worker.sent.length, 0);
+});
+
+test('manifest asks for no new permissions and every command is translated', () => {
+  const manifest = JSON.parse(readFileSync(new URL('manifest.json', root), 'utf8'));
+  // A new permission would disable the extension for existing users until
+  // they accept it
+  assert.equal(manifest.permissions, undefined);
+  assert.deepEqual(manifest.host_permissions, ['https://chatgpt.com/*']);
+  const commands = Object.values(manifest.commands);
+  assert.ok(commands.filter((c) => c.suggested_key).length <= 4, 'Chrome allows at most 4 suggested keys');
+  // Global commands would grab their keys in every other app on install
+  assert.ok(commands.every((c) => !c.global));
+
+  const keys = [manifest.name, manifest.description, ...commands.map((c) => c.description)]
+    .map((value) => value.match(/^__MSG_(\w+)__$/)?.[1])
+    .filter(Boolean);
+  const locales = readdirSync(new URL('_locales', root), { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name);
+  assert.equal(locales.length, 52);
+  for (const locale of locales) {
+    const messages = JSON.parse(readFileSync(new URL(`_locales/${locale}/messages.json`, root), 'utf8'));
+    for (const key of keys) assert.ok(messages[key]?.message, `${locale} is missing ${key}`);
+  }
+});

@@ -18,5 +18,17 @@
   "rateDismiss": {
     "message": "അടയ്ക്കുക",
     "description": "Rating prompt button that hides the prompt for good"
+  },
+  "cmdRewind": {
+    "message": "10 സെക്കൻഡ് പിന്നോട്ട്",
+    "description": "Keyboard shortcut name: jump back 10 seconds in the playing audio"
+  },
+  "cmdPlayPause": {
+    "message": "പ്ലേ / താൽക്കാലികമായി നിർത്തുക",
+    "description": "Keyboard shortcut name: play or pause the audio"
+  },
+  "cmdForward": {
+    "message": "10 സെക്കൻഡ് മുന്നോട്ട്",
+    "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
   }
 }

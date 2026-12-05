@@ -7,6 +7,7 @@ export default defineConfig({
       input: {
         index: 'src/index.ts',
         interceptor: 'src/interceptor.ts',
+        background: 'src/background.ts',
       },
       output: {
         entryFileNames: '[name].js',

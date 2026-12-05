@@ -20,17 +20,22 @@ function loadInterceptor(fetch) {
     }
     static revokeObjectURL() {}
   }
+  const windowListeners = [];
   const window = {
     fetch,
     location: { origin: 'https://chatgpt.com' },
     postMessage: (message) => messages.push(message),
+    addEventListener: (type, listener) => windowListeners.push(listener),
   };
+  // Records the media title at the moment each element starts playing
+  const mediaSession = { metadata: null };
+  const titlesAtPlay = [];
   const document = {
     getElementById: (id) => elements.find((element) => element.id === id),
     createElement: () => {
       const element = {
-        src: '', style: {}, isConnected: false,
-        play: async () => {},
+        src: '', style: {}, dataset: {}, isConnected: false, paused: false,
+        pause() { this.paused = true; },
         remove() { elements.splice(elements.indexOf(this), 1); this.isConnected = false; },
       };
       return element;
@@ -42,12 +47,14 @@ function loadInterceptor(fetch) {
   // Stands in for HTMLMediaElement so the interceptor can patch play()
   class TestMediaElement {
     constructor() { this.id = ''; this.tagName = 'AUDIO'; this.srcObject = null; }
-    play() { return Promise.resolve(); }
+    play() { titlesAtPlay.push(mediaSession.metadata?.title ?? null); return Promise.resolve(); }
   }
   const clock = { now: 0 };
   vm.runInNewContext(code, {
     window, document, URL: TestURL, Response, Uint8Array, atob, exports: {},
     HTMLMediaElement: TestMediaElement, Date: { now: () => clock.now },
+    navigator: { mediaSession },
+    MediaMetadata: class { constructor(init) { this.title = init.title; } },
   });
   // A click on a toolbar button of a message. The id holder sits in a sibling
   // branch of a shared ancestor, as in ChatGPT's DOM.
@@ -61,7 +68,11 @@ function loadInterceptor(fetch) {
   // ChatGPT starting its own playback (a replay from memory needs no request)
   const chatGPTPlays = (props = {}) =>
     TestMediaElement.prototype.play.call(Object.assign(new TestMediaElement(), props));
-  return { window, messages, blobs, elements, clickInMessage, chatGPTPlays, clock };
+  // The content script closing the player while a request is loading
+  const cancel = (requestId) =>
+    windowListeners.forEach((listener) =>
+      listener({ source: window, data: { source: 'chatgpt-read-aloud-controls', type: 'CANCEL_PLAYBACK', requestId } }));
+  return { window, messages, blobs, elements, clickInMessage, chatGPTPlays, clock, cancel, titlesAtPlay };
 }
 
 const audioResponse = () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/aac' } });
@@ -208,41 +219,117 @@ test('does nothing for a message it has never played', async () => {
   assert.equal(app.messages.length, 0);
 });
 
-test('a download that finishes after a newer read-aloud is saved but not played', async () => {
+const slowAudio = () => {
   let release;
-  const slowBody = new ReadableStream({
+  const body = new ReadableStream({
     start(controller) {
       controller.enqueue(new Uint8Array([1]));
       release = () => controller.close();
     },
   });
-  const responses = [
-    new Response(slowBody, { headers: { 'content-type': 'audio/aac' } }),
-    audioResponse(),
-  ];
+  return { response: new Response(body, { headers: { 'content-type': 'audio/aac' } }), release: () => release() };
+};
+
+test('a download that finishes after a newer read-aloud is saved but not played', async () => {
+  const slow = slowAudio();
+  const responses = [slow.response, audioResponse()];
   const app = loadInterceptor(async () => responses.shift());
   const first = app.window.fetch(synthesizeUrl('m1'));
   await setImmediate();
-  const firstElement = app.elements[0];
-  await app.window.fetch(synthesizeUrl('m2')); // replaces the element
-  release();
+  await app.window.fetch(synthesizeUrl('m2')); // clicked later, finished first
+  slow.release();
   await first;
 
-  assert.equal(firstElement.src, ''); // never given the clip, so never played
   assert.equal(app.elements.length, 1);
+  assert.equal(app.elements[0].dataset.requestId, 'ra-2'); // the newer click plays
+  assert.equal(app.blobs.length, 1); // m1 never got a URL, so it never played
   app.messages.length = 0;
   app.clickInMessage('m1');
   await app.chatGPTPlays();
   assert.equal(app.messages.length, 2); // m1 was still saved
 });
 
-test('keeps the 20 most recently used clips', async () => {
+test('closing the player while loading keeps the clip but never plays it', async () => {
+  const slow = slowAudio();
+  const app = loadInterceptor(async () => slow.response);
+  const pending = app.window.fetch(synthesizeUrl('m1'));
+  await setImmediate();
+  app.cancel('ra-1');
+  slow.release();
+  await pending;
+
+  assert.equal(app.elements.length, 0);
+  assert.equal(app.messages.at(-1).type, 'SYNTHESIZE_REQUEST_COMPLETED');
+  app.messages.length = 0;
+  app.clickInMessage('m1');
+  await app.chatGPTPlays();
+  assert.equal(app.messages.length, 2); // replayable later
+});
+
+test('a cancel that arrives just after the clip started stops it', async () => {
   const app = loadInterceptor(async () => audioResponse());
+  await app.window.fetch(synthesizeUrl('m1')); // finished and playing
+  const element = app.elements[0];
+  app.cancel('ra-1'); // the user pressed × a moment earlier
+  assert.equal(element.paused, true);
+  assert.equal(app.elements.length, 0);
+});
+
+test('a cancel for an older request does not stop the current one', async () => {
+  const slow = slowAudio();
+  const app = loadInterceptor(async () => slow.response);
+  const pending = app.window.fetch(synthesizeUrl('m1'));
+  await setImmediate();
+  app.cancel('ra-0'); // stale: the player closed an earlier read-aloud
+  slow.release();
+  await pending;
+  assert.equal(app.elements.length, 1);
+});
+
+test('the element carries its request id and messages carry no URL', async () => {
+  const app = loadInterceptor(async () => audioResponse());
+  await app.window.fetch(synthesizeUrl('m1'));
+  assert.equal(app.elements[0].dataset.requestId, app.messages[0].requestId);
+  assert.ok(app.messages.every((message) => !('url' in message)));
+});
+
+test('the OS media title is neutral before playback starts', async () => {
+  const app = loadInterceptor(async () => audioResponse());
+  await app.window.fetch(synthesizeUrl('m1'));
+  assert.deepEqual(app.titlesAtPlay, ['ChatGPT Read Aloud']);
+});
+
+test('flags an aborted request so the player can close quietly', async () => {
+  const abort = Object.assign(new Error('The user aborted a request.'), { name: 'AbortError' });
+  const app = loadInterceptor(async () => { throw abort; });
+  await assert.rejects(app.window.fetch(synthesizeUrl('m1')));
+  assert.equal(app.messages.at(-1).aborted, true);
+
+  // ...and when the abort cuts off the download midway
+  const body = new ReadableStream({ start(controller) { controller.error(abort); } });
+  const midway = loadInterceptor(async () => new Response(body, { headers: { 'content-type': 'audio/aac' } }));
+  await assert.rejects(midway.window.fetch(synthesizeUrl('m1')));
+  assert.equal(midway.messages.at(-1).aborted, true);
+});
+
+test('keeps any number of small clips (no count cap)', async () => {
+  const app = loadInterceptor(async () => audioResponse());
+  for (let i = 0; i < 30; i++) await app.window.fetch(synthesizeUrl(`m${i}`));
+  app.messages.length = 0;
+  app.clickInMessage('m0');
+  await app.chatGPTPlays();
+  assert.equal(app.messages.length, 2);
+});
+
+test('evicts the least recently used clips past 48 MB', async () => {
+  const MB = 1024 * 1024;
+  const big = () => new Response(new Uint8Array(20 * MB), { headers: { 'content-type': 'audio/aac' } });
+  const app = loadInterceptor(async () => big());
   await app.window.fetch(synthesizeUrl('m0'));
-  for (let i = 1; i < 20; i++) await app.window.fetch(synthesizeUrl(`m${i}`));
+  await app.window.fetch(synthesizeUrl('m1'));
   app.clickInMessage('m0');
   await app.chatGPTPlays(); // replaying m0 makes it the newest
-  await app.window.fetch(synthesizeUrl('m20')); // evicts m1, not m0
+  await app.window.fetch(synthesizeUrl('m2')); // 60 MB: evicts m1, not m0
   app.messages.length = 0;
 
   app.clickInMessage('m1');

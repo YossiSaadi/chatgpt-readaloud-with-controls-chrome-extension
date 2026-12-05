@@ -18,5 +18,17 @@
   "rateDismiss": {
     "message": "Bezárás",
     "description": "Rating prompt button that hides the prompt for good"
+  },
+  "cmdRewind": {
+    "message": "Vissza 10 másodperccel",
+    "description": "Keyboard shortcut name: jump back 10 seconds in the playing audio"
+  },
+  "cmdPlayPause": {
+    "message": "Lejátszás / szünet",
+    "description": "Keyboard shortcut name: play or pause the audio"
+  },
+  "cmdForward": {
+    "message": "Előre 10 másodperccel",
+    "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
   }
 }

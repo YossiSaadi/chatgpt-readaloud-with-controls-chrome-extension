@@ -19,9 +19,9 @@ interface SynthesizeMessage {
     | 'SYNTHESIZE_REQUEST_COMPLETED'
     | 'SYNTHESIZE_REQUEST_FAILED';
   requestId: string;
-  url: string;
   statusCode?: number;
   error?: string;
+  aborted?: boolean;
 }
 
 // Set to true for verbose console diagnostics during development; the
@@ -34,7 +34,7 @@ function debugLog(...args: unknown[]): void {
 // Must match src/interceptor.ts
 const MESSAGE_SOURCE = 'chatgpt-read-aloud-controls';
 const AUDIO_ELEMENT_ID = 'chatgpt-read-aloud-controls-audio';
-const FIND_AUDIO_MAX_ATTEMPTS = 40; // × 500ms = 20s before giving up
+const MEDIA_TITLE = 'ChatGPT Read Aloud'; // must match src/interceptor.ts
 
 // Persisted player geometry (per browser, via localStorage)
 const GEOMETRY_STORAGE_KEY = 'chatgpt-read-aloud-controls:geometry';
@@ -66,6 +66,47 @@ function t(key: string, fallback: string): string {
   }
 }
 
+const TIP_INTERVAL_MS = 6000;
+const TIP_FADE_MS = 250;
+
+// Tips: shown under the controls while the player is open, rotating. Shortcut tips show the user's actual
+// keys (from chrome.commands, via the service worker), so a changed or
+// unassigned key is never advertised wrongly.
+const SHORTCUT_TIPS = [
+  { command: 'rewind', key: 'cmdRewind', fallback: 'Rewind 10 seconds' },
+  { command: 'play-pause', key: 'cmdPlayPause', fallback: 'Play / pause' },
+  { command: 'forward', key: 'cmdForward', fallback: 'Forward 10 seconds' },
+] as const;
+const MEDIA_KEYS_TIP = { keys: ['⏮\uFE0E', '⏯\uFE0E', '⏭\uFE0E'], label: 'Media keys work too' };
+const MAC_KEY_NAMES: Record<string, string> = { '⌃': 'Ctrl', '⇧': 'Shift', '⌥': 'Option', '⌘': 'Cmd' };
+
+interface LoadingTip {
+  keys: string[];
+  label: string;
+}
+
+// Chrome reports shortcuts as "Alt+Shift+J", or on macOS as "⌃⇧J"
+function shortcutKeys(shortcut: string): string[] {
+  if (shortcut.includes('+')) return shortcut.split('+');
+  const keys: string[] = [];
+  let rest = '';
+  for (const char of shortcut) {
+    if (MAC_KEY_NAMES[char]) keys.push(MAC_KEY_NAMES[char]);
+    else rest += char;
+  }
+  if (rest) keys.push(rest);
+  return keys;
+}
+
+function loadingTips(shortcuts: Record<string, string>): LoadingTip[] {
+  const tips: LoadingTip[] = SHORTCUT_TIPS.filter((tip) => shortcuts[tip.command]).map((tip) => ({
+    keys: shortcutKeys(shortcuts[tip.command]),
+    label: t(tip.key, tip.fallback),
+  }));
+  tips.push(MEDIA_KEYS_TIP);
+  return tips;
+}
+
 interface PlayerGeometry {
   left?: number;
   top?: number;
@@ -88,21 +129,87 @@ class ChatGPTReadAloudController {
     playbackRate: 1.0,
     isMuted: false,
   };
-  private currentConversationId: string | null = null;
   private pendingRequestId: string | null = null;
-  private findAudioAttempts = 0;
-  private findAudioTimeoutId: number | null = null;
+  private tipIndex = Math.floor(Math.random() * (SHORTCUT_TIPS.length + 1));
+  private tips: LoadingTip[] | null = null;
+  private tipTimer: ReturnType<typeof setInterval> | null = null;
   private pollIntervalId: number | null = null;
-  private conversationScanQueued = false;
 
   constructor() {
     debugLog('[ChatGPT Read Aloud Controller]: Initializing extension');
     debugLog('[ChatGPT Read Aloud Controller]: Current URL:', window.location.href);
     this.setupMessageListener();
-    this.observeConversationChanges();
+    this.setupShortcutListener();
     this.createPlayerUI(); // Player is always present
-    this.updateCurrentConversationId();
     debugLog('[ChatGPT Read Aloud Controller]: Initialization complete');
+  }
+
+  // Keyboard shortcuts arrive from the service worker (src/background.ts).
+  // Reply true only when we have a clip, so the worker can try another
+  // ChatGPT tab otherwise.
+  private setupShortcutListener(): void {
+    chrome.runtime?.onMessage?.addListener((message, _sender, reply) => {
+      if (!this.audioPlayer) {
+        // Still loading here: claim the command, so it doesn't act on an
+        // older clip in another tab
+        if (this.pendingRequestId) reply(true);
+        return;
+      }
+      switch (message?.command) {
+        case 'rewind':
+          this.skipBackward();
+          break;
+        case 'play-pause':
+          this.togglePlayPause();
+          break;
+        case 'forward':
+          this.skipForward();
+          break;
+        default:
+          return;
+      }
+      reply(true);
+    });
+  }
+
+  // System media controls (keyboard media keys, headset buttons, macOS Now
+  // Playing, the Windows media overlay). Operating systems only pass
+  // play/pause and previous/next track to the browser — there is no "rewind"
+  // key — so previous/next skip 10 seconds. Play/pause is left to the browser,
+  // and the player UI follows via its state polling.
+  private bindMediaSession(): void {
+    if (!('mediaSession' in navigator)) return;
+    try {
+      // A neutral title: without one the OS shows the tab title, which is the
+      // conversation's title
+      navigator.mediaSession.metadata = new MediaMetadata({ title: MEDIA_TITLE });
+      const back = () => this.skipBackward();
+      const forward = () => this.skipForward();
+      navigator.mediaSession.setActionHandler('previoustrack', back);
+      navigator.mediaSession.setActionHandler('seekbackward', back);
+      navigator.mediaSession.setActionHandler('nexttrack', forward);
+      navigator.mediaSession.setActionHandler('seekforward', forward);
+    } catch {
+      // Unsupported action in this browser: media keys are a nice-to-have
+    }
+  }
+
+  // Handlers go with each clip. The title is cleared only when playback stops
+  // for good (clearTitle): when a new clip replaces this one, the interceptor
+  // has already set the title for it, and clearing it would briefly expose
+  // the tab title.
+  private unbindMediaSession(clearTitle = false): void {
+    if (!('mediaSession' in navigator)) return;
+    try {
+      // Leave the page's own media session alone if it took over meanwhile
+      if (navigator.mediaSession.metadata?.title !== MEDIA_TITLE) return;
+      for (const action of ['previoustrack', 'seekbackward', 'nexttrack', 'seekforward'] as const) {
+        navigator.mediaSession.setActionHandler(action, null);
+      }
+      if (clearTitle) navigator.mediaSession.metadata = null;
+    } catch {
+      // See bindMediaSession
+    }
   }
 
   private setupMessageListener(): void {
@@ -116,66 +223,109 @@ class ChatGPTReadAloudController {
       switch (message.type) {
         case 'SYNTHESIZE_REQUEST_INTERCEPTED':
           // The user clicked "Read aloud": show the player right away in a
-          // disabled state, then wait for the interceptor's audio element
+          // disabled state until the clip has downloaded
           this.resetToInitialState();
           this.pendingRequestId = message.requestId;
           this.showPlayerDisabled();
-          this.findAudioAttempts = 0;
-          this.scheduleFindAudio(100);
           break;
 
         case 'SYNTHESIZE_REQUEST_COMPLETED':
           if (message.requestId === this.pendingRequestId && !this.audioPlayer) {
-            debugLog('[ChatGPT Read Aloud Controller]: Synthesis completed, looking for audio');
-            this.findAudioAttempts = 0;
-            this.scheduleFindAudio(100);
+            this.bindCompletedAudio(message.requestId);
           }
           break;
 
         case 'SYNTHESIZE_REQUEST_FAILED':
-          if (message.requestId === this.pendingRequestId) {
-            this.handleAudioError(`Request failed: ${message.error || 'Unknown error'}`);
+          if (message.requestId !== this.pendingRequestId) break;
+          debugLog('[ChatGPT Read Aloud Controller]: Request failed:', message.error);
+          if (message.aborted) {
+            // ChatGPT's own Stop (or a newer request) cancelled it: not an error
+            this.stopAudio();
+          } else {
+            this.failLoading();
           }
           break;
       }
     });
   }
 
-  private findAndBindInterceptedAudio(): void {
-    // The interceptor creates a dedicated audio element for the synthesize stream
-    const targetAudio = document.getElementById(AUDIO_ELEMENT_ID) as HTMLAudioElement | null;
+  // Tips rotate while the player is open: the old one fades out downward, the
+  // next fades in upward. The keys are read once per opening, so a key changed
+  // at chrome://extensions/shortcuts shows the next time the player opens.
+  private startTips(): void {
+    if (this.tipTimer) return;
+    this.tips = null;
+    let assigned: Promise<Record<string, string> | undefined>;
+    try {
+      assigned = chrome.runtime.sendMessage({ type: 'get-shortcuts' });
+    } catch {
+      assigned = Promise.resolve(undefined); // extension context invalidated
+    }
+    void Promise.resolve(assigned)
+      .catch(() => undefined)
+      .then((shortcuts) => {
+        if (!this.tipTimer) return; // closed meanwhile
+        this.tips = loadingTips(shortcuts ?? {});
+        this.renderTip();
+      });
+    this.tipTimer = setInterval(() => this.rotateTip(), TIP_INTERVAL_MS);
+  }
 
-    // The INTERCEPTED retry loop and the COMPLETED handler can race to bind the
-    // same element — a second bind would duplicate the element listeners
-    if (targetAudio && this.audioPlayer === targetAudio) return;
+  private stopTips(): void {
+    if (this.tipTimer) clearInterval(this.tipTimer);
+    this.tipTimer = null;
+  }
 
+  private rotateTip(): void {
+    const tip = this.playerUI?.querySelector('.tip') as HTMLElement | null;
+    if (!tip || !this.tips || document.hidden) return;
+    tip.classList.add('tip-out');
+    setTimeout(() => {
+      this.renderTip();
+      tip.classList.remove('tip-out');
+      tip.classList.add('tip-in');
+      void tip.offsetWidth; // apply the start position before animating from it
+      tip.classList.remove('tip-in');
+    }, TIP_FADE_MS);
+  }
+
+  private renderTip(): void {
+    const tip = this.playerUI?.querySelector('.tip') as HTMLElement | null;
+    if (!tip || !this.tips) return;
+    const { keys, label } = this.tips[this.tipIndex++ % this.tips.length];
+    const keycaps = document.createElement('span');
+    keycaps.className = 'tip-keys';
+    for (const name of keys) {
+      const kbd = document.createElement('kbd');
+      kbd.textContent = name;
+      keycaps.append(kbd);
+    }
+    const text = document.createElement('span');
+    text.textContent = label;
+    tip.replaceChildren(keycaps, text);
+  }
+
+  // Loading ended without a clip: say so, and stop claiming shortcut commands
+  // for this tab
+  private failLoading(): void {
+    this.pendingRequestId = null;
+    this.handleAudioError("Couldn't load the audio. Try Read aloud again.");
+  }
+
+  // The interceptor creates the element and sets its blob URL before it posts
+  // COMPLETED, so the element is there now. Bind only the element stamped
+  // with this request: an older or foreign element must never take over.
+  private bindCompletedAudio(requestId: string): void {
+    const audio = document.getElementById(AUDIO_ELEMENT_ID) as HTMLAudioElement | null;
     // The interceptor always produces a blob: URL. Refuse anything else, so a
     // page script squatting on our element id with an arbitrary remote src
     // can't get our player bound to it (defense-in-depth; see red-team notes)
-    if (!targetAudio || !targetAudio.src || !targetAudio.src.startsWith('blob:')) {
-      this.findAudioAttempts++;
-      if (this.findAudioAttempts >= FIND_AUDIO_MAX_ATTEMPTS) {
-        debugLog('[ChatGPT Read Aloud Controller]: Gave up waiting for audio element');
-        this.handleAudioError('Timed out waiting for audio from OpenAI');
-        return;
-      }
-      this.scheduleFindAudio(500);
+    if (!audio || audio.dataset.requestId !== requestId || !audio.src.startsWith('blob:')) {
+      debugLog('[ChatGPT Read Aloud Controller]: No audio element for request', requestId);
+      this.failLoading();
       return;
     }
-
-    debugLog('[ChatGPT Read Aloud Controller]: Binding to intercepted audio element');
-    this.hijackAudioElement(targetAudio);
-  }
-
-  // Only one pending lookup at a time: a new schedule replaces any prior one,
-  // so repeated messages (or the INTERCEPTED/COMPLETED pair) can never stack
-  // concurrent retry loops
-  private scheduleFindAudio(delayMs: number): void {
-    if (this.findAudioTimeoutId !== null) clearTimeout(this.findAudioTimeoutId);
-    this.findAudioTimeoutId = window.setTimeout(() => {
-      this.findAudioTimeoutId = null;
-      this.findAndBindInterceptedAudio();
-    }, delayMs);
+    this.hijackAudioElement(audio);
   }
 
   private hijackAudioElement(originalAudio: HTMLAudioElement): void {
@@ -197,6 +347,7 @@ class ChatGPTReadAloudController {
 
     this.updateDownloadButton();
     this.recordPlayForRating();
+    this.bindMediaSession();
 
     // Enable our custom player (it should already be visible from the immediate show)
     if (this.playerUI?.classList.contains('disabled')) {
@@ -234,14 +385,7 @@ class ChatGPTReadAloudController {
         if (this.audioPlayer !== boundAudio) return;
         const duration = this.audioPlayer!.duration;
         debugLog('[ChatGPT Read Aloud Controller]: Audio metadata loaded, duration:', duration);
-        if (duration && isFinite(duration) && duration > 0) {
-          this.currentState.duration = duration;
-          this.currentState.isLoading = false;
-          this.currentState.isStreaming = false;
-          this.updateTimeDisplay();
-          this.enableDurationDependentControls();
-          debugLog('[ChatGPT Read Aloud Controller]: Audio fully loaded, duration:', duration);
-        }
+        if (duration && isFinite(duration) && duration > 0) this.markLoaded(duration);
       },
       { passive: true },
     );
@@ -256,7 +400,7 @@ class ChatGPTReadAloudController {
         // Auto-hide player when done — unless a newer read-aloud has started
         // in the meantime (stopAudio would revoke the new clip's blob)
         setTimeout(() => {
-          if (this.audioPlayer === boundAudio) this.stopAudio();
+          if (this.audioPlayer === boundAudio && boundAudio.ended) this.stopAudio();
         }, 1000);
       },
       { passive: true },
@@ -265,12 +409,7 @@ class ChatGPTReadAloudController {
     // Start monitoring immediately if metadata is already loaded and valid
     const duration = this.audioPlayer.duration;
     if (duration && isFinite(duration) && duration > 0) {
-      this.currentState.duration = duration;
-      this.currentState.isLoading = false;
-      this.currentState.isStreaming = false;
-      this.updateTimeDisplay();
-      this.enableDurationDependentControls();
-      debugLog('[ChatGPT Read Aloud Controller]: Initial duration set to:', duration);
+      this.markLoaded(duration);
     } else {
       debugLog('[ChatGPT Read Aloud Controller]: Initial duration not ready:', duration);
       this.currentState.isLoading = true;
@@ -328,78 +467,29 @@ class ChatGPTReadAloudController {
           'to',
           duration,
         );
-        this.currentState.duration = duration;
-        this.currentState.isLoading = false;
-        this.currentState.isStreaming = false;
-        this.updateTimeDisplay();
-        this.updateProgress(); // Refresh progress with new duration
-        this.updatePlayerContent(); // Update UI to hide loader
-        this.enableDurationDependentControls();
+        this.markLoaded(duration);
       }
     }, 100);
     this.pollIntervalId = pollInterval;
+  }
+
+  // The clip's duration is known: leave the loading state. One place, so every
+  // path that learns the duration (event, bind, poll) also redraws the UI —
+  // the metadata event can fire before or after we bind, depending on timing.
+  private markLoaded(duration: number): void {
+    this.currentState.duration = duration;
+    this.currentState.isLoading = false;
+    this.currentState.isStreaming = false;
+    this.updateTimeDisplay();
+    this.updateProgress();
+    this.updatePlayerContent();
+    this.enableDurationDependentControls();
   }
 
   private handleAudioError(errorMessage: string): void {
     this.currentState.hasError = true;
     this.currentState.errorMessage = errorMessage;
     this.updatePlayerContent();
-  }
-
-  private observeConversationChanges(): void {
-    // Wait for document.body to be available
-    if (!document.body) {
-      debugLog(
-        '[ChatGPT Read Aloud Controller]: Document body not ready for conversation observer, waiting...',
-      );
-      setTimeout(() => this.observeConversationChanges(), 100);
-      return;
-    }
-
-    debugLog('[ChatGPT Read Aloud Controller]: Setting up conversation change observer');
-
-    // Observer to detect conversation changes and close player — coalesced to
-    // one check per animation frame so mutation storms (streaming, hydration)
-    // don't run the URL check per batch
-    const observer = new MutationObserver(() => {
-      if (this.conversationScanQueued) return;
-      this.conversationScanQueued = true;
-      requestAnimationFrame(() => {
-        this.conversationScanQueued = false;
-        const newConversationId = this.extractConversationId();
-        if (newConversationId && newConversationId !== this.currentConversationId) {
-          debugLog('[ChatGPT Read Aloud Controller]: Conversation changed, closing player');
-          this.stopAudio();
-          this.currentConversationId = newConversationId;
-        }
-      });
-    });
-
-    try {
-      observer.observe(document.body, {
-        childList: true,
-        subtree: true,
-      });
-      debugLog(
-        '[ChatGPT Read Aloud Controller]: Conversation change observer started successfully',
-      );
-    } catch (error) {
-      console.error(
-        '[ChatGPT Read Aloud Controller]: Error setting up conversation observer:',
-        error,
-      );
-    }
-  }
-
-  public updateCurrentConversationId(): void {
-    this.currentConversationId = this.extractConversationId();
-  }
-
-  private extractConversationId(): string | null {
-    // Extract conversation ID from URL
-    const path = window.location.pathname;
-    const match = path.match(/\/c\/([a-f0-9-]+)/);
-    return match ? match[1] : null;
   }
 
   private createPlayerUI(): void {
@@ -553,9 +643,9 @@ class ChatGPTReadAloudController {
             </svg>
             <span class="error-text">Failed to load audio from OpenAI</span>
           </div>
-          <div class="loading-indicator" style="display: none;" aria-live="polite">
-            <span class="loading-spinner" aria-hidden="true"></span>
-            <span class="loading-text">Loading audio from OpenAI…</span>
+          <div class="loading-indicator" style="display: none;">
+            <span class="loading-spinner" role="status" aria-label="Loading audio"></span>
+            <span class="tip"></span>
           </div>
           <div class="rating-prompt" hidden>
             <span class="rating-text"></span>
@@ -661,6 +751,53 @@ class ChatGPTReadAloudController {
         padding: 10px 12px;
         color: #cbd5e1;
         font-size: 13px;
+      }
+
+      .tip {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+        min-height: 22px;
+        transition: opacity ${TIP_FADE_MS}ms ease, transform ${TIP_FADE_MS}ms ease;
+      }
+
+      .tip.tip-out {
+        opacity: 0;
+        transform: translateY(6px);
+      }
+
+      .tip.tip-in {
+        opacity: 0;
+        transform: translateY(6px);
+        transition: none;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .tip, .tip.tip-out, .tip.tip-in { transform: none; }
+      }
+
+      .tip .tip-keys {
+        display: inline-flex;
+        gap: 4px;
+      }
+
+      /* Keycaps */
+      .tip kbd {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 24px;
+        height: 22px;
+        padding: 0 6px;
+        box-sizing: border-box;
+        border-radius: 6px;
+        border: 1px solid rgba(255, 255, 255, 0.22);
+        border-bottom-width: 2px;
+        background: rgba(255, 255, 255, 0.1);
+        color: #f3f4f6;
+        font: 600 11px/1 ui-sans-serif, -apple-system, 'Segoe UI', sans-serif;
+        letter-spacing: 0.02em;
       }
 
       .loading-spinner {
@@ -1211,7 +1348,11 @@ class ChatGPTReadAloudController {
       if (progressContainer) progressContainer.style.display = 'block';
       if (volumeContainer) volumeContainer.style.display = 'flex';
       if (errorMessage) errorMessage.style.display = 'none';
-      if (loadingIndicator) loadingIndicator.style.display = isLoading ? 'flex' : 'none';
+      if (loadingIndicator) {
+        loadingIndicator.style.display = 'flex';
+        const spinner = loadingIndicator.querySelector('.loading-spinner') as HTMLElement | null;
+        if (spinner) spinner.style.display = isLoading ? '' : 'none';
+      }
     }
   }
 
@@ -1435,6 +1576,7 @@ class ChatGPTReadAloudController {
     if (this.playerUI) {
       this.playerUI.classList.add('visible');
       this.playerUI.classList.remove('hidden', 'disabled');
+      this.startTips();
       debugLog('[ChatGPT Read Aloud Controller]: Showing player with animation');
       
       // Focus the play button for accessibility
@@ -1446,6 +1588,7 @@ class ChatGPTReadAloudController {
     if (this.playerUI) {
       this.playerUI.classList.add('visible', 'disabled');
       this.playerUI.classList.remove('hidden');
+      this.startTips();
       debugLog('[ChatGPT Read Aloud Controller]: Showing player disabled with animation');
 
       // Surface the loading indicator while we wait for the audio
@@ -1472,6 +1615,7 @@ class ChatGPTReadAloudController {
     if (this.playerUI) {
       this.playerUI.classList.remove('visible');
       this.playerUI.classList.add('hidden');
+      this.stopTips();
       debugLog('[ChatGPT Read Aloud Controller]: Hiding player with animation');
     }
   }
@@ -1479,12 +1623,12 @@ class ChatGPTReadAloudController {
   private togglePlayPause(): void {
     if (!this.audioPlayer) return;
 
-    debugLog(
-      '[ChatGPT Read Aloud Controller]: Toggling play/pause, current state:',
-      this.currentState.isPlaying,
-    );
+    // Read the element, not the polled state: polling is throttled in
+    // background tabs, where keyboard shortcuts also arrive
+    const playing = !this.audioPlayer.paused;
+    debugLog('[ChatGPT Read Aloud Controller]: Toggling play/pause, playing:', playing);
 
-    if (this.currentState.isPlaying) {
+    if (playing) {
       this.audioPlayer.pause();
     } else {
       this.audioPlayer.play().catch((error) => {
@@ -1495,6 +1639,15 @@ class ChatGPTReadAloudController {
 
   private stopAudio(): void {
     debugLog('[ChatGPT Read Aloud Controller]: Stopping audio and resetting player');
+
+    // Closed while still loading: tell the interceptor not to start this clip
+    // when its download finishes (it stays cached for replay)
+    if (this.pendingRequestId && !this.audioPlayer) {
+      window.postMessage(
+        { source: MESSAGE_SOURCE, type: 'CANCEL_PLAYBACK', requestId: this.pendingRequestId },
+        window.location.origin,
+      );
+    }
 
     if (this.audioPlayer) {
       this.audioPlayer.pause();
@@ -1509,6 +1662,7 @@ class ChatGPTReadAloudController {
     this.hidePlayer();
 
     this.cleanupAudioResources();
+    this.unbindMediaSession(true);
     this.pendingRequestId = null;
   }
 
@@ -1694,6 +1848,7 @@ class ChatGPTReadAloudController {
     if (this.audioPlayer) {
       this.audioPlayer.src = '';
       this.audioPlayer = null;
+      this.unbindMediaSession();
     }
 
     this.updateDownloadButton();
@@ -1876,6 +2031,7 @@ class ChatGPTReadAloudController {
     if (!this.audioPlayer) return;
 
     const maxTime = this.audioPlayer.duration || this.currentState.duration;
+    if (!maxTime || !isFinite(maxTime)) return; // still loading
     const newTime = Math.min(maxTime, this.audioPlayer.currentTime + 10);
     this.audioPlayer.currentTime = newTime;
     debugLog('[ChatGPT Read Aloud Controller]: Skipped forward 10 seconds to:', newTime);
@@ -1927,28 +2083,3 @@ if (document.readyState === 'loading') {
   initializeChatGPTReadAloudController();
 }
 
-// Handle SPA navigation
-let currentUrl = window.location.href;
-function setupNavigationObserver() {
-  if (!document.body) {
-    setTimeout(setupNavigationObserver, 100);
-    return;
-  }
-
-  new MutationObserver(() => {
-    if (window.location.href !== currentUrl) {
-      currentUrl = window.location.href;
-      debugLog('[ChatGPT Read Aloud Controller]: URL changed to:', currentUrl);
-      
-      // Reset current conversation tracking when navigating
-      if (controllerInstance) {
-        controllerInstance.updateCurrentConversationId();
-      }
-      
-      // Only initialize if we don't have a controller yet
-      initializeChatGPTReadAloudController();
-    }
-  }).observe(document.body, { childList: true, subtree: true });
-}
-
-setupNavigationObserver();

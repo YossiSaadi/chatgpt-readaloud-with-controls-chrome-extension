@@ -18,5 +18,17 @@
   "rateDismiss": {
     "message": "Închide",
     "description": "Rating prompt button that hides the prompt for good"
+  },
+  "cmdRewind": {
+    "message": "Înapoi 10 secunde",
+    "description": "Keyboard shortcut name: jump back 10 seconds in the playing audio"
+  },
+  "cmdPlayPause": {
+    "message": "Redare / pauză",
+    "description": "Keyboard shortcut name: play or pause the audio"
+  },
+  "cmdForward": {
+    "message": "Înainte 10 secunde",
+    "description": "Keyboard shortcut name: jump forward 10 seconds in the playing audio"
   }
 }
