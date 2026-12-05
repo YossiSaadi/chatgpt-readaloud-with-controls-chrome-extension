@@ -143,5 +143,9 @@
   "pPaused": {
     "message": "A hang szüneteltetve",
     "description": "Player UI. English: Audio is paused"
+  },
+  "pReplayUnavailable": {
+    "message": "Ez a részlet már nincs a memóriában. Töltse be újra az oldalt, hogy újra meghallgathassa.",
+    "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   }
 }

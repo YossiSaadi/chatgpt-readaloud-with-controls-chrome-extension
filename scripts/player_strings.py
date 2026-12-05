@@ -26,6 +26,7 @@ PLAYER = {
         "pMediaKeys": "Media keys work too",
         "pPlaying": "Audio is playing",
         "pPaused": "Audio is paused",
+        "pReplayUnavailable": "This clip is no longer in memory. Reload the page to hear it again.",
     },
     "am": {
         "pTitle": "ChatGPT የድምፅ ማጫወቻ",
@@ -53,6 +54,7 @@ PLAYER = {
         "pMediaKeys": "የሚዲያ ቁልፎችም ይሰራሉ",
         "pPlaying": "ድምፅ እየተጫወተ ነው",
         "pPaused": "ድምፅ ቆሟል",
+        "pReplayUnavailable": "ይህ ቅንጥብ ከአሁን በኋላ በማህደረ ትውስታ ውስጥ የለም። እንደገና ለመስማት ገጹን ዳግም ይጫኑ።",
     },
     "ar": {
         "pTitle": "مشغّل الصوت لـ ChatGPT",
@@ -80,6 +82,7 @@ PLAYER = {
         "pMediaKeys": "مفاتيح الوسائط تعمل أيضًا",
         "pPlaying": "جارٍ تشغيل الصوت",
         "pPaused": "الصوت متوقف مؤقتًا",
+        "pReplayUnavailable": "لم يعد هذا المقطع في الذاكرة. أعد تحميل الصفحة لسماعه مرة أخرى.",
     },
     "bg": {
         "pTitle": "ChatGPT аудиоплейър",
@@ -107,6 +110,7 @@ PLAYER = {
         "pMediaKeys": "Мултимедийните клавиши също работят",
         "pPlaying": "Аудиото се възпроизвежда",
         "pPaused": "Аудиото е на пауза",
+        "pReplayUnavailable": "Този откъс вече не е в паметта. Презаредете страницата, за да го чуете отново.",
     },
     "bn": {
         "pTitle": "ChatGPT অডিও প্লেয়ার",
@@ -134,6 +138,7 @@ PLAYER = {
         "pMediaKeys": "মিডিয়া কী-ও কাজ করে",
         "pPlaying": "অডিও চলছে",
         "pPaused": "অডিও বিরতিতে আছে",
+        "pReplayUnavailable": "এই ক্লিপটি আর মেমরিতে নেই। আবার শুনতে পৃষ্ঠাটি রিলোড করুন।",
     },
     "ca": {
         "pTitle": "Reproductor d'àudio de ChatGPT",
@@ -161,6 +166,7 @@ PLAYER = {
         "pMediaKeys": "Les tecles multimèdia també funcionen",
         "pPlaying": "L'àudio s'està reproduint",
         "pPaused": "L'àudio està en pausa",
+        "pReplayUnavailable": "Aquest clip ja no és a la memòria. Torna a carregar la pàgina per tornar-lo a escoltar.",
     },
     "cs": {
         "pTitle": "Zvukový přehrávač ChatGPT",
@@ -188,6 +194,7 @@ PLAYER = {
         "pMediaKeys": "Fungují i multimediální klávesy",
         "pPlaying": "Zvuk se přehrává",
         "pPaused": "Zvuk je pozastaven",
+        "pReplayUnavailable": "Tento úryvek už není v paměti. Znovu ho uslyšíte po obnovení stránky.",
     },
     "da": {
         "pTitle": "ChatGPT-lydafspiller",
@@ -215,6 +222,7 @@ PLAYER = {
         "pMediaKeys": "Medietasterne virker også",
         "pPlaying": "Lyden afspilles",
         "pPaused": "Lyden er sat på pause",
+        "pReplayUnavailable": "Dette klip er ikke længere i hukommelsen. Genindlæs siden for at høre det igen.",
     },
     "de": {
         "pTitle": "ChatGPT-Audioplayer",
@@ -242,6 +250,7 @@ PLAYER = {
         "pMediaKeys": "Medientasten funktionieren auch",
         "pPlaying": "Audio wird abgespielt",
         "pPaused": "Audio ist pausiert",
+        "pReplayUnavailable": "Dieser Clip ist nicht mehr im Speicher. Lade die Seite neu, um ihn erneut anzuhören.",
     },
     "el": {
         "pTitle": "Πρόγραμμα αναπαραγωγής ήχου ChatGPT",
@@ -269,6 +278,7 @@ PLAYER = {
         "pMediaKeys": "Λειτουργούν και τα πλήκτρα πολυμέσων",
         "pPlaying": "Ο ήχος αναπαράγεται",
         "pPaused": "Ο ήχος είναι σε παύση",
+        "pReplayUnavailable": "Αυτό το απόσπασμα δεν είναι πλέον στη μνήμη. Επαναφορτώστε τη σελίδα για να το ακούσετε ξανά.",
     },
     "es": {
         "pTitle": "Reproductor de audio de ChatGPT",
@@ -296,6 +306,7 @@ PLAYER = {
         "pMediaKeys": "Las teclas multimedia también funcionan",
         "pPlaying": "Reproduciendo audio",
         "pPaused": "Audio en pausa",
+        "pReplayUnavailable": "Este clip ya no está en memoria. Vuelve a cargar la página para escucharlo de nuevo.",
     },
     "et": {
         "pTitle": "ChatGPT helimängija",
@@ -323,6 +334,7 @@ PLAYER = {
         "pMediaKeys": "Ka meediaklahvid toimivad",
         "pPlaying": "Heli mängib",
         "pPaused": "Heli on peatatud",
+        "pReplayUnavailable": "Seda klippi pole enam mälus. Selle uuesti kuulamiseks laadi leht uuesti.",
     },
     "fa": {
         "pTitle": "پخش‌کننده صوتی ChatGPT",
@@ -350,6 +362,7 @@ PLAYER = {
         "pMediaKeys": "کلیدهای رسانه هم کار می‌کنند",
         "pPlaying": "صدا در حال پخش است",
         "pPaused": "صدا متوقف شده است",
+        "pReplayUnavailable": "این کلیپ دیگر در حافظه نیست. برای شنیدن دوباره، صفحه را دوباره بارگیری کنید.",
     },
     "fi": {
         "pTitle": "ChatGPT-äänisoitin",
@@ -377,6 +390,7 @@ PLAYER = {
         "pMediaKeys": "Myös medianäppäimet toimivat",
         "pPlaying": "Ääntä toistetaan",
         "pPaused": "Ääni on tauolla",
+        "pReplayUnavailable": "Tämä leike ei ole enää muistissa. Lataa sivu uudelleen kuullaksesi sen uudestaan.",
     },
     "fil": {
         "pTitle": "ChatGPT Audio Player",
@@ -404,6 +418,7 @@ PLAYER = {
         "pMediaKeys": "Gumagana rin ang mga media key",
         "pPlaying": "Nagpe-play ang audio",
         "pPaused": "Naka-pause ang audio",
+        "pReplayUnavailable": "Wala na sa memory ang clip na ito. I-reload ang page para marinig ito ulit.",
     },
     "fr": {
         "pTitle": "Lecteur audio ChatGPT",
@@ -431,6 +446,7 @@ PLAYER = {
         "pMediaKeys": "Les touches multimédias fonctionnent aussi",
         "pPlaying": "Lecture audio en cours",
         "pPaused": "Audio en pause",
+        "pReplayUnavailable": "Cet extrait n'est plus en mémoire. Rechargez la page pour l'écouter à nouveau.",
     },
     "gu": {
         "pTitle": "ChatGPT ઑડિયો પ્લેયર",
@@ -458,6 +474,7 @@ PLAYER = {
         "pMediaKeys": "મીડિયા કી પણ કામ કરે છે",
         "pPlaying": "ઑડિયો ચાલી રહ્યો છે",
         "pPaused": "ઑડિયો થોભાવેલો છે",
+        "pReplayUnavailable": "આ ક્લિપ હવે મેમરીમાં નથી. ફરી સાંભળવા માટે પેજ ફરીથી લોડ કરો.",
     },
     "he": {
         "pTitle": "נגן האודיו של ChatGPT",
@@ -485,6 +502,7 @@ PLAYER = {
         "pMediaKeys": "גם מקשי המדיה עובדים",
         "pPlaying": "האודיו מתנגן",
         "pPaused": "האודיו מושהה",
+        "pReplayUnavailable": "הקטע הזה כבר לא נמצא בזיכרון. יש לטעון מחדש את הדף כדי לשמוע אותו שוב.",
     },
     "hi": {
         "pTitle": "ChatGPT ऑडियो प्लेयर",
@@ -512,6 +530,7 @@ PLAYER = {
         "pMediaKeys": "मीडिया कुंजियाँ भी काम करती हैं",
         "pPlaying": "ऑडियो चल रहा है",
         "pPaused": "ऑडियो रुका हुआ है",
+        "pReplayUnavailable": "यह क्लिप अब मेमोरी में नहीं है। इसे फिर से सुनने के लिए पेज रीलोड करें।",
     },
     "hr": {
         "pTitle": "ChatGPT audio player",
@@ -539,6 +558,7 @@ PLAYER = {
         "pMediaKeys": "Rade i medijske tipke",
         "pPlaying": "Zvuk se reproducira",
         "pPaused": "Zvuk je pauziran",
+        "pReplayUnavailable": "Ovaj isječak više nije u memoriji. Ponovno učitajte stranicu da biste ga opet čuli.",
     },
     "hu": {
         "pTitle": "ChatGPT hanglejátszó",
@@ -566,6 +586,7 @@ PLAYER = {
         "pMediaKeys": "A médiabillentyűk is működnek",
         "pPlaying": "Hang lejátszása folyamatban",
         "pPaused": "A hang szüneteltetve",
+        "pReplayUnavailable": "Ez a részlet már nincs a memóriában. Töltse be újra az oldalt, hogy újra meghallgathassa.",
     },
     "id": {
         "pTitle": "Pemutar Audio ChatGPT",
@@ -593,6 +614,7 @@ PLAYER = {
         "pMediaKeys": "Tombol media juga berfungsi",
         "pPlaying": "Audio sedang diputar",
         "pPaused": "Audio dijeda",
+        "pReplayUnavailable": "Klip ini sudah tidak ada di memori. Muat ulang halaman untuk mendengarkannya lagi.",
     },
     "it": {
         "pTitle": "Lettore audio ChatGPT",
@@ -620,6 +642,7 @@ PLAYER = {
         "pMediaKeys": "Funzionano anche i tasti multimediali",
         "pPlaying": "Audio in riproduzione",
         "pPaused": "Audio in pausa",
+        "pReplayUnavailable": "Questa clip non è più in memoria. Ricarica la pagina per ascoltarla di nuovo.",
     },
     "ja": {
         "pTitle": "ChatGPT オーディオプレーヤー",
@@ -647,6 +670,7 @@ PLAYER = {
         "pMediaKeys": "メディアキーも使えます",
         "pPlaying": "音声を再生中",
         "pPaused": "音声は一時停止中",
+        "pReplayUnavailable": "このクリップはメモリから削除されました。もう一度聞くにはページを再読み込みしてください。",
     },
     "kn": {
         "pTitle": "ChatGPT ಆಡಿಯೋ ಪ್ಲೇಯರ್",
@@ -674,6 +698,7 @@ PLAYER = {
         "pMediaKeys": "ಮೀಡಿಯಾ ಕೀಗಳೂ ಕೆಲಸ ಮಾಡುತ್ತವೆ",
         "pPlaying": "ಆಡಿಯೋ ಪ್ಲೇ ಆಗುತ್ತಿದೆ",
         "pPaused": "ಆಡಿಯೋ ವಿರಾಮದಲ್ಲಿದೆ",
+        "pReplayUnavailable": "ಈ ಕ್ಲಿಪ್ ಈಗ ಮೆಮೊರಿಯಲ್ಲಿ ಇಲ್ಲ. ಮತ್ತೆ ಕೇಳಲು ಪುಟವನ್ನು ರೀಲೋಡ್ ಮಾಡಿ.",
     },
     "ko": {
         "pTitle": "ChatGPT 오디오 플레이어",
@@ -701,6 +726,7 @@ PLAYER = {
         "pMediaKeys": "미디어 키도 사용할 수 있습니다",
         "pPlaying": "오디오 재생 중",
         "pPaused": "오디오 일시정지됨",
+        "pReplayUnavailable": "이 클립은 더 이상 메모리에 없습니다. 다시 들으려면 페이지를 새로고침하세요.",
     },
     "lt": {
         "pTitle": "ChatGPT garso grotuvas",
@@ -728,6 +754,7 @@ PLAYER = {
         "pMediaKeys": "Veikia ir medijos klavišai",
         "pPlaying": "Garsas leidžiamas",
         "pPaused": "Garsas pristabdytas",
+        "pReplayUnavailable": "Šio įrašo atmintyje nebėra. Įkelkite puslapį iš naujo, kad išgirstumėte jį dar kartą.",
     },
     "lv": {
         "pTitle": "ChatGPT audio atskaņotājs",
@@ -755,6 +782,7 @@ PLAYER = {
         "pMediaKeys": "Darbojas arī multivides taustiņi",
         "pPlaying": "Audio tiek atskaņots",
         "pPaused": "Audio ir pauzēts",
+        "pReplayUnavailable": "Šis klips vairs nav atmiņā. Pārlādējiet lapu, lai to noklausītos vēlreiz.",
     },
     "ml": {
         "pTitle": "ChatGPT ഓഡിയോ പ്ലെയർ",
@@ -782,6 +810,7 @@ PLAYER = {
         "pMediaKeys": "മീഡിയ കീകളും പ്രവർത്തിക്കും",
         "pPlaying": "ഓഡിയോ പ്ലേ ചെയ്യുന്നു",
         "pPaused": "ഓഡിയോ താൽക്കാലികമായി നിർത്തി",
+        "pReplayUnavailable": "ഈ ക്ലിപ്പ് ഇപ്പോൾ മെമ്മറിയിൽ ഇല്ല. വീണ്ടും കേൾക്കാൻ പേജ് റീലോഡ് ചെയ്യുക.",
     },
     "mr": {
         "pTitle": "ChatGPT ऑडिओ प्लेअर",
@@ -809,6 +838,7 @@ PLAYER = {
         "pMediaKeys": "मीडिया कीदेखील काम करतात",
         "pPlaying": "ऑडिओ प्ले होत आहे",
         "pPaused": "ऑडिओ थांबवला आहे",
+        "pReplayUnavailable": "ही क्लिप आता मेमरीमध्ये नाही. पुन्हा ऐकण्यासाठी पेज रीलोड करा.",
     },
     "ms": {
         "pTitle": "Pemain Audio ChatGPT",
@@ -836,6 +866,7 @@ PLAYER = {
         "pMediaKeys": "Kekunci media juga berfungsi",
         "pPlaying": "Audio sedang dimainkan",
         "pPaused": "Audio dijeda",
+        "pReplayUnavailable": "Klip ini sudah tiada dalam memori. Muat semula halaman untuk mendengarnya lagi.",
     },
     "nl": {
         "pTitle": "ChatGPT-audiospeler",
@@ -863,6 +894,7 @@ PLAYER = {
         "pMediaKeys": "Mediatoetsen werken ook",
         "pPlaying": "Audio wordt afgespeeld",
         "pPaused": "Audio is gepauzeerd",
+        "pReplayUnavailable": "Deze clip staat niet meer in het geheugen. Laad de pagina opnieuw om hem nog eens te horen.",
     },
     "no": {
         "pTitle": "ChatGPT-lydspiller",
@@ -890,6 +922,7 @@ PLAYER = {
         "pMediaKeys": "Medietastene fungerer også",
         "pPlaying": "Lyden spilles av",
         "pPaused": "Lyden er satt på pause",
+        "pReplayUnavailable": "Dette klippet er ikke lenger i minnet. Last inn siden på nytt for å høre det igjen.",
     },
     "pl": {
         "pTitle": "Odtwarzacz audio ChatGPT",
@@ -917,6 +950,7 @@ PLAYER = {
         "pMediaKeys": "Klawisze multimedialne też działają",
         "pPlaying": "Trwa odtwarzanie audio",
         "pPaused": "Audio wstrzymane",
+        "pReplayUnavailable": "Tego fragmentu nie ma już w pamięci. Odśwież stronę, aby odsłuchać go ponownie.",
     },
     "pt_BR": {
         "pTitle": "Player de áudio do ChatGPT",
@@ -944,6 +978,7 @@ PLAYER = {
         "pMediaKeys": "As teclas de mídia também funcionam",
         "pPlaying": "Áudio em reprodução",
         "pPaused": "Áudio pausado",
+        "pReplayUnavailable": "Este trecho não está mais na memória. Recarregue a página para ouvi-lo de novo.",
     },
     "pt_PT": {
         "pTitle": "Leitor de áudio do ChatGPT",
@@ -971,6 +1006,7 @@ PLAYER = {
         "pMediaKeys": "As teclas multimédia também funcionam",
         "pPlaying": "Áudio em reprodução",
         "pPaused": "Áudio em pausa",
+        "pReplayUnavailable": "Este excerto já não está na memória. Recarregue a página para o ouvir novamente.",
     },
     "ro": {
         "pTitle": "Player audio ChatGPT",
@@ -998,6 +1034,7 @@ PLAYER = {
         "pMediaKeys": "Funcționează și tastele media",
         "pPlaying": "Se redă audio",
         "pPaused": "Audio întrerupt",
+        "pReplayUnavailable": "Acest clip nu mai este în memorie. Reîncarcă pagina ca să-l asculți din nou.",
     },
     "ru": {
         "pTitle": "Аудиоплеер ChatGPT",
@@ -1025,6 +1062,7 @@ PLAYER = {
         "pMediaKeys": "Мультимедийные клавиши тоже работают",
         "pPlaying": "Идёт воспроизведение",
         "pPaused": "Воспроизведение приостановлено",
+        "pReplayUnavailable": "Этого фрагмента больше нет в памяти. Перезагрузите страницу, чтобы прослушать его снова.",
     },
     "sk": {
         "pTitle": "Zvukový prehrávač ChatGPT",
@@ -1052,6 +1090,7 @@ PLAYER = {
         "pMediaKeys": "Fungujú aj multimediálne klávesy",
         "pPlaying": "Zvuk sa prehráva",
         "pPaused": "Zvuk je pozastavený",
+        "pReplayUnavailable": "Tento úryvok už nie je v pamäti. Znova ho vypočujete po opätovnom načítaní stránky.",
     },
     "sl": {
         "pTitle": "Zvočni predvajalnik ChatGPT",
@@ -1079,6 +1118,7 @@ PLAYER = {
         "pMediaKeys": "Delujejo tudi predstavnostne tipke",
         "pPlaying": "Zvok se predvaja",
         "pPaused": "Zvok je zaustavljen",
+        "pReplayUnavailable": "Tega posnetka ni več v pomnilniku. Znova naložite stran, da ga ponovno slišite.",
     },
     "sr": {
         "pTitle": "ChatGPT аудио плејер",
@@ -1106,6 +1146,7 @@ PLAYER = {
         "pMediaKeys": "Раде и медијски тастери",
         "pPlaying": "Аудио се репродукује",
         "pPaused": "Аудио је паузиран",
+        "pReplayUnavailable": "Овај исечак више није у меморији. Поново учитајте страницу да бисте га поново чули.",
     },
     "sv": {
         "pTitle": "ChatGPT-ljudspelare",
@@ -1133,6 +1174,7 @@ PLAYER = {
         "pMediaKeys": "Medieknapparna fungerar också",
         "pPlaying": "Ljudet spelas upp",
         "pPaused": "Ljudet är pausat",
+        "pReplayUnavailable": "Klippet finns inte längre i minnet. Läs in sidan igen för att höra det på nytt.",
     },
     "sw": {
         "pTitle": "Kicheza Sauti cha ChatGPT",
@@ -1160,6 +1202,7 @@ PLAYER = {
         "pMediaKeys": "Vitufe vya media pia vinafanya kazi",
         "pPlaying": "Sauti inacheza",
         "pPaused": "Sauti imesitishwa",
+        "pReplayUnavailable": "Klipu hii haipo tena kwenye kumbukumbu. Pakia upya ukurasa ili uisikie tena.",
     },
     "ta": {
         "pTitle": "ChatGPT ஆடியோ பிளேயர்",
@@ -1187,6 +1230,7 @@ PLAYER = {
         "pMediaKeys": "மீடியா விசைகளும் செயல்படும்",
         "pPlaying": "ஆடியோ இயங்குகிறது",
         "pPaused": "ஆடியோ இடைநிறுத்தப்பட்டுள்ளது",
+        "pReplayUnavailable": "இந்தக் கிளிப் இனி நினைவகத்தில் இல்லை. மீண்டும் கேட்கப் பக்கத்தை மீண்டும் ஏற்றவும்.",
     },
     "te": {
         "pTitle": "ChatGPT ఆడియో ప్లేయర్",
@@ -1214,6 +1258,7 @@ PLAYER = {
         "pMediaKeys": "మీడియా కీలు కూడా పని చేస్తాయి",
         "pPlaying": "ఆడియో ప్లే అవుతోంది",
         "pPaused": "ఆడియో పాజ్ చేయబడింది",
+        "pReplayUnavailable": "ఈ క్లిప్ ఇప్పుడు మెమరీలో లేదు. మళ్లీ వినడానికి పేజీని రీలోడ్ చేయండి.",
     },
     "th": {
         "pTitle": "เครื่องเล่นเสียง ChatGPT",
@@ -1241,6 +1286,7 @@ PLAYER = {
         "pMediaKeys": "ปุ่มมีเดียก็ใช้ได้",
         "pPlaying": "กำลังเล่นเสียง",
         "pPaused": "หยุดเสียงชั่วคราวแล้ว",
+        "pReplayUnavailable": "คลิปนี้ไม่อยู่ในหน่วยความจำแล้ว โหลดหน้านี้ใหม่เพื่อฟังอีกครั้ง",
     },
     "tr": {
         "pTitle": "ChatGPT Ses Oynatıcı",
@@ -1268,6 +1314,7 @@ PLAYER = {
         "pMediaKeys": "Medya tuşları da çalışır",
         "pPlaying": "Ses oynatılıyor",
         "pPaused": "Ses duraklatıldı",
+        "pReplayUnavailable": "Bu klip artık bellekte değil. Tekrar dinlemek için sayfayı yeniden yükleyin.",
     },
     "uk": {
         "pTitle": "Аудіоплеєр ChatGPT",
@@ -1295,6 +1342,7 @@ PLAYER = {
         "pMediaKeys": "Мультимедійні клавіші теж працюють",
         "pPlaying": "Аудіо відтворюється",
         "pPaused": "Аудіо на паузі",
+        "pReplayUnavailable": "Цього фрагмента вже немає в пам'яті. Перезавантажте сторінку, щоб прослухати його знову.",
     },
     "vi": {
         "pTitle": "Trình phát âm thanh ChatGPT",
@@ -1322,6 +1370,7 @@ PLAYER = {
         "pMediaKeys": "Phím đa phương tiện cũng dùng được",
         "pPlaying": "Đang phát âm thanh",
         "pPaused": "Đã tạm dừng âm thanh",
+        "pReplayUnavailable": "Đoạn âm thanh này không còn trong bộ nhớ. Hãy tải lại trang để nghe lại.",
     },
     "zh_CN": {
         "pTitle": "ChatGPT 音频播放器",
@@ -1349,6 +1398,7 @@ PLAYER = {
         "pMediaKeys": "也可以使用媒体键",
         "pPlaying": "正在播放音频",
         "pPaused": "音频已暂停",
+        "pReplayUnavailable": "此片段已不在内存中。请重新加载页面以再次收听。",
     },
     "zh_TW": {
         "pTitle": "ChatGPT 音訊播放器",
@@ -1376,5 +1426,6 @@ PLAYER = {
         "pMediaKeys": "也可以使用媒體鍵",
         "pPlaying": "正在播放音訊",
         "pPaused": "音訊已暫停",
+        "pReplayUnavailable": "此片段已不在記憶體中。請重新載入頁面以再次收聽。",
     },
 }

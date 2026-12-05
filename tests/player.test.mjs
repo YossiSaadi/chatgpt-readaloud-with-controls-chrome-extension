@@ -335,3 +335,12 @@ test('corrupt or out-of-range saved settings fall back to defaults', async (t) =
   app.window.localStorage.setItem('chatgpt-read-aloud-controls:prefs', 'not json');
   assert.equal((await app.loadClip('ra-2')).playbackRate, 1);
 });
+
+test('a replay of a dropped clip shows the reload hint', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.send('REPLAY_UNAVAILABLE', 'ra-9');
+  assert.ok(app.player().classList.contains('visible'));
+  assert.ok(app.shown('.error-message'));
+  assert.match(app.$('.error-text').textContent, /Reload the page/);
+});

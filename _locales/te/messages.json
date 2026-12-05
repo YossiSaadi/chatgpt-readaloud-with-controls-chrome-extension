@@ -143,5 +143,9 @@
   "pPaused": {
     "message": "ఆడియో పాజ్ చేయబడింది",
     "description": "Player UI. English: Audio is paused"
+  },
+  "pReplayUnavailable": {
+    "message": "ఈ క్లిప్ ఇప్పుడు మెమరీలో లేదు. మళ్లీ వినడానికి పేజీని రీలోడ్ చేయండి.",
+    "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   }
 }

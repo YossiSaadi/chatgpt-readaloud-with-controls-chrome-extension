@@ -55,6 +55,9 @@ const MEDIA_TITLE = 'ChatGPT Read Aloud';
 
 let requestCounter = 0;
 const audioCache = new Map<string, Blob>(); // message id → clip, oldest first
+// Messages whose clip was dropped to stay under the memory cap. ChatGPT can
+// only replay its silent copy of these, so the player says to reload instead.
+const evicted = new Set<string>();
 // The saved message the user last clicked inside, until ChatGPT plays audio,
 // a request goes out, or the window expires
 let armed: { messageId: string; at: number } | null = null;
@@ -70,11 +73,13 @@ function cacheClip(messageId: string, blob: Blob): void {
     cachedBytes -= previous.size;
   }
   audioCache.set(messageId, blob);
+  evicted.delete(messageId);
   cachedBytes += blob.size;
   // Map iterates in insertion order, so the first key is the least recently used
   while (audioCache.size > 1 && cachedBytes > MAX_CACHED_BYTES) {
     const [oldestId, oldest] = audioCache.entries().next().value as [string, Blob];
     audioCache.delete(oldestId);
+    evicted.add(oldestId);
     cachedBytes -= oldest.size;
   }
 }
@@ -105,7 +110,11 @@ function messageIdNear(button: Element): string | null {
 // Messages carry no URL: the synthesize URL holds conversation and message ids
 // the content script doesn't need
 function postToContentScript(
-  type: 'SYNTHESIZE_REQUEST_INTERCEPTED' | 'SYNTHESIZE_REQUEST_COMPLETED' | 'SYNTHESIZE_REQUEST_FAILED',
+  type:
+    | 'SYNTHESIZE_REQUEST_INTERCEPTED'
+    | 'SYNTHESIZE_REQUEST_COMPLETED'
+    | 'SYNTHESIZE_REQUEST_FAILED'
+    | 'REPLAY_UNAVAILABLE',
   requestId: string,
   extra: Record<string, unknown> = {},
 ): void {
@@ -169,6 +178,13 @@ function setNeutralMediaTitle(): void {
   }
 }
 
+// ChatGPT replayed a message whose clip we dropped: only silence would play
+function reportEvicted(): void {
+  const requestId = `ra-${++requestCounter}`;
+  latestRequestId = requestId;
+  postToContentScript('REPLAY_UNAVAILABLE', requestId);
+}
+
 // Plays a clip we already have, announcing it to the content script exactly
 // like a fresh download so the player UI binds the same way
 function replayFromCache(messageId: string): void {
@@ -206,11 +222,11 @@ document.addEventListener(
   'click',
   (event) => {
     armed = null;
-    if (audioCache.size === 0) return;
+    if (audioCache.size === 0 && evicted.size === 0) return;
     const button = (event.target as Element | null)?.closest?.('button');
     if (!button) return;
     const messageId = messageIdNear(button);
-    if (messageId && audioCache.has(messageId)) armed = { messageId, at: Date.now() };
+    if (messageId && (audioCache.has(messageId) || evicted.has(messageId))) armed = { messageId, at: Date.now() };
   },
   { capture: true, passive: true },
 );
@@ -226,7 +242,8 @@ HTMLMediaElement.prototype.play = function (this: HTMLMediaElement): Promise<voi
     try {
       // Skip video and live streams (voice mode uses srcObject)
       if (this.tagName === 'AUDIO' && !this.srcObject && Date.now() - at <= ARM_WINDOW_MS) {
-        replayFromCache(messageId);
+        if (audioCache.has(messageId)) replayFromCache(messageId);
+        else reportEvicted();
       }
     } catch {
       // Never let our replay break ChatGPT's own playback

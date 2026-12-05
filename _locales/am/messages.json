@@ -143,5 +143,9 @@
   "pPaused": {
     "message": "ድምፅ ቆሟል",
     "description": "Player UI. English: Audio is paused"
+  },
+  "pReplayUnavailable": {
+    "message": "ይህ ቅንጥብ ከአሁን በኋላ በማህደረ ትውስታ ውስጥ የለም። እንደገና ለመስማት ገጹን ዳግም ይጫኑ።",
+    "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   }
 }

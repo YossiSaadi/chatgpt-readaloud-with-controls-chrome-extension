@@ -16,6 +16,7 @@ interface SynthesizeMessage {
   type:
     | 'SYNTHESIZE_REQUEST_INTERCEPTED'
     | 'SYNTHESIZE_REQUEST_COMPLETED'
+    | 'REPLAY_UNAVAILABLE'
     | 'SYNTHESIZE_REQUEST_FAILED';
   requestId: string;
   statusCode?: number;
@@ -256,6 +257,14 @@ class ChatGPTReadAloudController {
       debugLog('[ChatGPT Read Aloud Controller]: Received message:', message.type);
 
       switch (message.type) {
+        case 'REPLAY_UNAVAILABLE':
+          this.resetToInitialState();
+          this.showPlayerDisabled();
+          this.handleAudioError(
+            t('pReplayUnavailable', 'This clip is no longer in memory. Reload the page to hear it again.'),
+          );
+          break;
+
         case 'SYNTHESIZE_REQUEST_INTERCEPTED':
           // The user clicked "Read aloud": show the player right away in a
           // disabled state until the clip has downloaded

@@ -143,5 +143,9 @@
   "pPaused": {
     "message": "音频已暂停",
     "description": "Player UI. English: Audio is paused"
+  },
+  "pReplayUnavailable": {
+    "message": "此片段已不在内存中。请重新加载页面以再次收听。",
+    "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   }
 }

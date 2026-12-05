@@ -143,5 +143,9 @@
   "pPaused": {
     "message": "ஆடியோ இடைநிறுத்தப்பட்டுள்ளது",
     "description": "Player UI. English: Audio is paused"
+  },
+  "pReplayUnavailable": {
+    "message": "இந்தக் கிளிப் இனி நினைவகத்தில் இல்லை. மீண்டும் கேட்கப் பக்கத்தை மீண்டும் ஏற்றவும்.",
+    "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   }
 }
