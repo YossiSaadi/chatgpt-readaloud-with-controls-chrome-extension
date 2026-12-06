@@ -426,6 +426,17 @@ class ChatGPTReadAloudController {
   // Where keyboard focus sat before the player pulled it in, so closing or a
   // clip ending can hand it back (RT-82)
   private focusReturnTarget: HTMLElement | null = null;
+  // The last input the user made anywhere on the page. :focus-visible is
+  // unreliable for the fold decision (Chrome keeps it on after a mouse-opened
+  // menu or a lone Shift), so we track modality ourselves (RT-65).
+  private lastInputModality: 'pointer' | 'keyboard' = 'pointer';
+  // Set while we move focus into the player ourselves, so that programmatic
+  // open-focus does not read as the user keyboard-focusing the pill (RT-65)
+  private movingFocusIn = false;
+  // The position the user dragged the pill to, kept separate from the live
+  // (possibly viewport-clamped) position so growing the window back restores
+  // where they put it rather than the shrunk-in spot (RT-83).
+  private intendedPosition: { left: number; top: number } | null = null;
   private collapseTimer: number | null = null;
   // Where phrases begin in the current clip (ends of its pauses), for skips
   private phraseStarts: number[] = [];
@@ -779,7 +790,7 @@ class ChatGPTReadAloudController {
     warn('continuous listening: the next reply did not start (ChatGPT may have changed its Read aloud button)');
     this.handleAudioError(t('pContinuousStopped', "Couldn't start the next reply. Continuous listening stopped."));
     setTimeout(() => {
-      if (this.audioPlayer === boundAudio && boundAudio.ended) this.stopAudio();
+      if (this.audioPlayer === boundAudio && boundAudio.ended) this.stopAudio(true);
     }, NOTICE_MS);
   }
 
@@ -925,7 +936,7 @@ class ChatGPTReadAloudController {
           () => {
             if (this.audioPlayer !== boundAudio || !boundAudio.ended) return;
             if (continued) this.advanceFailed(boundAudio);
-            else this.stopAudio();
+            else this.stopAudio(true);
           },
           continued ? ADVANCE_TIMEOUT_MS : 1000,
         );
@@ -1388,7 +1399,7 @@ class ChatGPTReadAloudController {
         justify-content: center;
         gap: 10px;
         padding: 6px 0 0;
-        color: #e2e8f0; /* 5.3:1 over the glass on a white page */
+        color: #e2e8f0; /* ~5.17:1 over the glass on a white page */
         font-size: 12px;
       }
 
@@ -1689,7 +1700,7 @@ class ChatGPTReadAloudController {
         gap: 10px;
         margin-top: 12px;
         font-size: 12px;
-        color: #e2e8f0; /* 5.3:1 over the glass on a white page (RT-93) */
+        color: #e2e8f0; /* ~5.17:1 over the glass on a white page (RT-93) */
       }
 
       #custom-chatgpt-audio-player .rating-prompt[hidden] {
@@ -1710,7 +1721,7 @@ class ChatGPTReadAloudController {
         background: none;
         border: none;
         padding: 0;
-        color: #e2e8f0; /* 5.3:1 over the glass on a white page */
+        color: #e2e8f0; /* ~5.17:1 over the glass on a white page */
         font-size: 12px;
         text-decoration: underline;
         cursor: pointer;
@@ -1873,7 +1884,7 @@ class ChatGPTReadAloudController {
 
       #custom-chatgpt-audio-player .progress-fill {
         height: 100%;
-        background: #34d399; /* 3.7:1 over the glass on a white page (RT-93) */
+        background: #34d399; /* ~3.32:1 over the glass on a white page (RT-93) */
         border-radius: 3px;
         width: 0%;
         transition: width 0.1s;
@@ -2051,7 +2062,7 @@ class ChatGPTReadAloudController {
       }
 
       #custom-chatgpt-audio-player .ring-fill {
-        stroke: #34d399; /* 3.7:1 over the glass on a white page */
+        stroke: #34d399; /* ~3.32:1 over the glass on a white page */
         stroke-linecap: round;
         stroke-dasharray: 125.66;
         stroke-dashoffset: 125.66;
@@ -2116,7 +2127,7 @@ class ChatGPTReadAloudController {
         opacity: 0;
         overflow: clip;
         font-size: 11px;
-        color: #cbccce; /* was #9b9b9b (~2.4:1); now ~4.6:1 over the glass (RT-93) */
+        color: #e5e5e5; /* was #9b9b9b (~2.4:1); matches the times now (RT-93) */
         transition: max-width 0.36s var(--ra-ease), opacity 0.2s ease, margin 0.36s var(--ra-ease);
       }
 
@@ -2273,8 +2284,11 @@ class ChatGPTReadAloudController {
       }
 
       /* Responsive pill. Under ~720px the Autoplay chip drops to its icon (its
-         accessible name stays on the button); under ~480px the progress row
-         wraps to a second line so nothing is drawn outside the glass (RT-63). */
+         accessible name stays on the button); under ~600px the progress row
+         wraps to a second line so nothing is drawn outside the glass — even
+         with a long time ("1:23:45") and speed ("1.25x") the one-row pill is
+         ~535px, so Close is off-screen between ~481–548px without the wrap
+         (RT-63). */
       @media (max-width: 720px) {
         /* Autoplay keeps its button (and accessible name) but drops to the
            icon; the bar narrows — both shrink the pill's natural width so it
@@ -2291,7 +2305,7 @@ class ChatGPTReadAloudController {
         }
       }
 
-      @media (max-width: 480px) {
+      @media (max-width: 600px) {
         #custom-chatgpt-audio-player .player-row {
           flex-wrap: wrap;
           justify-content: center;
@@ -2318,39 +2332,36 @@ class ChatGPTReadAloudController {
         flex-wrap: nowrap;
       }
 
-      /* Windows High Contrast / forced-colors: the backdrop-filter glass and
-         translucent fills are dropped by the OS, so pin readable system colours
-         and keep the pill, the play affordance and focus visible (RT-77) */
+      /* Windows High Contrast / forced-colors: let the OS recolour the glass
+         and text to the user's scheme (we do NOT opt the whole player out).
+         Keep a border so the pill reads as one surface, and opt out only the
+         parts whose meaning is carried by a fill the OS would otherwise flatten
+         to a single system colour: the progress track vs fill, the ring, and
+         the on-state chips (RT-77). */
       @media (forced-colors: active) {
         #custom-chatgpt-audio-player {
-          forced-color-adjust: none;
-          background: Canvas;
-          color: CanvasText;
           border: 1px solid CanvasText;
-          backdrop-filter: none;
         }
-        #custom-chatgpt-audio-player .play-pause-button,
-        #custom-chatgpt-audio-player .play-pause-button.paused {
-          background: ButtonFace;
-          color: ButtonText;
-          border: 1px solid ButtonText;
+        /* Played vs remaining must stay distinguishable */
+        #custom-chatgpt-audio-player .progress-track,
+        #custom-chatgpt-audio-player .ring-track {
+          forced-color-adjust: none;
+          background: GrayText;
+          stroke: GrayText;
         }
-        #custom-chatgpt-audio-player .ring-fill,
         #custom-chatgpt-audio-player .progress-fill,
-        #custom-chatgpt-audio-player .progress-handle {
+        #custom-chatgpt-audio-player .progress-handle,
+        #custom-chatgpt-audio-player .ring-fill {
+          forced-color-adjust: none;
           background: Highlight;
           stroke: Highlight;
         }
+        /* On-state chips (Autoplay / Follow) must still look "on" */
         #custom-chatgpt-audio-player .continuous-button[aria-pressed='true'],
         #custom-chatgpt-audio-player .follow-button[aria-pressed='true'] {
-          background: Highlight;
-          color: HighlightText;
-        }
-        #custom-chatgpt-audio-player button:focus-visible,
-        #custom-chatgpt-audio-player input:focus-visible,
-        #custom-chatgpt-audio-player .progress-bar:focus-visible,
-        #custom-chatgpt-audio-player .speed-selector:focus-within {
-          outline: 2px solid Highlight;
+          forced-color-adjust: none;
+          background: SelectedItem;
+          color: SelectedItemText;
         }
       }
 
@@ -2361,6 +2372,7 @@ class ChatGPTReadAloudController {
       }
 
       #custom-chatgpt-audio-player .follow-button {
+        position: relative;
         width: 30px;
         height: 30px;
         display: inline-flex;
@@ -2375,11 +2387,23 @@ class ChatGPTReadAloudController {
         background: rgba(255, 255, 255, 0.1);
       }
 
-      /* On: a tinted fill as well as a colour shift, so it never reads as
-         on/off by hue alone (RT-93) */
+      /* On: a tinted fill and a colour shift, plus an underline bar (a shape
+         cue, so the state never rests on colour alone) (RT-93) */
       #custom-chatgpt-audio-player .follow-button[aria-pressed='true'] {
         background: rgba(16, 163, 127, 0.22);
         color: #b6f5dd;
+      }
+
+      #custom-chatgpt-audio-player .follow-button[aria-pressed='true']::after {
+        content: '';
+        position: absolute;
+        bottom: 4px;
+        left: 50%;
+        transform: translateX(-50%);
+        width: 12px;
+        height: 2px;
+        border-radius: 1px;
+        background: currentColor;
       }
 
       #custom-chatgpt-audio-player .follow-button[aria-pressed='true']:hover {
@@ -2474,21 +2498,56 @@ class ChatGPTReadAloudController {
       this.pointerDown = true;
       window.addEventListener('pointerup', () => (this.pointerDown = false), { once: true });
     });
-    // Any keyboard focus inside the pill grows it back — including the play
-    // button, so a keyboard user who lands on the folded pill sees the rest
-    // (RT-65, matching the README's claim). A programmatic open-focus is not
-    // :focus-visible, so it does not count.
-    ui.addEventListener('focusin', (e) => {
-      const target = e.target as HTMLElement;
-      if (target.matches?.(':focus-visible')) this.expand();
+    // Track how the user last interacted, to tell a keyboard user (who should
+    // keep the pill open) from a mouse user whose click merely left focus on a
+    // control (RT-65). Capture + passive so we never interfere with the page.
+    document.addEventListener('pointerdown', () => (this.lastInputModality = 'pointer'), {
+      capture: true,
+      passive: true,
+    });
+    document.addEventListener(
+      'keydown',
+      (e) => {
+        const key = (e as KeyboardEvent).key;
+        // A lone modifier (e.g. Shift to type a capital) is not navigation
+        if (key !== 'Shift' && key !== 'Control' && key !== 'Alt' && key !== 'Meta') {
+          this.lastInputModality = 'keyboard';
+        }
+      },
+      { capture: true, passive: true },
+    );
+
+    // A keyboard user arriving on the folded pill (focus lands on play, the one
+    // control still visible) grows it back — but our own open-focus must not
+    // (RT-65, matching the README's claim).
+    ui.addEventListener('focusin', () => {
+      if (this.movingFocusIn) return;
+      if (this.lastInputModality === 'keyboard') this.expand();
+    });
+    // Once focus is inside, any key unfolds and restarts the idle timer, so
+    // Tab from the folded play button lands on the first real control
+    // (skip-backward) rather than skipping the inert, hidden ones.
+    ui.addEventListener('keydown', () => {
+      this.expand();
+      this.scheduleCollapse();
     });
     ui.addEventListener('focusout', (e) => {
       if (!ui.contains(e.relatedTarget as Node | null)) this.scheduleCollapse();
     });
 
     // A dragged pill is re-clamped if the window shrinks, so it never ends up
-    // off-screen (RT-83)
-    window.addEventListener('resize', () => this.clampToViewport());
+    // off-screen (RT-83). Only while open, and only writing when it changes.
+    window.addEventListener('resize', () => {
+      if (this.playerUI?.classList.contains('visible')) this.clampToViewport();
+    });
+    // The pill's own width changes (fold <-> full over 0.42s, or a responsive
+    // breakpoint) also need a re-clamp, measured against the real current
+    // width rather than the mid-animation one (RT-83).
+    if (typeof ResizeObserver !== 'undefined') {
+      new ResizeObserver(() => {
+        if (this.playerUI?.classList.contains('visible')) this.clampToViewport();
+      }).observe(ui);
+    }
 
     // Close button
     const closeButton = this.playerUI.querySelector('.close-button');
@@ -2720,6 +2779,13 @@ class ChatGPTReadAloudController {
       document.removeEventListener('pointermove', onMouseMove);
       document.removeEventListener('pointerup', onMouseUp);
       this.playerUI?.classList.remove('dragging');
+      // Where they dropped it is the new intended position (RT-83)
+      if (this.playerUI) {
+        this.intendedPosition = {
+          left: parseFloat(this.playerUI.style.left) || 0,
+          top: parseFloat(this.playerUI.style.top) || 0,
+        };
+      }
       this.savePlayerGeometry();
     };
 
@@ -2773,6 +2839,7 @@ class ChatGPTReadAloudController {
 
     if (Number.isFinite(geometry.left) && Number.isFinite(geometry.top)) {
       this.playerUI.classList.add('positioned');
+      this.intendedPosition = { left: geometry.left!, top: geometry.top! };
       this.playerUI.style.left = `${geometry.left}px`;
       this.playerUI.style.top = `${geometry.top}px`;
       // Clamp to the current viewport in case it shrank since last session
@@ -2791,10 +2858,19 @@ class ChatGPTReadAloudController {
     const rect = ui.getBoundingClientRect();
     const width = rect.width || 440;
     const height = rect.height || 60;
-    const left = Math.max(0, Math.min(parseFloat(ui.style.left) || 0, Math.max(0, window.innerWidth - width)));
-    const top = Math.max(0, Math.min(parseFloat(ui.style.top) || 0, Math.max(0, window.innerHeight - height)));
-    ui.style.left = `${left}px`;
-    ui.style.top = `${top}px`;
+    // Clamp from the intended (dragged) position, not the live one, so a window
+    // that grows back moves the pill back toward where the user put it instead
+    // of leaving it where a shrink pinned it (RT-83).
+    const base = this.intendedPosition ?? {
+      left: parseFloat(ui.style.left) || 0,
+      top: parseFloat(ui.style.top) || 0,
+    };
+    const left = Math.max(0, Math.min(base.left, Math.max(0, window.innerWidth - width)));
+    const top = Math.max(0, Math.min(base.top, Math.max(0, window.innerHeight - height)));
+    // Write only when it actually changes — the pill's own size change fires
+    // the ResizeObserver, and rewriting an identical value would be churn.
+    if (`${left}px` !== ui.style.left) ui.style.left = `${left}px`;
+    if (`${top}px` !== ui.style.top) ui.style.top = `${top}px`;
   }
 
   private showPlayer(): void {
@@ -2837,6 +2913,9 @@ class ChatGPTReadAloudController {
   private focusPlayButton(): void {
     const token = ++this.focusToken;
     if (this.autoAdvancing) return; // decided now: the flag clears once the clip binds
+    // Captured now, while the clip is still the user's own action, not 100 ms
+    // later when the pointer/keyboard state may have changed (RT-82).
+    const openModality = this.lastInputModality;
     setTimeout(() => {
       if (token !== this.focusToken) return;
       const active = document.activeElement as HTMLElement | null;
@@ -2845,16 +2924,27 @@ class ChatGPTReadAloudController {
         active?.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])') ||
         active?.closest('[contenteditable]:not([contenteditable="false"])');
       if (typing) return;
-      // Remember where focus was so closing can hand it back (RT-82). Only
-      // when it was outside the player — don't overwrite it with our own
-      // controls on a re-show.
-      if (active && !this.playerUI?.contains(active)) this.focusReturnTarget = active;
-      (this.playerUI?.querySelector('.play-pause-button') as HTMLElement | null)?.focus();
+      // Remember where focus was so closing can hand it back (RT-82) — only for
+      // a keyboard user (restoring a mouse user's focus would scroll ChatGPT to
+      // the reply), only when it was outside the player, and only a live node.
+      if (openModality === 'keyboard' && active && !this.playerUI?.contains(active)) {
+        this.focusReturnTarget = active;
+      }
+      // Our own move: must not read as the user keyboard-focusing the pill, and
+      // preventScroll since the play button is in a fixed overlay anyway.
+      this.movingFocusIn = true;
+      (this.playerUI?.querySelector('.play-pause-button') as HTMLElement | null)?.focus({ preventScroll: true });
+      this.movingFocusIn = false;
     }, 100); // after the entry animation starts
   }
 
-  private hidePlayer(): void {
+  // auto: an automatic close (a clip ending), where focus is restored quietly
+  // so ChatGPT is never scrolled without the user asking (RT-82)
+  private hidePlayer(auto = false): void {
     if (this.playerUI) {
+      // A pending open-focus belongs to a player that is now closing; cancel it
+      // so it can't refocus play or record a stale return target (RT-82)
+      this.focusToken++;
       // Out of the tab order and the accessibility tree while closed
       const focusWasInside = this.playerUI.contains(document.activeElement);
       if (focusWasInside) (document.activeElement as HTMLElement).blur();
@@ -2866,10 +2956,10 @@ class ChatGPTReadAloudController {
       this.collapseTimer = null;
       // Hand keyboard focus back to where it was before the player took it
       // (Escape, Close, or the auto-close after a clip ends) so the next Tab
-      // resumes from the reply, not the top of the page (RT-82). Only when
-      // focus was actually inside the player, and only to a live element.
+      // resumes from the reply, not the top of the page (RT-82). A mouse open
+      // never set a target, so a pointer close keeps the plain blur above.
       if (focusWasInside && this.focusReturnTarget?.isConnected) {
-        this.focusReturnTarget.focus();
+        this.focusReturnTarget.focus({ preventScroll: auto });
       }
       this.focusReturnTarget = null;
       debugLog('[ChatGPT Read Aloud Controller]: Hiding player with animation');
@@ -2887,8 +2977,9 @@ class ChatGPTReadAloudController {
     if (!this.playerUI?.classList.contains('mini')) return;
     this.playerUI.classList.remove('mini');
     this.setFoldedInert(false);
-    // Growing back to the full pill makes it wider; keep it on-screen (RT-83)
-    this.clampToViewport();
+    // The pill grows back over a 0.42s width animation; the ResizeObserver
+    // re-clamps against the real width at each step, so we don't clamp here
+    // against the still-mini width (RT-83).
   }
 
   private scheduleCollapse(): void {
@@ -2905,12 +2996,17 @@ class ChatGPTReadAloudController {
     const ui = this.playerUI;
     if (!ui || !ui.classList.contains('visible') || ui.classList.contains('disabled')) return;
     if (this.currentState.isLoading || this.currentState.hasError || !this.audioPlayer) return;
-    // Never fold while keyboard focus is anywhere inside the pill — folding
-    // would make the focused (or next) control inert and unreachable (RT-65).
-    // A programmatic open-focus on play is not :focus-visible, so the pill
-    // still folds when a mouse user leaves it alone.
-    const usingKeyboard = !!ui.querySelector(':focus-visible');
-    if (ui.matches(':hover') || usingKeyboard || this.pointerDown || ui.querySelector('.speed-selector.open')) return;
+    // Never fold while a keyboard user is on a real control — folding would
+    // make it (or the next control) inert and unreachable (RT-65). The play
+    // button is excluded: it stays visible when folded, and our open-focus
+    // leaves it there, so a mouse-opened clip still folds when left alone.
+    const active = document.activeElement as HTMLElement | null;
+    const keyboardOnControl =
+      this.lastInputModality === 'keyboard' &&
+      !!active &&
+      ui.contains(active) &&
+      !active.matches('.play-pause-button');
+    if (ui.matches(':hover') || keyboardOnControl || this.pointerDown || ui.querySelector('.speed-selector.open')) return;
     ui.classList.add('mini');
     this.setFoldedInert(true);
   }
@@ -2940,7 +3036,9 @@ class ChatGPTReadAloudController {
     }
   }
 
-  private stopAudio(): void {
+  // auto: the clip ended on its own (not a user Close/Escape); focus is
+  // handed back quietly, without scrolling ChatGPT (RT-82)
+  private stopAudio(auto = false): void {
     this.clearSentenceHighlight();
     debugLog('[ChatGPT Read Aloud Controller]: Stopping audio and resetting player');
 
@@ -2969,7 +3067,7 @@ class ChatGPTReadAloudController {
 
     this.updatePlayPauseButton();
     this.updateTimeDisplay();
-    this.hidePlayer();
+    this.hidePlayer(auto);
 
     this.cleanupAudioResources();
     this.unbindMediaSession(true);
