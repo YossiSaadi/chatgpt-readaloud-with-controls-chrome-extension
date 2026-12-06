@@ -54,7 +54,7 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext } = {}) {
   }
   const clock = { now: 0 };
   vm.runInNewContext(code, {
-    window, document, URL: TestURL, Response, Uint8Array, Float32Array, Blob, atob, exports: {}, MediaSource, OfflineAudioContext,
+    window, document, URL: TestURL, Response, Request, AbortController, DOMException, Uint8Array, Float32Array, Blob, atob, exports: {}, MediaSource, OfflineAudioContext,
     console: { warn: () => {}, log: () => {} }, setTimeout,
     HTMLMediaElement: TestMediaElement, Date: { now: () => clock.now },
     navigator: { mediaSession },
@@ -587,4 +587,59 @@ test('a replay from memory also goes through MediaSource (exact seeking), announ
   assert.ok(mse.sources[1].ended);
   assert.match(app.elements[0].dataset.downloadUrl, /^blob:/);
   assert.equal(app.elements[0].dataset.streaming, undefined);
+});
+
+test('if streaming fails after the download finished, the same element plays the full clip', async () => {
+  const mse = fakeMediaSource();
+  const app = loadInterceptor(async () => streamedResponse(adts(300, 200)), mse);
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  const audio = app.elements[0];
+  const played = app.titlesAtPlay.length;
+  // a late decode/quota error from the source buffer
+  (mse.sources[0].buffer.listeners.error ?? []).forEach((f) => f());
+  assert.equal(audio.src, audio.dataset.downloadUrl, 'switched to the full clip');
+  assert.ok(app.titlesAtPlay.length > played || audio.paused === false, 'keeps playing');
+});
+
+// A response whose body follows the signal it was fetched with
+function abortableResponse(signal, pieces = 4) {
+  let i = 0;
+  const body = new ReadableStream({
+    start(controller) { signal?.addEventListener('abort', () => controller.error(new DOMException('Aborted', 'AbortError'))); },
+    async pull(controller) {
+      await new Promise((r) => setTimeout(r, 5));
+      if (i++ < pieces) controller.enqueue(new Uint8Array([1, 2, 3]));
+      else controller.close();
+    },
+  });
+  return new Response(body, { headers: { 'content-type': 'audio/aac' } });
+}
+
+test('switching chats cancels ChatGPT\'s request but our download keeps going (audio keeps playing)', async () => {
+  const app = loadInterceptor(async (url, init) => abortableResponse(init?.signal));
+  app.window.location.pathname = '/c/one';
+  const caller = new AbortController();
+  const chatGPT = app.window.fetch(synthesizeUrl('m1'), { signal: caller.signal });
+  await new Promise((r) => setTimeout(r, 8));
+  app.window.location.pathname = '/c/two'; // the user switched chats
+  caller.abort();
+  await assert.rejects(chatGPT, (e) => e.name === 'AbortError', 'ChatGPT gets its cancel');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(types(app.messages), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
+  assert.equal(app.elements.length, 1, 'the clip still plays');
+});
+
+test('ChatGPT\'s own Stop on the same page still cancels the download', async () => {
+  const app = loadInterceptor(async (url, init) => abortableResponse(init?.signal));
+  app.window.location.pathname = '/c/one';
+  const caller = new AbortController();
+  const chatGPT = app.window.fetch(synthesizeUrl('m1'), { signal: caller.signal });
+  await new Promise((r) => setTimeout(r, 8));
+  caller.abort();
+  await assert.rejects(chatGPT, (e) => e.name === 'AbortError');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(types(app.messages).at(-1), 'SYNTHESIZE_REQUEST_FAILED');
+  assert.equal(app.messages.at(-1).aborted, true);
+  assert.equal(app.elements.length, 0);
 });

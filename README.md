@@ -322,6 +322,7 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 
 ### v1.6.0 (Latest)
 
+- Audio keeps playing when you switch chats while a clip is still downloading (ChatGPT's own Stop still stops it).
 - Seek by text: Alt+click (Option+click on Mac) a sentence in the reply being read to play from there, and follow along as the current sentence is highlighted. While Alt/Option is held, the sentence under the pointer is previewed. Off for replies with code, tables or math, where the spoken words differ too much from the text. A Follow along toggle in the player (on by default) turns it all off.
 - Smarter skipping: −10 / +10 land at the start of a phrase (found from the pauses in the audio) instead of mid-word.
 - Audio starts right away: playback begins as the audio arrives, instead of after the whole clip has downloaded (seeking and download unlock once it has).
@@ -333,9 +334,9 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 - Continuous listening only follows ChatGPT's own Read aloud (never a Copy or feedback button), works if Read aloud moves into the "More actions" menu, survives ChatGPT re-drawing the page, and says so if the next reply can't start.
 - Replay works when Read aloud is a menu item too.
 - A shortcut can no longer act in two ChatGPT tabs at once.
-- The player's styles can no longer touch ChatGPT's own buttons; progress and controls stay left-to-right in Hebrew, Arabic and Persian; the speed menu opens upward near the bottom of the window; the player closes with Escape and fits narrow windows; better contrast on the light theme.
+- The player's styles can no longer touch ChatGPT's own buttons; progress and controls stay left-to-right in Hebrew, Arabic and Persian; the speed menu opens upward near the bottom of the window; the player closes with Escape; better contrast on the light theme.
 - Diagnostics: warnings in the page console when ChatGPT changes something the extension relies on; verbose logs with `localStorage['chatgpt-read-aloud-controls:debug'] = '1'`.
-- **Continuous listening**: turn on the ≡▶ button in the player and, when a reply finishes, the next reply starts by itself — a long chat plays like an audiobook. Off by default; your choice is remembered.
+- **Continuous listening**: turn on the Autoplay switch in the player and, when a reply finishes, the next reply starts by itself — a long chat plays like an audiobook. Off by default; your choice is remembered.
 - Speed and volume (and mute) are remembered for the next clip.
 - Faster speeds: 2.5x and 3x.
 - Read aloud on a message whose audio was dropped from memory (after about 48 MB of clips) now says to reload the page, instead of silently playing nothing.

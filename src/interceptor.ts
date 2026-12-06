@@ -174,6 +174,7 @@ const STREAM_TYPE = 'audio/aac';
 // An ADTS frame is a few hundred bytes; this much without one means the
 // stream isn't ADTS
 const MAX_UNFRAMED_BYTES = 64 * 1024;
+const REPLAY_PIECE_BYTES = 1024 * 1024;
 
 function canStream(contentType: string): boolean {
   try {
@@ -218,12 +219,34 @@ function startStream(requestId: string): ClipStream {
   let failed = false;
   let started = false;
   let ending = false;
+  let fullClip: string | null = null; // the downloaded clip's URL, once finished
   const queue: Uint8Array[] = [];
 
+  // Same element, so the player stays bound: play the full clip from where
+  // the stream was, at the same speed
+  const playFullClip = (url: string): void => {
+    const at = audio.currentTime || 0;
+    const rate = audio.playbackRate;
+    const wasPlaying = started && !audio.paused;
+    URL.revokeObjectURL(audio.src);
+    audio.src = url;
+    audio.addEventListener(
+      'loadedmetadata',
+      () => {
+        audio.currentTime = at;
+        audio.playbackRate = rate; // a new src resets the speed
+      },
+      { once: true },
+    );
+    if (wasPlaying || !started) nativePlay.call(audio).catch(() => {});
+    setNeutralMediaTitle();
+  };
   const fail = (reason: string): void => {
     if (failed) return;
     failed = true;
-    warn(`streaming playback failed (${reason}); the clip will play once downloaded`);
+    warn(`streaming playback failed (${reason}); playing the downloaded clip instead`);
+    // Already downloaded: switch now (otherwise finish() will)
+    if (fullClip && ours()) playFullClip(fullClip);
   };
   const ours = (): boolean => audio.isConnected && latestRequestId === requestId;
   const pump = (): void => {
@@ -288,23 +311,9 @@ function startStream(requestId: string): ClipStream {
     finish(blob) {
       const downloadUrl = URL.createObjectURL(blob);
       audio.dataset.downloadUrl = downloadUrl;
+      fullClip = downloadUrl;
       if (failed && ours()) {
-        // Same element, so the player stays bound: resume where it was
-        const at = audio.currentTime || 0;
-        const rate = audio.playbackRate;
-        const wasPlaying = started && !audio.paused;
-        URL.revokeObjectURL(audio.src);
-        audio.src = downloadUrl;
-        audio.addEventListener(
-          'loadedmetadata',
-          () => {
-            audio.currentTime = at;
-            audio.playbackRate = rate; // a new src resets the speed
-          },
-          { once: true },
-        );
-        if (wasPlaying || !started) nativePlay.call(audio).catch(() => {});
-        setNeutralMediaTitle();
+        playFullClip(downloadUrl);
       } else {
         ending = true;
         pump();
@@ -426,8 +435,15 @@ function replayFromCache(messageId: string): void {
     if (!stream.audio.isConnected) return; // closed or replaced meanwhile
     const bytes = new Uint8Array(buffer);
     const cut = wholeFrames(bytes);
-    if (cut > 0) stream.append(bytes.subarray(0, cut));
-    else stream.abandon('no ADTS frames');
+    if (cut > 0) {
+      // In pieces of whole frames (a single huge append can exceed the
+      // browser's buffer quota)
+      for (let at = 0; at < cut; ) {
+        const piece = wholeFrames(bytes.subarray(at, Math.min(cut, at + REPLAY_PIECE_BYTES))) || cut - at;
+        stream.append(bytes.subarray(at, at + piece));
+        at += piece;
+      }
+    } else stream.abandon('no ADTS frames');
     stream.finish(blob);
     postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, { statusCode: 200 });
     void reportPauses(requestId, blob);
@@ -549,91 +565,118 @@ window.fetch = async function (
   latestRequestId = requestId;
   postToContentScript('SYNTHESIZE_REQUEST_INTERCEPTED', requestId, { fromClick: fromClick(messageId) });
 
-  let response: Response;
-  try {
-    response = await originalFetch.call(this, input, init);
-  } catch (error) {
-    postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, {
-      error: `Audio request failed before downloading: ${String(error)}`,
-      aborted: isAbort(error),
-    });
-    throw error;
-  }
+  // Our download follows ChatGPT's request but not its cancel signal: when
+  // the user switches chats, ChatGPT cancels it, yet the audio (already
+  // playing while it streams in) keeps going, as it does once downloaded.
+  // ChatGPT's own Stop on the same page still cancels it. ChatGPT always
+  // gets the cancel it asked for.
+  const callerSignal = init?.signal ?? (input instanceof Request ? input.signal : null);
+  const ours = new AbortController();
+  const startPage = window.location.pathname;
+  const ourInit: RequestInit = { ...init, signal: ours.signal };
+  const ourInput = input instanceof Request ? new Request(input, { signal: ours.signal }) : input;
+  const callerGone = new Promise<never>((_, reject) => {
+    if (!callerSignal) return;
+    const onAbort = (): void => {
+      if (window.location.pathname === startPage) ours.abort(callerSignal.reason);
+      reject(callerSignal.reason ?? new DOMException('The operation was aborted.', 'AbortError'));
+    };
+    if (callerSignal.aborted) onAbort();
+    else callerSignal.addEventListener('abort', onAbort, { once: true });
+  });
 
-  if (!response.ok || !response.body) {
-    postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, {
-      error: `HTTP ${response.status}`,
-    });
-    return response;
-  }
+  const download = async (): Promise<Response> => {
+    let response: Response;
+    try {
+      response = await originalFetch.call(this, ourInput, ourInit);
+    } catch (error) {
+      postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, {
+        error: `Audio request failed before downloading: ${String(error)}`,
+        aborted: isAbort(error),
+      });
+      throw error;
+    }
 
-  // Only substitute the silent clip for a genuine audio response — anything
-  // else passes through untouched so ChatGPT's own handling is never broken
-  const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
-  if (!contentType.startsWith('audio/')) {
-    postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, {
-      error: `Unexpected content-type: ${contentType || '(none)'}`,
-    });
-    return response;
-  }
+    if (!response.ok || !response.body) {
+      postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, {
+        error: `HTTP ${response.status}`,
+      });
+      return response;
+    }
 
-  let stream: ClipStream | null = null;
-  try {
-    // Do not let the caller finish its silent playback while we still need
-    // the original response stream. Its playback cleanup can abort the shared
-    // request signal, which would cut off our download too.
-    let blob: Blob;
-    if (canStream(contentType) && requestId === latestRequestId) {
-      stream = startStream(requestId);
-      const chunks: Uint8Array[] = [];
-      const reader = response.body.getReader();
-      let carry = new Uint8Array(0);
-      let streaming = true;
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        chunks.push(value);
-        if (!streaming) continue;
-        const bytes = new Uint8Array(carry.length + value.length);
-        bytes.set(carry);
-        bytes.set(value, carry.length);
-        const cut = wholeFrames(bytes);
-        carry = bytes.slice(cut);
-        if (cut > 0) streaming = stream.append(bytes.subarray(0, cut));
-        // Not ADTS after all: stop trying (the full clip plays once downloaded)
-        else if (carry.length > MAX_UNFRAMED_BYTES) {
-          stream.abandon('no ADTS frames');
-          streaming = false;
+    // Only substitute the silent clip for a genuine audio response — anything
+    // else passes through untouched so ChatGPT's own handling is never broken
+    const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
+    if (!contentType.startsWith('audio/')) {
+      postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, {
+        error: `Unexpected content-type: ${contentType || '(none)'}`,
+      });
+      return response;
+    }
+
+    let stream: ClipStream | null = null;
+    try {
+      // Do not let the caller finish its silent playback while we still need
+      // the original response stream. Its playback cleanup can abort the shared
+      // request signal, which would cut off our download too.
+      let blob: Blob;
+      if (canStream(contentType) && requestId === latestRequestId) {
+        stream = startStream(requestId);
+        const chunks: Uint8Array[] = [];
+        const reader = response.body.getReader();
+        let carry = new Uint8Array(0);
+        let streaming = true;
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          if (!streaming) continue;
+          const bytes = new Uint8Array(carry.length + value.length);
+          bytes.set(carry);
+          bytes.set(value, carry.length);
+          const cut = wholeFrames(bytes);
+          carry = bytes.slice(cut);
+          if (cut > 0) streaming = stream.append(bytes.subarray(0, cut));
+          // Not ADTS after all: stop trying (the full clip plays once downloaded)
+          else if (carry.length > MAX_UNFRAMED_BYTES) {
+            stream.abandon('no ADTS frames');
+            streaming = false;
+          }
         }
+        if (streaming && carry.length) stream.append(carry);
+        blob = new Blob(chunks as BlobPart[], { type: contentType });
+      } else {
+        blob = await new Response(response.body).blob();
       }
-      if (streaming && carry.length) stream.append(carry);
-      blob = new Blob(chunks as BlobPart[], { type: contentType });
-    } else {
-      blob = await new Response(response.body).blob();
+      if (messageId) cacheClip(messageId, blob);
+      if (stream) {
+        // Already playing (or closed/replaced meanwhile: then nothing to do)
+        if (stream.audio.isConnected) stream.finish(blob);
+      } else if (requestId === latestRequestId) {
+        // A newer read-aloud started, or the user closed the player, while we
+        // downloaded: keep the clip for replay, but don't play it
+        playBlob(requestId, blob);
+      }
+      postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, {
+        statusCode: response.status,
+      });
+      void reportPauses(requestId, blob);
+    } catch (error) {
+      dropStream(stream);
+      postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, {
+        error: `Audio download interrupted: ${String(error)}`,
+        aborted: isAbort(error),
+      });
+      throw error;
     }
-    if (messageId) cacheClip(messageId, blob);
-    if (stream) {
-      // Already playing (or closed/replaced meanwhile: then nothing to do)
-      if (stream.audio.isConnected) stream.finish(blob);
-    } else if (requestId === latestRequestId) {
-      // A newer read-aloud started, or the user closed the player, while we
-      // downloaded: keep the clip for replay, but don't play it
-      playBlob(requestId, blob);
-    }
-    postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, {
-      statusCode: response.status,
-    });
-    void reportPauses(requestId, blob);
-  } catch (error) {
-    dropStream(stream);
-    postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, {
-      error: `Audio download interrupted: ${String(error)}`,
-      aborted: isAbort(error),
-    });
-    throw error;
-  }
 
-  return silentResponse();
+    return silentResponse();
+  };
+  const work = download();
+  // Whichever settles first answers ChatGPT; the other is still handled
+  work.catch(() => {});
+  callerGone.catch(() => {});
+  return Promise.race([work, callerGone]);
 };
 
 export {};
