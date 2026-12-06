@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ 文をクリックするとそこから再生",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "読み上げ追従：読み上げ中の文をハイライト、Alt+文をクリックでそこへ移動",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ nhấp vào một câu để phát từ đó",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "Đọc theo: tô sáng câu đang đọc, Alt+nhấp vào một câu để chuyển đến đó",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

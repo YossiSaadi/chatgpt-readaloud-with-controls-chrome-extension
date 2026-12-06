@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ кликните на реченицу за пуштање од ње",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "Праћење читања: истиче реченицу која се чита, Alt+кликните на реченицу за скок на њу",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

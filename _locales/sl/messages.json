@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ kliknite poved za predvajanje od tam",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "Sledenje branju: označi poved, ki se bere, Alt+kliknite poved za skok nanjo",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

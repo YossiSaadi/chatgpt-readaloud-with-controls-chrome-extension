@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ तिथून प्ले करण्यासाठी वाक्यावर क्लिक करा",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "सोबत वाचा: वाचले जाणारे वाक्य हायलाइट करते, वाक्यावर जाण्यासाठी Alt+क्लिक करा",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

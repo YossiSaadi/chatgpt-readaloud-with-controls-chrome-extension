@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ সেখান থেকে চালাতে একটি বাক্যে ক্লিক করুন",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "সঙ্গে পড়ুন: যে বাক্যটি পড়া হচ্ছে তা হাইলাইট করে, কোনো বাক্যে যেতে Alt+ক্লিক করুন",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

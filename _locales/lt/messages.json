@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ spustelėkite sakinį, kad leistumėte nuo jo",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "Sekti skaitymą: paryškina skaitomą sakinį, Alt+spustelėkite sakinį, kad peršoktumėte į jį",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

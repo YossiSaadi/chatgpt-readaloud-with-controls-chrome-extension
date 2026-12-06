@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ 點擊句子即可從該處播放",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "跟讀：醒目標示正在朗讀的句子，Alt+點擊句子即可跳至該處",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

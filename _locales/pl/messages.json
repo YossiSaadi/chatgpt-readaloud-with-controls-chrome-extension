@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ kliknij zdanie, aby odtwarzać od niego",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "Śledzenie: wyróżnia czytane zdanie, Alt+kliknij zdanie, aby do niego przejść",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

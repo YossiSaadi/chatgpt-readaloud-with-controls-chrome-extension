@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ i-click ang pangungusap para i-play mula roon",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "Sumabay: i-highlight ang pangungusap na binabasa, Alt+i-click ang pangungusap para tumalon doon",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ dă clic pe o propoziție ca să redai de acolo",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "Urmărește lectura: evidențiază propoziția citită, Alt+dă clic pe o propoziție ca să sari la ea",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

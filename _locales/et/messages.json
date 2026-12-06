@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ klõpsa lausel, et sealt edasi esitada",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "Jälgi lugemist: tõstab esile loetava lause, Alt+klõpsa lausel, et sellele hüpata",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ அங்கிருந்து இயக்க வாக்கியத்தைக் கிளிக் செய்யவும்",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "உடன் படிக்க: படிக்கப்படும் வாக்கியத்தைத் தனிப்படுத்தும், வாக்கியத்துக்குச் செல்ல Alt+கிளிக் செய்யவும்",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

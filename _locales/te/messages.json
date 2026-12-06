@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ అక్కడి నుండి ప్లే చేయడానికి వాక్యాన్ని క్లిక్ చేయండి",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "వెంట చదవండి: చదువుతున్న వాక్యాన్ని హైలైట్ చేస్తుంది, వాక్యానికి వెళ్లడానికి Alt+క్లిక్ చేయండి",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

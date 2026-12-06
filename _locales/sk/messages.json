@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ kliknite na vetu a prehrávanie začne od nej",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "Sledovať čítanie: zvýrazní čítanú vetu, Alt+kliknite na vetu a preskočíte na ňu",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }
