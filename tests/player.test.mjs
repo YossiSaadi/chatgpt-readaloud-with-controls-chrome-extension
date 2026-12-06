@@ -901,6 +901,99 @@ test('a dragged pill is re-clamped into the viewport when the window shrinks', a
   assert.equal(ui.style.left, '600px', 'the saved position is restored when the window grows back');
 });
 
+test('a window resize during a drag keeps the drag position (no stutter)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.loadClip();
+  const ui = app.player();
+  const header = app.$('.player-container');
+  ui.getBoundingClientRect = () => ({ width: 300, height: 50, left: parseFloat(ui.style.left) || 0, top: parseFloat(ui.style.top) || 0 });
+  header.dispatchEvent(new app.window.MouseEvent('pointerdown', { bubbles: true, clientX: 100, clientY: 20 }));
+  app.window.document.dispatchEvent(new app.window.MouseEvent('pointermove', { clientX: 400, clientY: 20 }));
+  assert.ok(ui.classList.contains('dragging'), 'a drag is in progress');
+  const draggedLeft = ui.style.left;
+  assert.equal(draggedLeft, '300px', 'the drag moved it');
+  app.window.innerWidth = 350; // a resize firing mid-drag must not re-clamp
+  app.window.dispatchEvent(new app.window.Event('resize'));
+  assert.equal(ui.style.left, draggedLeft, 'the drag position is kept, not clamped under the pointer');
+});
+
+test('a lone modifier key does not pop the folded pill open', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.loadClip();
+  const ui = app.player();
+  await tick(1700);
+  assert.ok(ui.classList.contains('mini'), 'folded');
+  const play = app.$('.play-pause-button');
+  app.key(play, 'Alt'); // our seek-preview key
+  assert.ok(ui.classList.contains('mini'), 'Alt does not unfold');
+  app.key(play, 'Shift');
+  assert.ok(ui.classList.contains('mini'), 'Shift does not unfold');
+  play.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'c', metaKey: true, bubbles: true }));
+  assert.ok(ui.classList.contains('mini'), 'Cmd+C does not unfold');
+  app.key(play, 'Tab'); // a real navigation key does
+  assert.ok(!ui.classList.contains('mini'), 'Tab unfolds');
+});
+
+test('the forced-colors rules come after the base styles so they win', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const css = [...app.window.document.querySelectorAll('style')]
+    .map((s) => s.textContent)
+    .find((c) => c.includes('forced-colors: active'));
+  const forcedStart = css.indexOf('@media (forced-colors: active)');
+  const firstFollowOn = css.indexOf("follow-button[aria-pressed='true']");
+  assert.ok(firstFollowOn >= 0 && forcedStart >= 0, 'both rules exist');
+  assert.ok(firstFollowOn < forcedStart, 'the base Follow-on rule precedes the forced-colors block');
+});
+
+test('a mouse close of a keyboard-opened clip restores focus without scrolling', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const trigger = app.window.document.createElement('button');
+  app.window.document.body.appendChild(trigger);
+  trigger.focus();
+  keyboardMode(app); // a keyboard open records a return target
+  await app.loadClip();
+  await tick(150);
+  let preventScroll;
+  trigger.focus = (opts) => (preventScroll = opts?.preventScroll);
+  app.window.document.dispatchEvent(new app.window.MouseEvent('pointerdown', { bubbles: true })); // the user reaches for the mouse
+  app.$('.close-button').click();
+  assert.equal(preventScroll, true, 'a pointer close hands focus back quietly');
+});
+
+test("ChatGPT's own Stop restores focus quietly (no scroll)", async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const trigger = app.window.document.createElement('button');
+  app.window.document.body.appendChild(trigger);
+  trigger.focus();
+  keyboardMode(app);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1', { fromClick: true });
+  await tick(150); // the open-focus records trigger as the return target
+  let preventScroll;
+  trigger.focus = (opts) => (preventScroll = opts?.preventScroll);
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { aborted: true }); // ChatGPT Stop
+  assert.equal(preventScroll, true, 'an aborted stop is an automatic close');
+});
+
+test('the speed-selector ring is armed only by keyboard input (no ring for a mouse pick)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.loadClip();
+  // A mouse pick: pointer modality, then focus returns to the speed button
+  app.window.document.dispatchEvent(new app.window.MouseEvent('pointerdown', { bubbles: true }));
+  app.$('.speed-button').dispatchEvent(new app.window.MouseEvent('click', { bubbles: true, detail: 1 }));
+  app.$('.speed-option').dispatchEvent(new app.window.MouseEvent('click', { bubbles: true, detail: 1 }));
+  assert.equal(app.window.document.activeElement, app.$('.speed-button'), 'a mouse pick returns focus to the button');
+  assert.ok(!app.player().classList.contains('ra-keyboard'), 'the ring is not armed for a mouse user');
+  // A keyboard key arms it (so :focus-within shows the ring)
+  app.window.document.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  assert.ok(app.player().classList.contains('ra-keyboard'), 'keyboard input arms the ring');
+});
+
 test('the player declares the language its text is actually in', async (t) => {
   // Strings come back localized (French here), so the lang attribute must
   // match them — not stay the page's language — for screen readers (RT-92)

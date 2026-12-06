@@ -620,8 +620,10 @@ class ChatGPTReadAloudController {
           if (message.requestId !== this.pendingRequestId && !streaming) break;
           debugLog('[ChatGPT Read Aloud Controller]: Request failed:', message.error);
           if (message.aborted) {
-            // ChatGPT's own Stop (or a newer request) cancelled it: not an error
-            this.stopAudio();
+            // ChatGPT's own Stop (or a newer request) cancelled it: not an
+            // error, and not the user closing our player — restore focus
+            // quietly without scrolling the page (RT-82)
+            this.stopAudio(true);
           } else if (streaming) {
             // The stream broke off: the interceptor removed the element
             this.resetToInitialState();
@@ -1508,8 +1510,17 @@ class ChatGPTReadAloudController {
 
       /* Focus ring styles for accessibility */
       #custom-chatgpt-audio-player button:focus-visible,
-      #custom-chatgpt-audio-player input:focus-visible,
-      #custom-chatgpt-audio-player .speed-selector:focus-within {
+      #custom-chatgpt-audio-player input:focus-visible {
+        outline: 2px solid #34d399;
+        outline-offset: 2px;
+        box-shadow: 0 0 0 4px rgba(16, 163, 127, 0.2);
+      }
+
+      /* The speed selector shows a ring when a child is focused, but only for a
+         keyboard user: picking a speed with the mouse returns focus to the
+         button (:focus-within), which must not leave a green box (owner rule,
+         RT-93). .ra-keyboard is set only after keyboard input. */
+      #custom-chatgpt-audio-player.ra-keyboard .speed-selector:focus-within {
         outline: 2px solid #34d399;
         outline-offset: 2px;
         box-shadow: 0 0 0 4px rgba(16, 163, 127, 0.2);
@@ -2332,39 +2343,6 @@ class ChatGPTReadAloudController {
         flex-wrap: nowrap;
       }
 
-      /* Windows High Contrast / forced-colors: let the OS recolour the glass
-         and text to the user's scheme (we do NOT opt the whole player out).
-         Keep a border so the pill reads as one surface, and opt out only the
-         parts whose meaning is carried by a fill the OS would otherwise flatten
-         to a single system colour: the progress track vs fill, the ring, and
-         the on-state chips (RT-77). */
-      @media (forced-colors: active) {
-        #custom-chatgpt-audio-player {
-          border: 1px solid CanvasText;
-        }
-        /* Played vs remaining must stay distinguishable */
-        #custom-chatgpt-audio-player .progress-track,
-        #custom-chatgpt-audio-player .ring-track {
-          forced-color-adjust: none;
-          background: GrayText;
-          stroke: GrayText;
-        }
-        #custom-chatgpt-audio-player .progress-fill,
-        #custom-chatgpt-audio-player .progress-handle,
-        #custom-chatgpt-audio-player .ring-fill {
-          forced-color-adjust: none;
-          background: Highlight;
-          stroke: Highlight;
-        }
-        /* On-state chips (Autoplay / Follow) must still look "on" */
-        #custom-chatgpt-audio-player .continuous-button[aria-pressed='true'],
-        #custom-chatgpt-audio-player .follow-button[aria-pressed='true'] {
-          forced-color-adjust: none;
-          background: SelectedItem;
-          color: SelectedItemText;
-        }
-      }
-
       /* The sentence being read, in the reply itself (CSS Custom Highlight
          API: nothing is added to ChatGPT's page) */
       ::highlight(chatgpt-ra-sentence) {
@@ -2415,6 +2393,37 @@ class ChatGPTReadAloudController {
         background-color: rgba(16, 163, 127, 0.12);
         text-decoration: underline 2px rgba(16, 163, 127, 0.9);
         text-underline-offset: 3px;
+      }
+
+      /* Windows High Contrast / forced-colors: let the OS recolour the glass
+         and text; opt out only the parts whose meaning is a fill the OS would
+         flatten to one system colour. Placed LAST so these equal-specificity
+         rules win over the base on-state colours (e.g. Follow "on") (RT-77). */
+      @media (forced-colors: active) {
+        #custom-chatgpt-audio-player {
+          border: 1px solid CanvasText;
+        }
+        /* Played vs remaining must stay distinguishable */
+        #custom-chatgpt-audio-player .progress-track,
+        #custom-chatgpt-audio-player .ring-track {
+          forced-color-adjust: none;
+          background: GrayText;
+          stroke: GrayText;
+        }
+        #custom-chatgpt-audio-player .progress-fill,
+        #custom-chatgpt-audio-player .progress-handle,
+        #custom-chatgpt-audio-player .ring-fill {
+          forced-color-adjust: none;
+          background: Highlight;
+          stroke: Highlight;
+        }
+        /* On-state chips (Autoplay / Follow) must still look "on" */
+        #custom-chatgpt-audio-player .continuous-button[aria-pressed='true'],
+        #custom-chatgpt-audio-player .follow-button[aria-pressed='true'] {
+          forced-color-adjust: none;
+          background: SelectedItem;
+          color: SelectedItemText;
+        }
       }
 `;
 
@@ -2499,9 +2508,11 @@ class ChatGPTReadAloudController {
       window.addEventListener('pointerup', () => (this.pointerDown = false), { once: true });
     });
     // Track how the user last interacted, to tell a keyboard user (who should
-    // keep the pill open) from a mouse user whose click merely left focus on a
-    // control (RT-65). Capture + passive so we never interfere with the page.
-    document.addEventListener('pointerdown', () => (this.lastInputModality = 'pointer'), {
+    // keep the pill open, and see focus rings) from a mouse user whose click
+    // merely left focus on a control (RT-65). The .ra-keyboard class mirrors it
+    // for CSS (e.g. the speed-selector ring). Capture + passive so we never
+    // interfere with the page.
+    document.addEventListener('pointerdown', () => this.setModality('pointer'), {
       capture: true,
       passive: true,
     });
@@ -2511,7 +2522,7 @@ class ChatGPTReadAloudController {
         const key = (e as KeyboardEvent).key;
         // A lone modifier (e.g. Shift to type a capital) is not navigation
         if (key !== 'Shift' && key !== 'Control' && key !== 'Alt' && key !== 'Meta') {
-          this.lastInputModality = 'keyboard';
+          this.setModality('keyboard');
         }
       },
       { capture: true, passive: true },
@@ -2524,10 +2535,16 @@ class ChatGPTReadAloudController {
       if (this.movingFocusIn) return;
       if (this.lastInputModality === 'keyboard') this.expand();
     });
-    // Once focus is inside, any key unfolds and restarts the idle timer, so
-    // Tab from the folded play button lands on the first real control
-    // (skip-backward) rather than skipping the inert, hidden ones.
-    ui.addEventListener('keydown', () => {
+    // A real navigation key with focus inside unfolds and restarts the idle
+    // timer, so Tab from the folded play button lands on the first real control
+    // (skip-backward). A lone modifier (Alt is our seek-preview key; also
+    // Shift/Control/Meta) or a modified chord (Cmd+C, Ctrl+…) must not pop the
+    // pill open (RT-65).
+    ui.addEventListener('keydown', (e) => {
+      const ev = e as KeyboardEvent;
+      const key = ev.key;
+      if (key === 'Shift' || key === 'Control' || key === 'Alt' || key === 'Meta') return;
+      if (ev.ctrlKey || ev.metaKey || ev.altKey) return;
       this.expand();
       this.scheduleCollapse();
     });
@@ -2855,6 +2872,10 @@ class ChatGPTReadAloudController {
   private clampToViewport(): void {
     const ui = this.playerUI;
     if (!ui || !ui.classList.contains('positioned')) return;
+    // While a drag is in progress the live position is the truth; clamping from
+    // the (drop-only) intended position would fight the drag and stutter. The
+    // drag's own onMouseMove already keeps the pill in the viewport (RT-83).
+    if (ui.classList.contains('dragging')) return;
     const rect = ui.getBoundingClientRect();
     const width = rect.width || 440;
     const height = rect.height || 60;
@@ -2958,8 +2979,10 @@ class ChatGPTReadAloudController {
       // (Escape, Close, or the auto-close after a clip ends) so the next Tab
       // resumes from the reply, not the top of the page (RT-82). A mouse open
       // never set a target, so a pointer close keeps the plain blur above.
+      // Scroll into view only when a keyboard user closes it themselves; an
+      // automatic close, or a mouse close of a keyboard-opened clip, is quiet.
       if (focusWasInside && this.focusReturnTarget?.isConnected) {
-        this.focusReturnTarget.focus({ preventScroll: auto });
+        this.focusReturnTarget.focus({ preventScroll: auto || this.lastInputModality !== 'keyboard' });
       }
       this.focusReturnTarget = null;
       debugLog('[ChatGPT Read Aloud Controller]: Hiding player with animation');
@@ -2980,6 +3003,13 @@ class ChatGPTReadAloudController {
     // The pill grows back over a 0.42s width animation; the ResizeObserver
     // re-clamps against the real width at each step, so we don't clamp here
     // against the still-mini width (RT-83).
+  }
+
+  // Record the last input modality and mirror it to a class, so CSS can show a
+  // focus ring (e.g. the speed selector's) to keyboard users only (RT-65/RT-93)
+  private setModality(modality: 'pointer' | 'keyboard'): void {
+    this.lastInputModality = modality;
+    this.playerUI?.classList.toggle('ra-keyboard', modality === 'keyboard');
   }
 
   private scheduleCollapse(): void {
