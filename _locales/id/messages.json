@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ klik kalimat untuk memutar dari sana",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "Ikuti bacaan: sorot kalimat yang sedang dibaca, Alt+klik kalimat untuk melompat ke sana",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

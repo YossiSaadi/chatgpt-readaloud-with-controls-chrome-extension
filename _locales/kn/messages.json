@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ ಅಲ್ಲಿಂದ ಪ್ಲೇ ಮಾಡಲು ವಾಕ್ಯವನ್ನು ಕ್ಲಿಕ್ ಮಾಡಿ",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "ಜೊತೆಗೆ ಓದಿ: ಓದಲಾಗುತ್ತಿರುವ ವಾಕ್ಯವನ್ನು ಹೈಲೈಟ್ ಮಾಡುತ್ತದೆ, ವಾಕ್ಯಕ್ಕೆ ಹೋಗಲು Alt+ಕ್ಲಿಕ್ ಮಾಡಿ",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

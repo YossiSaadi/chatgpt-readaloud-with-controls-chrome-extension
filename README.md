@@ -91,7 +91,7 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 
 - **Play/Pause Button**: Round button with a progress ring while it plays
 - **Skip Backward / Forward (10)**: About 10 seconds, landing at the start of a phrase
-- **Seek by text**: Alt+click (Option+click on Mac) a sentence in the reply being read to play from there; the sentence being read is highlighted. Available once the clip has loaded, and not for replies with code, tables or math
+- **Seek by text (Follow along)**: Alt+click (Option+click on Mac) a sentence in the reply being read to play from there; hold Alt/Option to preview which sentence a click would play; the sentence being read is highlighted. The Follow along toggle (on by default) turns it off. Available once the clip has loaded, and not for replies with code, tables or math
 - **Mini player**: Left alone for 1.5 seconds the player folds to play, time, Autoplay and close; hover it (or Tab into it) to unfold
 
 #### **Speed Control**
@@ -322,7 +322,7 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 
 ### v1.6.0 (Latest)
 
-- Seek by text: Alt+click (Option+click on Mac) a sentence in the reply being read to play from there, and follow along as the current sentence is highlighted. Off for replies with code, tables or math, where the spoken words differ too much from the text.
+- Seek by text: Alt+click (Option+click on Mac) a sentence in the reply being read to play from there, and follow along as the current sentence is highlighted. While Alt/Option is held, the sentence under the pointer is previewed. Off for replies with code, tables or math, where the spoken words differ too much from the text. A Follow along toggle in the player (on by default) turns it all off.
 - Smarter skipping: −10 / +10 land at the start of a phrase (found from the pauses in the audio) instead of mid-word.
 - Audio starts right away: playback begins as the audio arrives, instead of after the whole clip has downloaded (seeking and download unlock once it has).
 - Autoplay switch in the player: the next reply plays when a clip ends.

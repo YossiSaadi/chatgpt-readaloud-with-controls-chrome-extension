@@ -455,7 +455,7 @@ test('a keyboard change while no clip is bound never overwrites saved settings',
   volume.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   app.$('.continuous-button').click(); // toggling saves only its own field
   const saved = JSON.parse(app.window.localStorage.getItem('chatgpt-read-aloud-controls:prefs'));
-  assert.deepEqual(saved, { speed: 2, volume: 0.4, muted: false, continuous: true });
+  assert.deepEqual(saved, { speed: 2, volume: 0.4, muted: false, continuous: true, followAlong: true });
 });
 
 test('continuous listening follows a change made in another tab', async (t) => {
@@ -630,7 +630,7 @@ test('every player style rule is scoped to the player, so none reaches ChatGPT',
       for (const selector of rule.selectorText.split(',')) {
         const sel = selector.trim();
         // ::highlight() styles only our own named highlight
-        if (!sel.startsWith('#custom-chatgpt-audio-player') && sel !== '::highlight(chatgpt-ra-sentence)') unscoped.push(sel);
+        if (!sel.startsWith('#custom-chatgpt-audio-player') && !/^::highlight\(chatgpt-ra-(sentence|preview)\)$/.test(sel)) unscoped.push(sel);
       }
     }
   };
@@ -952,4 +952,65 @@ test('the pace of the text decides between pauses, not only their length', async
   at(text, text.data.indexOf('Epsilon'));
   altClick(app, holder.querySelector('p'));
   assert.ok(Math.abs(audio.currentTime - 2.0) < 0.01, `${audio.currentTime}`);
+});
+
+test('Follow along is on by default, and turning it off stops the highlight and Alt+click', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { holder, button, at } = addReply(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration: 4 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+  const toggle = app.$('.follow-button');
+  assert.equal(toggle.getAttribute('aria-pressed'), 'true', 'on by default');
+  const text = holder.querySelector('p').firstChild;
+  at(text, text.data.indexOf('spread'));
+
+  toggle.click();
+  assert.equal(toggle.getAttribute('aria-pressed'), 'false');
+  assert.equal(app.window.CSS.highlights.size, 0, 'highlight removed');
+  audio.currentTime = 1;
+  altClick(app, holder.querySelector('p'));
+  assert.equal(audio.currentTime, 1, 'Alt+click does nothing when off');
+  assert.equal(JSON.parse(app.window.localStorage.getItem('chatgpt-read-aloud-controls:prefs')).followAlong, false, 'remembered');
+
+  toggle.click();
+  altClick(app, holder.querySelector('p'));
+  assert.ok(Math.abs(audio.currentTime - 2.25) < 0.01, 'back on');
+});
+
+test('holding Alt/Option over the reply previews the sentence a click would play', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { holder, button, at } = addReply(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  button.click();
+  await app.loadClip('ra-1', { duration: 4 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+  const text = holder.querySelector('p').firstChild;
+  at(text, text.data.indexOf('spread'));
+  const doc = app.window.document;
+  doc.dispatchEvent(new app.window.MouseEvent('mousemove', { altKey: true, clientX: 5, clientY: 5 }));
+  await tick(50);
+  assert.equal(app.window.CSS.highlights.get('chatgpt-ra-preview')?.range.toString(), 'It spread west much later.');
+  doc.dispatchEvent(new app.window.KeyboardEvent('keyup', { key: 'Alt' }));
+  assert.equal(app.window.CSS.highlights.has('chatgpt-ra-preview'), false, 'cleared on release');
+  doc.dispatchEvent(new app.window.MouseEvent('mousemove', { altKey: false, clientX: 5, clientY: 5 }));
+  await tick(50);
+  assert.equal(app.window.CSS.highlights.has('chatgpt-ra-preview'), false, 'no preview without Alt');
+});
+
+test('with Follow along already off, a new clip gets no text seeking', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  app.window.localStorage.setItem('chatgpt-read-aloud-controls:prefs', JSON.stringify({ followAlong: false }));
+  const { holder, button, at } = addReply(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration: 4 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+  audio.currentTime = 1;
+  const text = holder.querySelector('p').firstChild;
+  at(text, text.data.indexOf('spread'));
+  altClick(app, holder.querySelector('p'));
+  assert.equal(audio.currentTime, 1);
+  assert.equal(app.$('.follow-button').getAttribute('aria-pressed'), 'false');
 });

@@ -30,6 +30,7 @@ PLAYER = {
         "pContinuousStopped": "Couldn't start the next reply. Continuous listening stopped.",
         "pAutoplay": "Autoplay",
         "pSeekTip": "+ click a sentence to play from there",
+        "pFollow": "Follow along: highlight the sentence being read, Alt+click a sentence to jump to it",
     },
     "am": {
         "pRegion": "የድምፅ ማጫወቻ መቆጣጠሪያዎች",
@@ -61,6 +62,7 @@ PLAYER = {
         "pContinuousStopped": "ቀጣዩን ምላሽ ማስጀመር አልተቻለም። የቀጣዮቹ ምላሾች ማጫወት ቆሟል።",
         "pAutoplay": "ራስ-አጫውት",
         "pSeekTip": "+ ከዚያ ለማጫወት ዓረፍተ ነገርን ጠቅ ያድርጉ",
+        "pFollow": "ተከታተል፦ እየተነበበ ያለውን ዓረፍተ ነገር ያደምቃል፣ ወደ ዓረፍተ ነገር ለመዝለል Alt+ጠቅ ያድርጉ",
     },
     "ar": {
         "pRegion": "عناصر التحكم في مشغّل الصوت",
@@ -92,6 +94,7 @@ PLAYER = {
         "pContinuousStopped": "تعذّر بدء الرد التالي. تم إيقاف متابعة تشغيل الردود التالية.",
         "pAutoplay": "تشغيل تلقائي",
         "pSeekTip": "+ انقر على جملة للتشغيل من عندها",
+        "pFollow": "المتابعة: تمييز الجملة التي تُقرأ، وAlt+انقر على جملة للانتقال إليها",
     },
     "bg": {
         "pRegion": "Контроли на аудиоплейъра",
@@ -123,6 +126,7 @@ PLAYER = {
         "pContinuousStopped": "Следващият отговор не можа да започне. Продължаването със следващите отговори е спряно.",
         "pAutoplay": "Автопускане",
         "pSeekTip": "+ щракнете върху изречение, за да пуснете оттам",
+        "pFollow": "Следване: маркира изречението, което се чете; Alt+щракнете върху изречение, за да отидете на него",
     },
     "bn": {
         "pRegion": "অডিও প্লেয়ার নিয়ন্ত্রণ",
@@ -154,6 +158,7 @@ PLAYER = {
         "pContinuousStopped": "পরের উত্তরটি চালু করা যায়নি। পরের উত্তরগুলো চালানো বন্ধ হয়েছে।",
         "pAutoplay": "অটোপ্লে",
         "pSeekTip": "+ সেখান থেকে চালাতে একটি বাক্যে ক্লিক করুন",
+        "pFollow": "সঙ্গে পড়ুন: যে বাক্যটি পড়া হচ্ছে তা হাইলাইট করে, কোনো বাক্যে যেতে Alt+ক্লিক করুন",
     },
     "ca": {
         "pRegion": "Controls del reproductor d'àudio",
@@ -185,6 +190,7 @@ PLAYER = {
         "pContinuousStopped": "No s'ha pogut iniciar la resposta següent. S'ha aturat la reproducció contínua.",
         "pAutoplay": "Autoreproducció",
         "pSeekTip": "+ fes clic en una frase per escoltar des d'allà",
+        "pFollow": "Segueix la lectura: ressalta la frase que es llegeix; Alt+fes clic en una frase per saltar-hi",
     },
     "cs": {
         "pRegion": "Ovládání zvukového přehrávače",
@@ -216,6 +222,7 @@ PLAYER = {
         "pContinuousStopped": "Další odpověď se nepodařilo spustit. Přehrávání dalších odpovědí bylo zastaveno.",
         "pAutoplay": "Autopřehrávání",
         "pSeekTip": "+ klikněte na větu a přehrávání začne od ní",
+        "pFollow": "Sledovat čtení: zvýrazní čtenou větu, Alt+klikněte na větu a přeskočíte na ni",
     },
     "da": {
         "pRegion": "Betjening af lydafspilleren",
@@ -247,6 +254,7 @@ PLAYER = {
         "pContinuousStopped": "Kunne ikke starte det næste svar. Afspilning af de næste svar er stoppet.",
         "pAutoplay": "Autoafspil",
         "pSeekTip": "+ klik på en sætning for at afspille derfra",
+        "pFollow": "Følg med: fremhæver sætningen, der læses op, Alt+klik på en sætning for at springe til den",
     },
     "de": {
         "pRegion": "Steuerung des Audioplayers",
@@ -278,6 +286,7 @@ PLAYER = {
         "pContinuousStopped": "Nächste Antwort konnte nicht gestartet werden. Weiterspielen wurde beendet.",
         "pAutoplay": "Autoplay",
         "pSeekTip": "+ klicke auf einen Satz, um ab dort abzuspielen",
+        "pFollow": "Mitlesen: hebt den gerade gelesenen Satz hervor, Alt+klicke auf einen Satz, um dorthin zu springen",
     },
     "el": {
         "pRegion": "Στοιχεία ελέγχου προγράμματος αναπαραγωγής ήχου",
@@ -309,6 +318,7 @@ PLAYER = {
         "pContinuousStopped": "Δεν ήταν δυνατή η έναρξη της επόμενης απάντησης. Η συνεχής αναπαραγωγή διακόπηκε.",
         "pAutoplay": "Αυτόματη αναπαραγωγή",
         "pSeekTip": "+ κάντε κλικ σε μια πρόταση για έναρξη από εκεί",
+        "pFollow": "Παρακολούθηση: επισημαίνει την πρόταση που διαβάζεται, Alt+κάντε κλικ σε μια πρόταση για μετάβαση εκεί",
     },
     "es": {
         "pRegion": "Controles del reproductor de audio",
@@ -340,6 +350,7 @@ PLAYER = {
         "pContinuousStopped": "No se pudo iniciar la siguiente respuesta. Se detuvo la reproducción continua.",
         "pAutoplay": "Autorreproducción",
         "pSeekTip": "+ haz clic en una frase para oír desde ahí",
+        "pFollow": "Seguir la lectura: resalta la frase que se lee, Alt+haz clic en una frase para saltar a ella",
     },
     "et": {
         "pRegion": "Helimängija juhtnupud",
@@ -371,6 +382,7 @@ PLAYER = {
         "pContinuousStopped": "Järgmist vastust ei õnnestunud käivitada. Automaatne esitamine peatati.",
         "pAutoplay": "Automaatesitus",
         "pSeekTip": "+ klõpsa lausel, et sealt edasi esitada",
+        "pFollow": "Jälgi lugemist: tõstab esile loetava lause, Alt+klõpsa lausel, et sellele hüpata",
     },
     "fa": {
         "pRegion": "کنترل‌های پخش‌کننده صوتی",
@@ -402,6 +414,7 @@ PLAYER = {
         "pContinuousStopped": "شروع پاسخ بعدی ممکن نشد. پخش پاسخ‌های بعدی متوقف شد.",
         "pAutoplay": "پخش خودکار",
         "pSeekTip": "+ روی یک جمله کلیک کنید تا از همان‌جا پخش شود",
+        "pFollow": "دنبال کردن: جمله‌ای که خوانده می‌شود برجسته می‌شود، Alt+روی یک جمله کلیک کنید تا به آن بروید",
     },
     "fi": {
         "pRegion": "Äänisoittimen säätimet",
@@ -433,6 +446,7 @@ PLAYER = {
         "pContinuousStopped": "Seuraavaa vastausta ei voitu käynnistää. Seuraavien vastausten toisto lopetettiin.",
         "pAutoplay": "Automaattitoisto",
         "pSeekTip": "+ napsauta lausetta toistaaksesi siitä",
+        "pFollow": "Seuraa lukua: korostaa luettavan lauseen, Alt+napsauta lausetta siirtyäksesi siihen",
     },
     "fil": {
         "pRegion": "Mga kontrol ng audio player",
@@ -464,6 +478,7 @@ PLAYER = {
         "pContinuousStopped": "Hindi masimulan ang susunod na sagot. Itinigil ang pag-play ng mga susunod na sagot.",
         "pAutoplay": "Autoplay",
         "pSeekTip": "+ i-click ang pangungusap para i-play mula roon",
+        "pFollow": "Sumabay: i-highlight ang pangungusap na binabasa, Alt+i-click ang pangungusap para tumalon doon",
     },
     "fr": {
         "pRegion": "Commandes du lecteur audio",
@@ -495,6 +510,7 @@ PLAYER = {
         "pContinuousStopped": "Impossible de lancer la réponse suivante. Enchaînement de la lecture arrêté.",
         "pAutoplay": "Lecture auto",
         "pSeekTip": "+ cliquez sur une phrase pour lire depuis là",
+        "pFollow": "Suivre la lecture : surligne la phrase lue, Alt+cliquez sur une phrase pour y aller",
     },
     "gu": {
         "pRegion": "ઑડિયો પ્લેયર નિયંત્રણો",
@@ -526,6 +542,7 @@ PLAYER = {
         "pContinuousStopped": "આગળનો જવાબ શરૂ કરી શકાયો નહીં. આગળના જવાબો ચલાવવાનું બંધ થયું.",
         "pAutoplay": "ઑટોપ્લે",
         "pSeekTip": "+ ત્યાંથી ચલાવવા માટે વાક્ય પર ક્લિક કરો",
+        "pFollow": "સાથે વાંચો: વંચાતું વાક્ય હાઇલાઇટ કરે છે, વાક્ય પર જવા માટે Alt+ક્લિક કરો",
     },
     "he": {
         "pRegion": "פקדי נגן האודיו",
@@ -557,6 +574,7 @@ PLAYER = {
         "pContinuousStopped": "לא ניתן היה להפעיל את התשובה הבאה. הפעלת התשובות הבאות הופסקה.",
         "pAutoplay": "ניגון אוטומטי",
         "pSeekTip": "+ יש ללחוץ על משפט כדי לנגן ממנו",
+        "pFollow": "מעקב אחר הקריאה: הדגשת המשפט המוקרא, Alt+לחיצה על משפט מעבירה אליו",
     },
     "hi": {
         "pRegion": "ऑडियो प्लेयर नियंत्रण",
@@ -588,6 +606,7 @@ PLAYER = {
         "pContinuousStopped": "अगला जवाब शुरू नहीं हो सका। अगले जवाब चलाना बंद हो गया।",
         "pAutoplay": "ऑटोप्ले",
         "pSeekTip": "+ वहाँ से चलाने के लिए किसी वाक्य पर क्लिक करें",
+        "pFollow": "साथ-साथ पढ़ें: पढ़ा जा रहा वाक्य हाइलाइट करें, किसी वाक्य पर जाने के लिए Alt+क्लिक करें",
     },
     "hr": {
         "pRegion": "Kontrole audio playera",
@@ -619,6 +638,7 @@ PLAYER = {
         "pContinuousStopped": "Sljedeći odgovor nije se mogao pokrenuti. Reprodukcija sljedećih odgovora zaustavljena.",
         "pAutoplay": "Autoreprodukcija",
         "pSeekTip": "+ kliknite rečenicu za reprodukciju od nje",
+        "pFollow": "Praćenje čitanja: ističe rečenicu koja se čita, Alt+kliknite rečenicu za skok na nju",
     },
     "hu": {
         "pRegion": "Hanglejátszó vezérlői",
@@ -650,6 +670,7 @@ PLAYER = {
         "pContinuousStopped": "A következő válasz nem indítható el. A folyamatos lejátszás leállt.",
         "pAutoplay": "Automatikus lejátszás",
         "pSeekTip": "+ kattintson egy mondatra a lejátszáshoz onnan",
+        "pFollow": "Követés: kiemeli a felolvasott mondatot, Alt+kattintson egy mondatra az odaugráshoz",
     },
     "id": {
         "pRegion": "Kontrol pemutar audio",
@@ -681,6 +702,7 @@ PLAYER = {
         "pContinuousStopped": "Tidak dapat memulai balasan berikutnya. Pemutaran berkelanjutan dihentikan.",
         "pAutoplay": "Putar otomatis",
         "pSeekTip": "+ klik kalimat untuk memutar dari sana",
+        "pFollow": "Ikuti bacaan: sorot kalimat yang sedang dibaca, Alt+klik kalimat untuk melompat ke sana",
     },
     "it": {
         "pRegion": "Controlli del lettore audio",
@@ -712,6 +734,7 @@ PLAYER = {
         "pContinuousStopped": "Impossibile avviare la risposta successiva. Riproduzione continua interrotta.",
         "pAutoplay": "Autoplay",
         "pSeekTip": "+ fai clic su una frase per riprodurre da lì",
+        "pFollow": "Segui la lettura: evidenzia la frase letta, Alt+fai clic su una frase per saltarci",
     },
     "ja": {
         "pRegion": "オーディオプレーヤーのコントロール",
@@ -743,6 +766,7 @@ PLAYER = {
         "pContinuousStopped": "次の回答を開始できませんでした。連続再生を停止しました。",
         "pAutoplay": "自動再生",
         "pSeekTip": "+ 文をクリックするとそこから再生",
+        "pFollow": "読み上げ追従：読み上げ中の文をハイライト、Alt+文をクリックでそこへ移動",
     },
     "kn": {
         "pRegion": "ಆಡಿಯೋ ಪ್ಲೇಯರ್ ನಿಯಂತ್ರಣಗಳು",
@@ -774,6 +798,7 @@ PLAYER = {
         "pContinuousStopped": "ಮುಂದಿನ ಉತ್ತರವನ್ನು ಪ್ರಾರಂಭಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಮುಂದಿನ ಉತ್ತರಗಳ ಪ್ಲೇ ನಿಲ್ಲಿಸಲಾಗಿದೆ.",
         "pAutoplay": "ಸ್ವಯಂಪ್ಲೇ",
         "pSeekTip": "+ ಅಲ್ಲಿಂದ ಪ್ಲೇ ಮಾಡಲು ವಾಕ್ಯವನ್ನು ಕ್ಲಿಕ್ ಮಾಡಿ",
+        "pFollow": "ಜೊತೆಗೆ ಓದಿ: ಓದಲಾಗುತ್ತಿರುವ ವಾಕ್ಯವನ್ನು ಹೈಲೈಟ್ ಮಾಡುತ್ತದೆ, ವಾಕ್ಯಕ್ಕೆ ಹೋಗಲು Alt+ಕ್ಲಿಕ್ ಮಾಡಿ",
     },
     "ko": {
         "pRegion": "오디오 플레이어 컨트롤",
@@ -805,6 +830,7 @@ PLAYER = {
         "pContinuousStopped": "다음 답변을 시작할 수 없습니다. 이어서 재생을 중지했습니다.",
         "pAutoplay": "자동재생",
         "pSeekTip": "+ 문장을 클릭하면 그 위치부터 재생",
+        "pFollow": "따라 읽기: 읽고 있는 문장을 강조, Alt+문장을 클릭하면 그 위치로 이동",
     },
     "lt": {
         "pRegion": "Garso grotuvo valdikliai",
@@ -836,6 +862,7 @@ PLAYER = {
         "pContinuousStopped": "Nepavyko paleisti kito atsakymo. Kitų atsakymų leidimas sustabdytas.",
         "pAutoplay": "Automatinis leidimas",
         "pSeekTip": "+ spustelėkite sakinį, kad leistumėte nuo jo",
+        "pFollow": "Sekti skaitymą: paryškina skaitomą sakinį, Alt+spustelėkite sakinį, kad peršoktumėte į jį",
     },
     "lv": {
         "pRegion": "Audio atskaņotāja vadīklas",
@@ -867,6 +894,7 @@ PLAYER = {
         "pContinuousStopped": "Nevarēja sākt nākamo atbildi. Nākamo atbilžu atskaņošana apturēta.",
         "pAutoplay": "Autoatskaņošana",
         "pSeekTip": "+ noklikšķiniet uz teikuma, lai atskaņotu no tā",
+        "pFollow": "Sekot lasījumam: izceļ lasīto teikumu, Alt+noklikšķiniet uz teikuma, lai pārietu uz to",
     },
     "ml": {
         "pRegion": "ഓഡിയോ പ്ലെയർ നിയന്ത്രണങ്ങൾ",
@@ -898,6 +926,7 @@ PLAYER = {
         "pContinuousStopped": "അടുത്ത മറുപടി ആരംഭിക്കാനായില്ല. അടുത്ത മറുപടികൾ പ്ലേ ചെയ്യുന്നത് നിർത്തി.",
         "pAutoplay": "ഓട്ടോപ്ലേ",
         "pSeekTip": "+ അവിടെനിന്ന് പ്ലേ ചെയ്യാൻ വാക്യത്തിൽ ക്ലിക്ക് ചെയ്യുക",
+        "pFollow": "കൂടെ വായിക്കുക: വായിക്കുന്ന വാക്യം ഹൈലൈറ്റ് ചെയ്യുന്നു, വാക്യത്തിലേക്ക് പോകാൻ Alt+ക്ലിക്ക് ചെയ്യുക",
     },
     "mr": {
         "pRegion": "ऑडिओ प्लेअर नियंत्रणे",
@@ -929,6 +958,7 @@ PLAYER = {
         "pContinuousStopped": "पुढील उत्तर सुरू करता आले नाही. पुढील उत्तरे प्ले करणे थांबवले.",
         "pAutoplay": "ऑटोप्ले",
         "pSeekTip": "+ तिथून प्ले करण्यासाठी वाक्यावर क्लिक करा",
+        "pFollow": "सोबत वाचा: वाचले जाणारे वाक्य हायलाइट करते, वाक्यावर जाण्यासाठी Alt+क्लिक करा",
     },
     "ms": {
         "pRegion": "Kawalan pemain audio",
@@ -960,6 +990,7 @@ PLAYER = {
         "pContinuousStopped": "Tidak dapat memulakan balasan seterusnya. Main berterusan dihentikan.",
         "pAutoplay": "Automain",
         "pSeekTip": "+ klik ayat untuk main dari situ",
+        "pFollow": "Ikut bacaan: serlahkan ayat yang sedang dibaca, Alt+klik ayat untuk melompat ke situ",
     },
     "nl": {
         "pRegion": "Bediening van de audiospeler",
@@ -991,6 +1022,7 @@ PLAYER = {
         "pContinuousStopped": "Kan het volgende antwoord niet starten. Doorspelen is gestopt.",
         "pAutoplay": "Autoplay",
         "pSeekTip": "+ klik op een zin om vanaf daar af te spelen",
+        "pFollow": "Meelezen: markeert de zin die wordt voorgelezen, Alt+klik op een zin om erheen te springen",
     },
     "no": {
         "pRegion": "Kontroller for lydspilleren",
@@ -1022,6 +1054,7 @@ PLAYER = {
         "pContinuousStopped": "Kunne ikke starte neste svar. Avspilling av de neste svarene er stoppet.",
         "pAutoplay": "Autoavspilling",
         "pSeekTip": "+ klikk på en setning for å spille av derfra",
+        "pFollow": "Følg med: uthever setningen som leses, Alt+klikk på en setning for å hoppe dit",
     },
     "pl": {
         "pRegion": "Sterowanie odtwarzaczem audio",
@@ -1053,6 +1086,7 @@ PLAYER = {
         "pContinuousStopped": "Nie udało się uruchomić kolejnej odpowiedzi. Odtwarzanie kolejnych odpowiedzi zatrzymane.",
         "pAutoplay": "Autoodtwarzanie",
         "pSeekTip": "+ kliknij zdanie, aby odtwarzać od niego",
+        "pFollow": "Śledzenie: wyróżnia czytane zdanie, Alt+kliknij zdanie, aby do niego przejść",
     },
     "pt_BR": {
         "pRegion": "Controles do player de áudio",
@@ -1084,6 +1118,7 @@ PLAYER = {
         "pContinuousStopped": "Não foi possível iniciar a próxima resposta. A reprodução contínua foi interrompida.",
         "pAutoplay": "Reprodução automática",
         "pSeekTip": "+ clique em uma frase para tocar a partir dela",
+        "pFollow": "Acompanhar: destaca a frase sendo lida, Alt+clique em uma frase para ir até ela",
     },
     "pt_PT": {
         "pRegion": "Controlos do leitor de áudio",
@@ -1115,6 +1150,7 @@ PLAYER = {
         "pContinuousStopped": "Não foi possível iniciar a resposta seguinte. A reprodução contínua foi interrompida.",
         "pAutoplay": "Reprodução automática",
         "pSeekTip": "+ clique numa frase para ouvir a partir dela",
+        "pFollow": "Acompanhar: destaca a frase a ser lida, Alt+clique numa frase para saltar para ela",
     },
     "ro": {
         "pRegion": "Comenzile playerului audio",
@@ -1146,6 +1182,7 @@ PLAYER = {
         "pContinuousStopped": "Răspunsul următor nu a putut porni. Redarea continuă a fost oprită.",
         "pAutoplay": "Redare automată",
         "pSeekTip": "+ dă clic pe o propoziție ca să redai de acolo",
+        "pFollow": "Urmărește lectura: evidențiază propoziția citită, Alt+dă clic pe o propoziție ca să sari la ea",
     },
     "ru": {
         "pRegion": "Управление аудиоплеером",
@@ -1177,6 +1214,7 @@ PLAYER = {
         "pContinuousStopped": "Не удалось запустить следующий ответ. Воспроизведение следующих ответов остановлено.",
         "pAutoplay": "Автовоспроизведение",
         "pSeekTip": "+ щёлкните по предложению, чтобы слушать с него",
+        "pFollow": "Следить за чтением: подсвечивает читаемое предложение, Alt+щёлкните по предложению, чтобы перейти к нему",
     },
     "sk": {
         "pRegion": "Ovládanie zvukového prehrávača",
@@ -1208,6 +1246,7 @@ PLAYER = {
         "pContinuousStopped": "Ďalšiu odpoveď sa nepodarilo spustiť. Prehrávanie ďalších odpovedí sa zastavilo.",
         "pAutoplay": "Autoprehrávanie",
         "pSeekTip": "+ kliknite na vetu a prehrávanie začne od nej",
+        "pFollow": "Sledovať čítanie: zvýrazní čítanú vetu, Alt+kliknite na vetu a preskočíte na ňu",
     },
     "sl": {
         "pRegion": "Kontrolniki zvočnega predvajalnika",
@@ -1239,6 +1278,7 @@ PLAYER = {
         "pContinuousStopped": "Naslednjega odgovora ni bilo mogoče zagnati. Predvajanje naslednjih odgovorov ustavljeno.",
         "pAutoplay": "Samodejno predvajanje",
         "pSeekTip": "+ kliknite poved za predvajanje od tam",
+        "pFollow": "Sledenje branju: označi poved, ki se bere, Alt+kliknite poved za skok nanjo",
     },
     "sr": {
         "pRegion": "Контроле аудио плејера",
@@ -1270,6 +1310,7 @@ PLAYER = {
         "pContinuousStopped": "Није могуће покренути следећи одговор. Репродукција следећих одговора је заустављена.",
         "pAutoplay": "Аутоматско пуштање",
         "pSeekTip": "+ кликните на реченицу за пуштање од ње",
+        "pFollow": "Праћење читања: истиче реченицу која се чита, Alt+кликните на реченицу за скок на њу",
     },
     "sv": {
         "pRegion": "Kontroller för ljudspelaren",
@@ -1301,6 +1342,7 @@ PLAYER = {
         "pContinuousStopped": "Det gick inte att starta nästa svar. Uppspelning av nästa svar har stoppats.",
         "pAutoplay": "Autouppspelning",
         "pSeekTip": "+ klicka på en mening för att spela därifrån",
+        "pFollow": "Följ med: markerar meningen som läses, Alt+klicka på en mening för att hoppa dit",
     },
     "sw": {
         "pRegion": "Vidhibiti vya kicheza sauti",
@@ -1332,6 +1374,7 @@ PLAYER = {
         "pContinuousStopped": "Imeshindwa kuanzisha jibu linalofuata. Kucheza majibu yanayofuata kumesimamishwa.",
         "pAutoplay": "Cheza kiotomatiki",
         "pSeekTip": "+ bofya sentensi ili kucheza kuanzia hapo",
+        "pFollow": "Fuatilia: huangazia sentensi inayosomwa, Alt+bofya sentensi ili kuruka hapo",
     },
     "ta": {
         "pRegion": "ஆடியோ பிளேயர் கட்டுப்பாடுகள்",
@@ -1363,6 +1406,7 @@ PLAYER = {
         "pContinuousStopped": "அடுத்த பதிலைத் தொடங்க முடியவில்லை. அடுத்த பதில்களை இயக்குவது நிறுத்தப்பட்டது.",
         "pAutoplay": "தானாக இயக்கு",
         "pSeekTip": "+ அங்கிருந்து இயக்க வாக்கியத்தைக் கிளிக் செய்யவும்",
+        "pFollow": "உடன் படிக்க: படிக்கப்படும் வாக்கியத்தைத் தனிப்படுத்தும், வாக்கியத்துக்குச் செல்ல Alt+கிளிக் செய்யவும்",
     },
     "te": {
         "pRegion": "ఆడియో ప్లేయర్ నియంత్రణలు",
@@ -1394,6 +1438,7 @@ PLAYER = {
         "pContinuousStopped": "తదుపరి సమాధానాన్ని ప్రారంభించలేకపోయాం. తదుపరి సమాధానాల ప్లేబ్యాక్ ఆపివేయబడింది.",
         "pAutoplay": "ఆటోప్లే",
         "pSeekTip": "+ అక్కడి నుండి ప్లే చేయడానికి వాక్యాన్ని క్లిక్ చేయండి",
+        "pFollow": "వెంట చదవండి: చదువుతున్న వాక్యాన్ని హైలైట్ చేస్తుంది, వాక్యానికి వెళ్లడానికి Alt+క్లిక్ చేయండి",
     },
     "th": {
         "pRegion": "ตัวควบคุมเครื่องเล่นเสียง",
@@ -1425,6 +1470,7 @@ PLAYER = {
         "pContinuousStopped": "ไม่สามารถเริ่มคำตอบถัดไปได้ หยุดการเล่นต่อเนื่องแล้ว",
         "pAutoplay": "เล่นอัตโนมัติ",
         "pSeekTip": "+ คลิกประโยคเพื่อเล่นจากตรงนั้น",
+        "pFollow": "อ่านตาม: ไฮไลต์ประโยคที่กำลังอ่าน, Alt+คลิกประโยคเพื่อข้ามไปตรงนั้น",
     },
     "tr": {
         "pRegion": "Ses oynatıcı denetimleri",
@@ -1456,6 +1502,7 @@ PLAYER = {
         "pContinuousStopped": "Sonraki yanıt başlatılamadı. Sonraki yanıtları oynatma durduruldu.",
         "pAutoplay": "Otomatik oynatma",
         "pSeekTip": "+ oradan oynatmak için bir cümleye tıklayın",
+        "pFollow": "Takip et: okunan cümleyi vurgular, bir cümleye gitmek için Alt+tıklayın",
     },
     "uk": {
         "pRegion": "Керування аудіоплеєром",
@@ -1487,6 +1534,7 @@ PLAYER = {
         "pContinuousStopped": "Не вдалося запустити наступну відповідь. Відтворення наступних відповідей зупинено.",
         "pAutoplay": "Автовідтворення",
         "pSeekTip": "+ клацніть речення, щоб слухати з нього",
+        "pFollow": "Стежити за читанням: підсвічує речення, що читається, Alt+клацніть речення, щоб перейти до нього",
     },
     "vi": {
         "pRegion": "Điều khiển trình phát âm thanh",
@@ -1518,6 +1566,7 @@ PLAYER = {
         "pContinuousStopped": "Không thể bắt đầu câu trả lời tiếp theo. Đã dừng phát liên tục.",
         "pAutoplay": "Tự động phát",
         "pSeekTip": "+ nhấp vào một câu để phát từ đó",
+        "pFollow": "Đọc theo: tô sáng câu đang đọc, Alt+nhấp vào một câu để chuyển đến đó",
     },
     "zh_CN": {
         "pRegion": "音频播放器控件",
@@ -1549,6 +1598,7 @@ PLAYER = {
         "pContinuousStopped": "无法开始播放下一条回复。已停止继续播放。",
         "pAutoplay": "自动播放",
         "pSeekTip": "+ 点击句子即可从该处播放",
+        "pFollow": "跟读：高亮正在朗读的句子，Alt+点击句子即可跳转到该处",
     },
     "zh_TW": {
         "pRegion": "音訊播放器控制項",
@@ -1580,5 +1630,6 @@ PLAYER = {
         "pContinuousStopped": "無法開始播放下一則回覆。已停止繼續播放。",
         "pAutoplay": "自動播放",
         "pSeekTip": "+ 點擊句子即可從該處播放",
+        "pFollow": "跟讀：醒目標示正在朗讀的句子，Alt+點擊句子即可跳至該處",
     },
 }

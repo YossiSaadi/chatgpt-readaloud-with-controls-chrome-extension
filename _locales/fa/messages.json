@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ روی یک جمله کلیک کنید تا از همان‌جا پخش شود",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "دنبال کردن: جمله‌ای که خوانده می‌شود برجسته می‌شود، Alt+روی یک جمله کلیک کنید تا به آن بروید",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

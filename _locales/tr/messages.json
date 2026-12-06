@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ oradan oynatmak için bir cümleye tıklayın",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "Takip et: okunan cümleyi vurgular, bir cümleye gitmek için Alt+tıklayın",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

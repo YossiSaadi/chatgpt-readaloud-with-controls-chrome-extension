@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ 문장을 클릭하면 그 위치부터 재생",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "따라 읽기: 읽고 있는 문장을 강조, Alt+문장을 클릭하면 그 위치로 이동",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

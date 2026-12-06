@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ fai clic su una frase per riprodurre da lì",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "Segui la lettura: evidenzia la frase letta, Alt+fai clic su una frase per saltarci",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

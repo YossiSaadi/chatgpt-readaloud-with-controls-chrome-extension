@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ щёлкните по предложению, чтобы слушать с него",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "Следить за чтением: подсвечивает читаемое предложение, Alt+щёлкните по предложению, чтобы перейти к нему",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

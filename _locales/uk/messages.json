@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ клацніть речення, щоб слухати з нього",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "Стежити за читанням: підсвічує речення, що читається, Alt+клацніть речення, щоб перейти до нього",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

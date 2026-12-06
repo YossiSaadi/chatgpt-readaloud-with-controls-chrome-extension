@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ klikk på en setning for å spille av derfra",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "Følg med: uthever setningen som leses, Alt+klikk på en setning for å hoppe dit",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

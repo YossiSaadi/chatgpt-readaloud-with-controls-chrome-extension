@@ -108,6 +108,8 @@ const SEEK_PAUSE_MIN_S = 0.25;
 const SEEK_RATE_MIN = 0.035;
 const SEEK_RATE_MAX = 0.14;
 const SENTENCE_HIGHLIGHT = 'chatgpt-ra-sentence';
+// While Alt/Option is held: the sentence an Alt+click would play
+const PREVIEW_HIGHLIGHT = 'chatgpt-ra-preview';
 // Same attributes the interceptor reads (src/interceptor.ts)
 const MESSAGE_ID_SELECTOR = '[data-chatgpt-selection-message-id],[data-dil-message-id],[data-message-id]';
 const UNSPOKEN = '.katex-mathml, button, svg, .sr-only, [aria-hidden="true"]';
@@ -277,15 +279,17 @@ interface PlayerPrefs {
   volume: number;
   muted: boolean;
   continuous: boolean; // play the next reply when a clip ends
+  followAlong: boolean; // highlight the sentence being read; Alt+click to seek
 }
 function loadPrefs(): PlayerPrefs {
-  const prefs: PlayerPrefs = { speed: 1, volume: 1, muted: false, continuous: false };
+  const prefs: PlayerPrefs = { speed: 1, volume: 1, muted: false, continuous: false, followAlong: true };
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_STORAGE_KEY) || '{}') as Partial<PlayerPrefs>;
     if (SPEEDS.includes(saved.speed as number)) prefs.speed = saved.speed as number;
     if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) prefs.volume = saved.volume;
     if (typeof saved.muted === 'boolean') prefs.muted = saved.muted;
     if (typeof saved.continuous === 'boolean') prefs.continuous = saved.continuous;
+    if (typeof saved.followAlong === 'boolean') prefs.followAlong = saved.followAlong;
   } catch {
     // unavailable or corrupt: defaults
   }
@@ -430,6 +434,7 @@ class ChatGPTReadAloudController {
     this.setupShortcutListener();
     this.trackReadAloudClicks();
     this.setupSeekByText();
+    this.setupSeekPreview();
     this.createPlayerUI(); // Player is always present
     debugLog('[ChatGPT Read Aloud Controller]: Initialization complete');
   }
@@ -647,9 +652,22 @@ class ChatGPTReadAloudController {
     tip.replaceChildren(keycaps, text);
   }
 
-  // The toggle shows the stored setting (another tab may have changed it)
+  // The toggles show the stored settings (another tab may have changed them)
   private syncContinuousButton(): void {
-    this.playerUI?.querySelector('.continuous-button')?.setAttribute('aria-pressed', String(loadPrefs().continuous));
+    const prefs = loadPrefs();
+    this.playerUI?.querySelector('.continuous-button')?.setAttribute('aria-pressed', String(prefs.continuous));
+    this.playerUI?.querySelector('.follow-button')?.setAttribute('aria-pressed', String(prefs.followAlong));
+  }
+
+  // Follow along on/off: off removes the highlight and Alt+click seeking
+  private setFollowAlong(on: boolean): void {
+    this.rememberPrefs({ followAlong: on });
+    this.syncContinuousButton();
+    if (on) this.buildSeekMap();
+    else {
+      this.seekMap = null;
+      this.clearSentenceHighlight();
+    }
   }
 
   // Remember the last page button clicked (capture phase, before ChatGPT acts),
@@ -963,6 +981,7 @@ class ChatGPTReadAloudController {
     this.clearSentenceHighlight();
     const audio = this.audioPlayer;
     const button = this.currentSource?.button;
+    if (!loadPrefs().followAlong) return;
     if (!audio || isStreaming(audio) || !this.pauses.length || !button?.isConnected) return;
     const duration = audio.duration;
     if (!Number.isFinite(duration) || duration <= 0) return;
@@ -994,6 +1013,51 @@ class ChatGPTReadAloudController {
       },
       { capture: true },
     );
+  }
+
+  // Holding Alt/Option over the reply previews the sentence a click would play
+  private setupSeekPreview(): void {
+    let pending = false;
+    let lastX = 0;
+    let lastY = 0;
+    const show = (): void => {
+      pending = false;
+      const map = this.seekMap;
+      if (!map || !map.root.isConnected || typeof Highlight === 'undefined' || !CSS.highlights) return;
+      const index = this.sentenceAtPoint(map, lastX, lastY);
+      const range = index >= 0 ? this.rangeFor(map, map.sentences[index]) : null;
+      if (range) CSS.highlights.set(PREVIEW_HIGHLIGHT, new Highlight(range));
+      else this.clearPreview();
+    };
+    document.addEventListener(
+      'mousemove',
+      (event) => {
+        lastX = event.clientX;
+        lastY = event.clientY;
+        if (!event.altKey || !this.seekMap) return this.clearPreview();
+        if (!pending) {
+          pending = true;
+          requestAnimationFrame(show); // at most once a frame
+        }
+      },
+      { passive: true },
+    );
+    // Pressing Alt over the reply previews at once; releasing it (or leaving
+    // the window) clears the preview
+    document.addEventListener('keydown', (event) => {
+      if (event.key === 'Alt' && this.seekMap && !pending) {
+        pending = true;
+        requestAnimationFrame(show);
+      }
+    });
+    document.addEventListener('keyup', (event) => {
+      if (event.key === 'Alt') this.clearPreview();
+    });
+    window.addEventListener('blur', () => this.clearPreview());
+  }
+
+  private clearPreview(): void {
+    if (typeof CSS !== 'undefined') CSS.highlights?.delete(PREVIEW_HIGHLIGHT);
   }
 
   private sentenceAtPoint(map: SeekMap, x: number, y: number): number {
@@ -1045,6 +1109,7 @@ class ChatGPTReadAloudController {
 
   private clearSentenceHighlight(): void {
     this.highlighted = -1;
+    this.clearPreview();
     if (typeof CSS !== 'undefined') CSS.highlights?.delete(SENTENCE_HIGHLIGHT);
   }
 
@@ -1068,6 +1133,7 @@ class ChatGPTReadAloudController {
     const forward = esc(t('cmdForward', 'Forward 10 seconds'));
     const progress = esc(t('pProgress', 'Audio progress'));
     const continuousLabel = esc(t('pContinuous', 'Keep playing the next replies'));
+    const followLabel = esc(t('pFollow', 'Follow along: highlight the sentence being read, Alt+click a sentence to jump to it'));
     player.innerHTML = `
               <div class="player-container" role="region" aria-label="${esc(t('pRegion', 'Audio player controls'))}">
           <!-- One row. In mini mode (idle) the .collapsible parts fold away,
@@ -1140,6 +1206,9 @@ class ChatGPTReadAloudController {
               </div>
               <div id="chatgpt-ra-volume-description" class="sr-only">${esc(t('pVolumeHint', 'Use the left and right arrow keys to adjust the volume'))}</div>
             </section>
+            <button class="follow-button collapsible" type="button" aria-pressed="true" aria-label="${followLabel}" title="${followLabel}">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 11h10M4 16h12"/><path d="M3 20.5h9" stroke-width="3" stroke-opacity="0.55"/></svg>
+            </button>
             <button class="download-button pending collapsible" type="button" aria-disabled="true" aria-label="${downloadPending}" title="${downloadPending}">
               <svg class="download-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                   <path d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/>
@@ -2091,6 +2160,32 @@ class ChatGPTReadAloudController {
       ::highlight(chatgpt-ra-sentence) {
         background-color: rgba(16, 163, 127, 0.28);
       }
+
+      #custom-chatgpt-audio-player .follow-button {
+        width: 30px;
+        height: 30px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        border-radius: 8px;
+        color: #9b9b9b;
+        flex: none;
+      }
+
+      #custom-chatgpt-audio-player .follow-button:hover {
+        background: rgba(255, 255, 255, 0.1);
+      }
+
+      #custom-chatgpt-audio-player .follow-button[aria-pressed='true'] {
+        color: #8ff0cf;
+      }
+
+      /* Alt/Option held: the sentence a click would play */
+      ::highlight(chatgpt-ra-preview) {
+        background-color: rgba(16, 163, 127, 0.12);
+        text-decoration: underline 2px rgba(16, 163, 127, 0.9);
+        text-underline-offset: 3px;
+      }
 `;
 
     document.head.appendChild(style);
@@ -2272,6 +2367,9 @@ class ChatGPTReadAloudController {
     const continuousButton = this.playerUI.querySelector('.continuous-button');
     this.syncContinuousButton();
     continuousButton?.addEventListener('click', () => this.setContinuous(!loadPrefs().continuous));
+    this.playerUI
+      .querySelector('.follow-button')
+      ?.addEventListener('click', () => this.setFollowAlong(!loadPrefs().followAlong));
 
     // Draggable / resizable window + restore any saved geometry
     this.makePlayerDraggable();

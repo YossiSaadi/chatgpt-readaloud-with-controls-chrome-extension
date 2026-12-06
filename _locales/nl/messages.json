@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ klik op een zin om vanaf daar af te spelen",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "Meelezen: markeert de zin die wordt voorgelezen, Alt+klik op een zin om erheen te springen",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }

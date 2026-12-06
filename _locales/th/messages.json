@@ -159,5 +159,9 @@
   "pSeekTip": {
     "message": "+ คลิกประโยคเพื่อเล่นจากตรงนั้น",
     "description": "Player UI. English: + click a sentence to play from there"
+  },
+  "pFollow": {
+    "message": "อ่านตาม: ไฮไลต์ประโยคที่กำลังอ่าน, Alt+คลิกประโยคเพื่อข้ามไปตรงนั้น",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
   }
 }
