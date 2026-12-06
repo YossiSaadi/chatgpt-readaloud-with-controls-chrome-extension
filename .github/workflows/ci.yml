@@ -23,6 +23,10 @@ jobs:
       - run: pnpm type-check
       - run: pnpm lint
       - run: pnpm build
+      # What ships: three self-contained classic scripts, real icons, no extras
+      - run: node scripts/check_release.mjs dist
+      # The store zip: same files, dev-only manifest key stripped, right version
+      - run: pnpm build:zip
       # _locales must be exactly what the generator writes (no hand edits, no
-      # string past the store's limits)
-      - run: python3 -I scripts/gen_locales.py . && git diff --exit-code _locales
+      # string past the store's limits, nothing it no longer writes)
+      - run: rm -rf _locales && python3 -I scripts/gen_locales.py . && git status --porcelain _locales && test -z "$(git status --porcelain _locales)"

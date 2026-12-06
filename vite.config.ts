@@ -2,6 +2,8 @@ import { defineConfig } from 'vite';
 import copy from 'rollup-plugin-copy';
 
 export default defineConfig({
+  // public/ holds the README image; icons are copied below on purpose
+  publicDir: false,
   build: {
     rollupOptions: {
       input: {
@@ -12,6 +14,11 @@ export default defineConfig({
       output: {
         entryFileNames: '[name].js',
         format: 'es',
+        // Each script in its own scope: the interceptor runs in ChatGPT's own
+        // world, where top-level (minified, one-letter) names would land on the
+        // page's globals. Wrapping also makes a shared import fail the build.
+        banner: '(()=>{',
+        footer: '})();',
       },
     },
     outDir: 'dist',

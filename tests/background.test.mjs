@@ -205,3 +205,51 @@ test('protocol constants match between the interceptor and the player', () => {
     assert.equal(constant(read('index.ts'), key), value, key);
   }
 });
+
+test('message lookup and protocol stay in step between the interceptor and the player', () => {
+  const read = (name) => readFileSync(new URL(`src/${name}`, root), 'utf8');
+  const interceptor = read('interceptor.ts');
+  const player = read('index.ts');
+  const number = (text, key) => text.match(new RegExp(`const ${key} = ([0-9_]+);`))?.[1];
+  // The player spells the selector out; the interceptor builds it from a list
+  const list = interceptor.match(/const MESSAGE_ID_ATTRIBUTES = \[([^\]]+)\]/)[1];
+  const attributes = [...list.matchAll(/'([^']+)'/g)].map((match) => match[1]);
+  assert.ok(attributes.length >= 3, 'attribute list found');
+  const selector = player.match(/const MESSAGE_ID_SELECTOR = '([^']+)';/)[1];
+  assert.equal(selector, attributes.map((name) => `[${name}]`).join(','));
+  for (const key of ['MESSAGE_ID_SEARCH_DEPTH', 'MENU_CLICK_WINDOW_MS']) {
+    assert.ok(number(interceptor, key), key);
+    assert.equal(number(player, key), number(interceptor, key), key);
+  }
+  // The message types the interceptor sends are exactly those the player reads
+  // (both sides declare them as a `type:` union)
+  const union = (text, anchor) => {
+    const from = text.indexOf(anchor);
+    assert.ok(from >= 0, anchor);
+    const block = text.slice(from).match(/type:\s*((?:\s*\|\s*'[A-Z_]+')+)/)[1];
+    return [...block.matchAll(/'([A-Z_]+)'/g)].map((match) => match[1]).sort();
+  };
+  const sent = union(interceptor, 'function postToContentScript(');
+  assert.ok(sent.length >= 6, 'interceptor message types found');
+  assert.deepEqual(union(player, 'source: string;'), sent);
+});
+
+test("the interceptor's only network calls are ChatGPT's own requests, passed through", () => {
+  const text = readFileSync(new URL('src/interceptor.ts', root), 'utf8').replace(/\/\/.*$/gm, '');
+  // One saved reference, called in exactly two places: the plain pass-through
+  // and the detached read-aloud download (same URL and request data)
+  assert.equal((text.match(/\boriginalFetch\b/g) ?? []).length, 3);
+  // ...and window.fetch is read only to save and replace it (no aliasing)
+  assert.equal((text.match(/\bfetch\b/g) ?? []).length, 2);
+  assert.equal((text.match(/originalFetch\.call\(this, input, init\)/g) ?? []).length, 1);
+  assert.equal((text.match(/originalFetch\.call\(this, ourInput, ourInit\)/g) ?? []).length, 1);
+});
+
+test('the docs name the version being shipped', () => {
+  const { version } = JSON.parse(readFileSync(new URL('manifest.json', root), 'utf8'));
+  assert.equal(JSON.parse(readFileSync(new URL('package.json', root), 'utf8')).version, version);
+  const doc = (name) => readFileSync(new URL(name, root), 'utf8');
+  assert.match(doc('privacy.md'), new RegExp(`\\(v${version.replace(/\./g, '\\.')}\\)`), 'privacy.md date line');
+  assert.match(doc('README.md'), new RegExp(`### v${version.replace(/\./g, '\\.')} \\(Latest\\)`), 'README changelog');
+  assert.match(doc('chrome-web-store-summary.md'), new RegExp(`What's New in ${version.replace(/\./g, '\\.')}`), "store What's New");
+});
