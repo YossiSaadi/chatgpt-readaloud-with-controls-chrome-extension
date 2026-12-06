@@ -14,6 +14,11 @@ export default defineConfig({
       output: {
         entryFileNames: '[name].js',
         format: 'es',
+        // Each script in its own scope: the interceptor runs in ChatGPT's own
+        // world, where top-level (minified, one-letter) names would land on the
+        // page's globals. Wrapping also makes a shared import fail the build.
+        banner: '(()=>{',
+        footer: '})();',
       },
     },
     outDir: 'dist',

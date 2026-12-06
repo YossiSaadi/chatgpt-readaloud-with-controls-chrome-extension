@@ -12,7 +12,7 @@
     "dev": "vite build --watch",
     "clean": "rm -rf dist",
     "build": "vite build",
-    "build:zip": "vite build && rm -rf .release && cp -R dist .release && node -e \"const f='.release/manifest.json',m=JSON.parse(require('fs').readFileSync(f));delete m.key;require('fs').writeFileSync(f,JSON.stringify(m,null,2))\" && cd .release && zip -r -FS ../chatgpt-readaloud-with-controls-chrome-extension-$npm_package_version.zip . && cd .. && rm -rf .release",
+    "build:zip": "vite build && rm -rf .release && cp -R dist .release && node -e \"const f='.release/manifest.json',m=JSON.parse(require('fs').readFileSync(f));delete m.key;require('fs').writeFileSync(f,JSON.stringify(m,null,2))\" && cd .release && zip -r -FS ../chatgpt-readaloud-with-controls-chrome-extension-$npm_package_version.zip . && cd .. && rm -rf .release && node scripts/check_release.mjs dist chatgpt-readaloud-with-controls-chrome-extension-$npm_package_version.zip",
     "lint": "eslint 'src/**/*.ts'",
     "type-check": "tsc --noEmit"
   },
