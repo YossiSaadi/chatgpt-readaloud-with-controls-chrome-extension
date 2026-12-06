@@ -11,7 +11,7 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 ### 🎵 **Advanced Audio Player**
 
 - **Floating Interface**: Beautiful, non-intrusive player that appears at the top of the screen
-- **Shows up at once**: The player appears as soon as you click Read aloud, with a loading state until the clip has downloaded
+- **Starts right away**: The player appears as soon as you click Read aloud, and the audio plays while it is still downloading
 - **Smart State Management**: Completely resets between different audio sessions
 - **Smooth Animations**: Fade-in/slide-down effects with professional polish
 
@@ -89,13 +89,14 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 
 #### **Main Controls**
 
-- **Play/Pause Button**: Central circular button (becomes rectangular when paused)
-- **Skip Backward (-10)**: Rewinds 10 seconds
-- **Skip Forward (+10)**: Fast forwards 10 seconds
+- **Play/Pause Button**: Round button with a progress ring while it plays
+- **Skip Backward / Forward (10)**: About 10 seconds, landing at the start of a phrase
+- **Seek by text**: Alt+click (Option+click on Mac) a sentence in the reply being read to play from there; the sentence being read is highlighted. Available once the clip has loaded, and not for replies with code, tables or math
+- **Mini player**: Left alone for 1.5 seconds the player folds to play, time, Autoplay and close; hover it (or Tab into it) to unfold
 
 #### **Speed Control**
 
-- **Hover the speed button** (top-right) to see dropdown
+- **Click or hover the speed button** (1x) to see the dropdown
 - **Select from**: 0.25x, 0.5x, 0.75x, 1x, 1.25x, 1.5x, 1.75x, 2x, 2.5x, 3x
 - **Visual feedback**: Checkmark indicates current selection
 
@@ -194,7 +195,7 @@ uses the store's extension ID. Keep the versions in
 
 Runs in the page's MAIN world at `document_start` and patches `window.fetch`. When ChatGPT requests `/backend-api/synthesize` (its read-aloud audio), the interceptor:
 
-- Buffers the real `audio/aac` response into a Blob and plays it through a hidden `<audio>` element the player UI controls
+- Streams the real `audio/aac` response into a hidden `<audio>` element (MediaSource) as it arrives, and keeps the full clip as a Blob for replay and download
 - Waits for the real audio download to finish before handing ChatGPT's own code a ~0.2s silent clip, so native playback cleanup cannot cut off that download
 - Notifies the content script via `window.postMessage` (request started / completed / failed)
 - Keeps recent clips per message, up to 48 MB in total (least recently used go first). ChatGPT replays a message from memory without a new request — and the copy it keeps is the silent clip — so when ChatGPT starts playback right after a click in a message we hold, with no request sent, the interceptor replays the real clip. Detection is by behavior, not button labels, so it works in every UI language
@@ -218,9 +219,10 @@ Wakes when a keyboard shortcut is pressed, or when the player asks which keys ar
 **ChatGPTReadAloudController**:
 
 - `constructor()`: Initializes observers and creates player UI
-- `findAndBindInterceptedAudio()`: Locates the interceptor's audio element and binds to it
+- `bindCompletedAudio()`: Binds the player to the interceptor's audio element for this request
 - `resetToInitialState()`: Completely resets player between sessions
-- `makePlayerDraggable()`/`makePlayerResizable()`: Window management with persisted geometry
+- `makePlayerDraggable()`: Dragging, with the position remembered
+- `buildSeekMap()`: Maps the reply's sentences to times in the clip, for seek by text
 - `showPlayer()`/`showPlayerDisabled()`: Controls player visibility and state
 
 ## 🎨 **Design Philosophy**
@@ -247,7 +249,7 @@ The extension holds **no API permissions at all** — only host access to `chatg
 
 **What it does NOT do:**
 
-- ❌ **Does not read your conversations** — the audio of recent clips stays in the tab's memory (up to 48 MB) for replay and download, until you close or reload the tab
+- ❌ **Does not store or send your conversations** — the audio of recent clips stays in the tab's memory (up to 48 MB) for replay and download, until you close or reload the tab; for seek by text it reads the text of the reply being played, in memory only
 - ❌ **Does not access authentication tokens or login data**
 - ❌ **Does not modify or intercept any other ChatGPT requests** (only requests whose path is exactly `/backend-api/synthesize`, and only when they return audio)
 - ❌ **Does not send any data to external servers**
@@ -255,7 +257,7 @@ The extension holds **no API permissions at all** — only host access to `chatg
 
 ### **Security Guarantees**
 
-- **No Data Collection**: Extension doesn't collect any personal data; it stores only the player's on-screen position/size, the rating prompt's play counter, and your speed, volume, mute and continuous-listening settings, in chatgpt.com's site storage in your browser (never leaves your browser)
+- **No Data Collection**: Extension doesn't collect any personal data; it stores only the player's on-screen position, the rating prompt's play counter, and your speed, volume, mute and continuous-listening settings, in chatgpt.com's site storage in your browser (never leaves your browser)
 - **Local Processing**: All audio capture and control happens locally in your browser tab
 - **Minimal Permissions**: No `webRequest`, no `storage`, no `tabs` — only chatgpt.com host access. The background worker only forwards keyboard shortcuts and reports which keys are assigned
 - **Open Source**: Code is fully auditable - you can verify exactly what it does
@@ -274,7 +276,7 @@ This extension requests host permission for `https://chatgpt.com/*` to enable it
 
 **What it does NOT do:**
 
-- ❌ **Does not access or read your ChatGPT conversations**
+- ❌ **Does not store, collect or send your ChatGPT conversations** (it reads only the reply being played, in memory, for seek by text)
 - ❌ **Does not modify your messages or ChatGPT's responses**
 - ❌ **Does not access authentication tokens or account information**
 - ❌ **Does not work on any other websites**
@@ -340,7 +342,7 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 - The player speaks your language: every label, tooltip and screen-reader text is translated into all 52 store languages.
 - Accessibility: the speed menu opens by click, tap or keyboard (arrow keys, Enter, Escape); the progress bar responds to arrow keys, Page Up/Down, Home and End and tells screen readers the current time; the time no longer chatters to screen readers.
 - Better contrast for the time and icons on ChatGPT's light theme.
-- Drag and resize the player by touch.
+- Drag the player by touch.
 - The player no longer takes focus from the message box when it opens.
 - Reduced-motion setting is respected; the speed menu lines up correctly in right-to-left languages.
 

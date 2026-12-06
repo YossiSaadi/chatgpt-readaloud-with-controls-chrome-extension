@@ -826,8 +826,10 @@ test('a plain click in the reply does not seek', async (t) => {
 
 test('no text seeking for replies read too differently from their text (code, tables, math) or with a mismatched length', async (t) => {
   for (const [html, duration] of [
-    ['<p>Here is code. It runs fast.</p><pre>x = 1</pre>', 4],
-    ['<p>A table follows. It has rows.</p><table><tr><td>a</td></tr></table>', 4],
+    // (durations that fit the text, so only the exclusion can turn it off)
+    ['<p>Here is code. It runs fast.</p><pre>x = 1</pre>', 3],
+    ['<p>A table follows. It has rows.</p><table><tr><td>a</td></tr></table>', 3],
+    ['<p>The formula is short. It is <span class="katex">x = 1</span> here.</p>', 3],
     ['<p>Tea began in ancient China. It spread west much later.</p>', 60], // 60 s for two short sentences: not this text
   ]) {
     const app = await loadPlayer();
@@ -856,4 +858,67 @@ test('Alt+click outside the reply being read does nothing', async (t) => {
   other.at(other.holder.querySelector('p').firstChild, 30);
   altClick(app, other.holder.querySelector('p'));
   assert.equal(audio.currentTime, 1);
+});
+
+// A clip bound while it streams in (the interceptor marks the element)
+async function streamClip(app, requestId = 'ra-1') {
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', requestId, { fromClick: true });
+  const audio = app.addAudio(requestId);
+  audio.dataset.streaming = 'true';
+  await app.send('SYNTHESIZE_REQUEST_STREAMING', requestId);
+  return audio;
+}
+
+test('a download that fails while the clip streams closes quietly (Stop) or says so (network)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await streamClip(app);
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { aborted: true });
+  assert.ok(app.player().classList.contains('hidden'), 'Stop: closed');
+
+  await streamClip(app, 'ra-2');
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-2', { error: 'Audio download interrupted' });
+  assert.ok(app.shown('.error-message'), 'network: the error shows');
+  assert.equal(await app.command('rewind'), 'no reply', 'no longer claims a clip');
+});
+
+test('closing a clip that is still streaming tells the interceptor to stop it', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await streamClip(app);
+  app.$('.close-button').click();
+  assert.deepEqual(app.posted.filter((m) => m.type === 'CANCEL_PLAYBACK').map((m) => m.requestId), ['ra-1']);
+});
+
+test('a short clip that finished before it started streaming downloads the full clip', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1', { fromClick: true });
+  const audio = app.addAudio('ra-1', { src: 'blob:https://chatgpt.com/mediasource' });
+  audio.dataset.downloadUrl = 'blob:https://chatgpt.com/full';
+  await app.send('SYNTHESIZE_REQUEST_COMPLETED', 'ra-1');
+  const hrefs = [];
+  app.window.HTMLAnchorElement.prototype.click = function () { hrefs.push(this.href); };
+  app.$('.download-button').click();
+  assert.deepEqual(hrefs, ['blob:https://chatgpt.com/full']);
+});
+
+test('text seeking never jumps to the very end, and Alt+drag selection is not a seek', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  // The last sentence's pause sits right at the end of the clip
+  const { holder, button, at } = addReply(app, '<p>One two three four five six seven eight nine. End.</p>');
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration: 2.5 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[2.2, 2.48]] });
+  const text = holder.querySelector('p').firstChild;
+  at(text, text.data.length - 2);
+  altClick(app, holder.querySelector('p'));
+  assert.ok(audio.currentTime <= 2.0, `kept 0.5 s from the end: ${audio.currentTime}`);
+
+  audio.currentTime = 0.3;
+  const sel = app.window.getSelection();
+  sel.selectAllChildren(holder.querySelector('p'));
+  altClick(app, holder.querySelector('p'));
+  assert.equal(audio.currentTime, 0.3);
 });

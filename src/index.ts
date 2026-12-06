@@ -200,21 +200,23 @@ function timeSentences(text: string, duration: number, pauses: number[][]): Sent
       } else {
         sentence.time = estimate;
       }
+      // Never at the very end: that would end the clip (and close the player)
+      sentence.time = Math.min(sentence.time, Math.max(0, duration - 0.5));
     }
     done += weights[i];
   });
   return sentences;
 }
 
-// The message element whose Read aloud started the clip: the last one
-// before that button in the page
+// The message element whose Read aloud started the clip
+// (the same search the interceptor uses to tell which message was clicked)
 function replyForButton(button: Element): Element | null {
-  let candidate: Element | null = null;
-  for (const holder of document.querySelectorAll(MESSAGE_ID_SELECTOR)) {
-    if (holder.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING) candidate = holder;
-    else break;
+  let node: Element | null = button;
+  for (let depth = 0; node && depth < 4; depth++, node = node.parentElement) {
+    const holder = node.matches(MESSAGE_ID_SELECTOR) ? node : node.querySelector(MESSAGE_ID_SELECTOR);
+    if (holder) return holder;
   }
-  return candidate;
+  return null;
 }
 
 // Must match src/interceptor.ts
@@ -327,6 +329,7 @@ const MAC_KEY_NAMES: Record<string, string> = { '⌃': 'Ctrl', '⇧': 'Shift', '
 interface LoadingTip {
   keys: string[];
   label: string;
+  seek?: boolean; // only when the reply can be seeked by text
 }
 
 // Chrome reports shortcuts as "Alt+Shift+J", or on macOS as "⌃⇧J"
@@ -349,7 +352,7 @@ function loadingTips(shortcuts: Record<string, string>): LoadingTip[] {
   }));
   tips.push({ keys: MEDIA_KEYS, label: t('pMediaKeys', 'Media keys work too') });
   const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
-  tips.push({ keys: [isMac ? 'Option' : 'Alt'], label: t('pSeekTip', '+ click a sentence to play from there') });
+  tips.push({ keys: [isMac ? 'Option' : 'Alt'], label: t('pSeekTip', '+ click a sentence to play from there'), seek: true });
   return tips;
 }
 
@@ -387,6 +390,7 @@ class ChatGPTReadAloudController {
   // Sentences of the reply being read, with their start times (or null)
   private seekMap: SeekMap | null = null;
   private highlighted = -1;
+  private pointerDown = false;
   // Continuous listening: the page button that started the current clip. Its
   // label (in the page's language) finds the next reply's Read aloud button.
   private lastClicked: ClickSource | null = null;
@@ -539,16 +543,24 @@ class ChatGPTReadAloudController {
           }
           break;
 
-        case 'SYNTHESIZE_REQUEST_FAILED':
-          if (message.requestId !== this.pendingRequestId) break;
+        case 'SYNTHESIZE_REQUEST_FAILED': {
+          // Loading, or already playing while it streamed in
+          const streaming = message.requestId === this.audioPlayer?.dataset.requestId;
+          if (message.requestId !== this.pendingRequestId && !streaming) break;
           debugLog('[ChatGPT Read Aloud Controller]: Request failed:', message.error);
           if (message.aborted) {
             // ChatGPT's own Stop (or a newer request) cancelled it: not an error
             this.stopAudio();
+          } else if (streaming) {
+            // The stream broke off: the interceptor removed the element
+            this.resetToInitialState();
+            this.showPlayerDisabled();
+            this.failLoading();
           } else {
             this.failLoading();
           }
           break;
+        }
       }
     });
   }
@@ -597,7 +609,9 @@ class ChatGPTReadAloudController {
   private renderTip(): void {
     const tip = this.playerUI?.querySelector('.tip') as HTMLElement | null;
     if (!tip || !this.tips) return;
-    const { keys, label } = this.tips[this.tipIndex++ % this.tips.length];
+    const tips = this.seekMap ? this.tips : this.tips.filter((tip) => !tip.seek);
+    if (!tips.length) return;
+    const { keys, label } = tips[this.tipIndex++ % tips.length];
     const keycaps = document.createElement('span');
     keycaps.className = 'tip-keys';
     for (const name of keys) {
@@ -703,6 +717,7 @@ class ChatGPTReadAloudController {
   // for this tab
   private failLoading(): void {
     this.pendingRequestId = null;
+    this.autoAdvancing = false;
     this.handleAudioError(t('pLoadError', "Couldn't load the audio. Try Read aloud again."));
   }
 
@@ -738,7 +753,9 @@ class ChatGPTReadAloudController {
     this.currentState.errorMessage = '';
     this.currentState.isLoading = true;
     // A streaming clip is downloadable once complete (finishStreaming)
-    this.currentState.audioUrl = isStreaming(this.audioPlayer) ? null : this.audioPlayer.src;
+    this.currentState.audioUrl = isStreaming(this.audioPlayer)
+      ? null
+      : (this.audioPlayer.dataset.downloadUrl ?? this.audioPlayer.src);
 
     // Each clip starts with the user's remembered speed and volume
     const prefs = loadPrefs();
@@ -920,6 +937,7 @@ class ChatGPTReadAloudController {
   // and its pauses are known. Off (null) when anything doesn't add up.
   private buildSeekMap(): void {
     this.seekMap = null;
+    this.clearSentenceHighlight();
     const audio = this.audioPlayer;
     const button = this.currentSource?.button;
     if (!audio || isStreaming(audio) || !this.pauses.length || !button?.isConnected) return;
@@ -940,6 +958,7 @@ class ChatGPTReadAloudController {
         const map = this.seekMap;
         const audio = this.audioPlayer;
         if (!event.altKey || !map || !audio || !map.root.isConnected) return;
+        if (window.getSelection()?.isCollapsed === false) return; // Alt+drag selects text
         if (!map.root.contains(event.target as Node)) return;
         const index = this.sentenceAtPoint(map, event.clientX, event.clientY);
         if (index < 0) return;
@@ -2121,6 +2140,10 @@ class ChatGPTReadAloudController {
     const ui = this.playerUI;
     ui.addEventListener('pointerenter', () => this.expand());
     ui.addEventListener('pointerleave', () => this.scheduleCollapse());
+    ui.addEventListener('pointerdown', () => {
+      this.pointerDown = true;
+      window.addEventListener('pointerup', () => (this.pointerDown = false), { once: true });
+    });
     // (The play button stays visible when folded, and gets focus when the
     // player opens, so focus there doesn't count)
     ui.addEventListener('focusin', (e) => {
@@ -2498,7 +2521,7 @@ class ChatGPTReadAloudController {
     if (this.currentState.isLoading || this.currentState.hasError || !this.audioPlayer) return;
     const focused = ui.querySelector(':focus-visible');
     const usingKeyboard = focused && !focused.matches('.play-pause-button');
-    if (ui.matches(':hover') || usingKeyboard || ui.querySelector('.speed-selector.open')) return;
+    if (ui.matches(':hover') || usingKeyboard || this.pointerDown || ui.querySelector('.speed-selector.open')) return;
     ui.classList.add('mini');
     this.setFoldedInert(true);
   }
@@ -2534,12 +2557,22 @@ class ChatGPTReadAloudController {
 
     // Closed while still loading: tell the interceptor not to start this clip
     // when its download finishes (it stays cached for replay)
-    if (this.pendingRequestId && !this.audioPlayer) {
+    // Closed while still loading — or playing a clip that is still streaming
+    // in: tell the interceptor to stop feeding it (it stays cached for replay)
+    const unfinished =
+      this.pendingRequestId && !this.audioPlayer
+        ? this.pendingRequestId
+        : this.audioPlayer && isStreaming(this.audioPlayer)
+          ? this.audioPlayer.dataset.requestId
+          : null;
+    if (unfinished) {
       window.postMessage(
-        { source: MESSAGE_SOURCE, type: 'CANCEL_PLAYBACK', requestId: this.pendingRequestId },
+        { source: MESSAGE_SOURCE, type: 'CANCEL_PLAYBACK', requestId: unfinished },
         window.location.origin,
       );
     }
+    this.autoAdvancing = false;
+    this.seekMap = null;
 
     if (this.audioPlayer) {
       this.audioPlayer.pause();

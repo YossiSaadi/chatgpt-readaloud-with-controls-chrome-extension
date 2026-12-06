@@ -2,13 +2,13 @@
 
 ## What's New in 1.6.0
 
-- Alt+click (Option+click on Mac) any sentence in the reply being read to play from there; the sentence being read is highlighted as you listen.
+- Alt+click (Option+click on Mac) a sentence in the reply being read to play from there; the sentence being read is highlighted as you listen. (Once the clip has loaded; not for replies with code, tables or math.)
 - Skips land at the start of a phrase, never mid-word.
 - Audio starts right away, while the rest is still downloading.
 - A sleek new player: a slim pill that folds to a mini player when you're not using it, and grows back on hover.
 - Autoplay: turn on the Autoplay switch in the player and the next reply plays when a clip ends (off by default).
 - Speeds up to 3x, and your speed, volume and mute are remembered between clips.
-- The player is in your ChatGPT language (52 languages), works fully from the keyboard, and fits narrow windows.
+- The player is in your ChatGPT language (52 languages), its controls all work from the keyboard, and it fits narrow windows.
 - Fixes: the player closes by itself when a clip ends, and the closed player no longer sits in the Tab order.
 
 ## What's New in 1.4.0
@@ -47,13 +47,13 @@ ChatGPT on the web only gives you Play and Stop for Read Aloud. This extension a
 - Click-to-seek progress bar
 - Playback speed from 0.25x to 3x, remembered between clips
 - Volume and mute
-- Continuous listening: the next reply plays when a clip ends (off by default)
+- Autoplay: the next reply plays when a clip ends (off by default)
 - Download the audio as an .aac file
 - Keyboard shortcuts that work from any tab: rewind 10s Alt+Shift+J, play/pause Alt+Shift+K, forward 10s Alt+Shift+L (Ctrl instead of Alt on Mac)
 - Media keys and headset buttons control the player
 - Instant replay of messages you've already played, no page refresh needed
 - A sleek player that folds to a mini player when idle, and remembers where you put it
-- Alt+click any sentence to play from there, with the current sentence highlighted
+- Alt+click (Option+click on Mac) a sentence in the reply to play from there, with the current sentence highlighted
 - In your ChatGPT language (52 languages), on light and dark themes
 
 How it works: open ChatGPT, click Read Aloud on any message, and the player appears. No setup.
