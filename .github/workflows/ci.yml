@@ -23,6 +23,10 @@ jobs:
       - run: pnpm type-check
       - run: pnpm lint
       - run: pnpm build
+      # What ships: three self-contained classic scripts, real icons, no extras
+      - run: node scripts/check_release.mjs dist
+      # The store zip: same files, dev-only manifest key stripped, right version
+      - run: pnpm build:zip && node scripts/check_release.mjs dist "chatgpt-readaloud-with-controls-chrome-extension-$(node -p "require('./package.json').version").zip"
       # _locales must be exactly what the generator writes (no hand edits, no
-      # string past the store's limits)
-      - run: python3 -I scripts/gen_locales.py . && git diff --exit-code _locales
+      # string past the store's limits, no stray locale folders)
+      - run: python3 -I scripts/gen_locales.py . && git diff --exit-code _locales && test -z "$(git status --porcelain _locales)"

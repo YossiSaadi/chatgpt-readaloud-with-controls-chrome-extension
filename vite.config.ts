@@ -2,6 +2,8 @@ import { defineConfig } from 'vite';
 import copy from 'rollup-plugin-copy';
 
 export default defineConfig({
+  // public/ holds the README image; icons are copied below on purpose
+  publicDir: false,
   build: {
     rollupOptions: {
       input: {

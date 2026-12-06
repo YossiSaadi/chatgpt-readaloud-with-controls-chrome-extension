@@ -112,6 +112,9 @@ const SENTENCE_HIGHLIGHT = 'chatgpt-ra-sentence';
 const PREVIEW_HIGHLIGHT = 'chatgpt-ra-preview';
 // Same attributes the interceptor reads (src/interceptor.ts)
 const MESSAGE_ID_SELECTOR = '[data-chatgpt-selection-message-id],[data-dil-message-id],[data-message-id]';
+// How far up from a Read aloud button the message id is searched (must match
+// src/interceptor.ts)
+const MESSAGE_ID_SEARCH_DEPTH = 4;
 const UNSPOKEN = '.katex-mathml, button, svg, .sr-only, [aria-hidden="true"]';
 
 // Rough speaking time of a piece of text (ideographs take ~3x a letter)
@@ -243,7 +246,7 @@ function timeSentences(text: string, duration: number, pauses: number[][]): Sent
 // (the same search the interceptor uses to tell which message was clicked)
 function replyForButton(button: Element): Element | null {
   let node: Element | null = button;
-  for (let depth = 0; node && depth < 4; depth++, node = node.parentElement) {
+  for (let depth = 0; node && depth < MESSAGE_ID_SEARCH_DEPTH; depth++, node = node.parentElement) {
     const holder = node.matches(MESSAGE_ID_SELECTOR) ? node : node.querySelector(MESSAGE_ID_SELECTOR);
     if (holder) return holder;
   }
@@ -259,7 +262,7 @@ const MEDIA_TITLE = 'ChatGPT Read Aloud'; // must match src/interceptor.ts
 const CLICK_TO_REQUEST_MS = 1500;
 // A menu (Read aloud under "More actions") belongs to the button that opened
 // it this recently
-const MENU_WINDOW_MS = 10_000;
+const MENU_CLICK_WINDOW_MS = 10_000;
 // After continuous listening clicks the next reply, how long its request may
 // take to start (a menu has to open first)
 const ADVANCE_TIMEOUT_MS = 4000;
@@ -692,7 +695,7 @@ class ChatGPTReadAloudController {
         if (item) {
           // Read aloud inside a menu: the source is the button that opened it
           const itemLabel = item.getAttribute('aria-label') || item.textContent?.trim();
-          if (itemLabel && previous && !previous.menuItemLabel && now - previous.at < MENU_WINDOW_MS) {
+          if (itemLabel && previous && !previous.menuItemLabel && now - previous.at < MENU_CLICK_WINDOW_MS) {
             this.lastClicked = { ...previous, menuItemLabel: itemLabel, at: now };
           }
           return;
