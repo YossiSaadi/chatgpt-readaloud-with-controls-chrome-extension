@@ -257,7 +257,7 @@ The extension holds **no API permissions at all** — only host access to `chatg
 
 ### **Security Guarantees**
 
-- **No Data Collection**: Extension doesn't collect any personal data; it stores only the player's on-screen position, the rating prompt's play counter, and your speed, volume, mute and continuous-listening settings, in chatgpt.com's site storage in your browser (never leaves your browser)
+- **No Data Collection**: Extension doesn't collect any personal data; it stores only the player's on-screen position, the rating prompt's play counter, and your speed, volume, mute, Autoplay and Follow along settings, in chatgpt.com's site storage in your browser (never leaves your browser)
 - **Local Processing**: All audio capture and control happens locally in your browser tab
 - **Minimal Permissions**: No `webRequest`, no `storage`, no `tabs` — only chatgpt.com host access. The background worker only forwards keyboard shortcuts and reports which keys are assigned
 - **Open Source**: Code is fully auditable - you can verify exactly what it does

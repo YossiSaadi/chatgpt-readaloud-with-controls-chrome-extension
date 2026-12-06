@@ -1,6 +1,6 @@
 # Privacy Policy for ChatGPT Read Aloud with Controls
 
-Last updated: 05/12/2026 (v1.6.0)
+Last updated: 06/12/2026 (v1.6.0)
 
 ## Overview
 
@@ -18,7 +18,7 @@ This extension:
 - Stores three small pieces of non-personal data in chatgpt.com's site storage (`localStorage`) in your browser, none of which ever leaves your browser:
   - the audio player's on-screen position (numeric values only), so the player stays where you placed it
   - a count of how many clips you've played and whether you've answered the "rate this extension" prompt, so the prompt appears once and never again after you rate or dismiss it
-  - your chosen playback speed, volume, mute and continuous-listening settings, so the next clip plays the way you left it
+  - your chosen playback speed, volume, mute, Autoplay (continuous listening) and Follow along settings, so the next clip plays the way you left it
 
 ## Data Usage
 

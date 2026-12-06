@@ -198,7 +198,13 @@ function timeSentences(text: string, duration: number, pauses: number[][]): Sent
     const estimate = weight * rate;
     if (i === 0) return [{ time: 0, length: 0 }];
     const reach = Math.max(2.5, 0.15 * estimate);
-    const near = usable.filter(([, end]) => Math.abs(end - estimate) <= reach).map(([start, end]) => ({ time: end, length: end - start }));
+    // The nearest 30 pauses at most, so long replies stay quick
+    const near = usable
+      .filter(([, end]) => Math.abs(end - estimate) <= reach)
+      .sort((a, b) => Math.abs(a[1] - estimate) - Math.abs(b[1] - estimate))
+      .slice(0, 30)
+      .sort((a, b) => a[1] - b[1])
+      .map(([start, end]) => ({ time: end, length: end - start }));
     return [{ time: estimate, length: 0 }, ...near];
   });
   // cost[i][k]: best total cost with sentence i starting at options[i][k]
@@ -1045,13 +1051,13 @@ class ChatGPTReadAloudController {
     // Pressing Alt over the reply previews at once; releasing it (or leaving
     // the window) clears the preview
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'Alt' && this.seekMap && !pending) {
+      if (event.key === 'Alt' && !event.repeat && this.seekMap && !pending) {
         pending = true;
         requestAnimationFrame(show);
       }
     });
     document.addEventListener('keyup', (event) => {
-      if (event.key === 'Alt') this.clearPreview();
+      if (event.key === 'Alt' || event.key === 'AltGraph') this.clearPreview();
     });
     window.addEventListener('blur', () => this.clearPreview());
   }
