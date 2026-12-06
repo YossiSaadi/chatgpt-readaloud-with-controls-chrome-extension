@@ -22,6 +22,9 @@ async function loadPlayer({ getMessage = () => '', geometry, runtimeId = 'test' 
     pretendToBeVisual: true,
   });
   const { window } = dom;
+  // Capture the local diagnostic warnings the script prints (nothing leaves)
+  const warnings = [];
+  window.console.warn = (...args) => warnings.push(args.join(' '));
   const posted = [];
   let onCommand;
   window.chrome = {
@@ -89,7 +92,7 @@ async function loadPlayer({ getMessage = () => '', geometry, runtimeId = 'test' 
     const element = $(selector);
     return !!element && element.style.display !== 'none';
   };
-  return { window, $, player, send, addAudio, loadClip, command, key, shown, posted, mediaSession, close: () => window.close() };
+  return { window, $, player, send, addAudio, loadClip, command, key, shown, posted, warnings, mediaSession, close: () => window.close() };
 }
 
 test('loading: shows the player disabled with a spinner, then enables it on completion', async (t) => {
@@ -1204,4 +1207,174 @@ test('a long reply (60 sentences, ~240 pauses) still aligns a late sentence to i
   const want = est(target) - 0.05; // snapped: the real pause end minus the lead-in
   // Tight tolerance: estimate-only (no candidates) lands 0.05 off; any decoy is ≥0.3 off.
   assert.ok(Math.abs(audio.currentTime - want) < 0.02, `late sentence snapped to its pause: ${audio.currentTime} (want ~${want.toFixed(2)})`);
+});
+
+// A genuine media error carries a MediaError on the element
+const failWith = (audio, code = 3) => {
+  Object.defineProperty(audio, 'error', { configurable: true, value: { code } });
+  audio.setAttribute('src', 'blob:https://chatgpt.com/clip'); // a real src attribute, as the interceptor sets
+  audio.dispatchEvent(new audio.ownerDocument.defaultView.Event('error'));
+};
+
+test('RT-81: a media error on the bound clip surfaces the error', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await app.loadClip('ra-1', { duration: 30 });
+  failWith(audio);
+  await tick();
+  assert.ok(app.shown('.error-message'), 'the error is surfaced');
+  assert.match(app.$('.error-text').textContent, /Read aloud again|load the audio/);
+});
+
+test('RT-81: a media error during an auto-advance stops the chain (the next user clip is focused and counts)', async (t) => {
+  const app = await loadPlayer({ runtimeId: 'bgilonanhcpkjfeldiaalcnmilafljac' }); // store build counts plays
+  t.after(app.close);
+  const { buttons } = addReplies(app);
+  app.$('.continuous-button').click();
+  buttons[0].click();
+  const a = await app.loadClip('ra-1', { duration: 30 }); // user clip A (counted)
+  const plays = () => JSON.parse(app.window.localStorage.getItem('chatgpt-read-aloud-controls:rating') ?? '{}').plays;
+  assert.equal(plays(), 1);
+  await end(app, a); // A ends -> auto-advance begins (autoAdvancing = true); A is still the bound element
+  failWith(a); // A errors during the advance window
+  await tick();
+  assert.ok(app.shown('.error-message'), 'the error is surfaced');
+  // The error cleared autoAdvancing, so a fresh user-started clip is focused and counts
+  await app.loadClip('ra-3', { duration: 20 });
+  await tick(150);
+  assert.equal(app.player().contains(app.window.document.activeElement), true, 'focus returns to the player');
+  assert.equal(plays(), 2, 'the chain stopped: the next clip is treated as user-started');
+});
+
+test('RT-81: a decode error while the clip is still streaming shows no error (the interceptor swaps the full clip)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await streamClip(app); // dataset.streaming === 'true'
+  failWith(audio); // a mid-stream decode error
+  await tick();
+  assert.ok(!app.shown('.error-message'), 'no error state: the full-clip swap happens silently');
+  assert.equal(await app.command('rewind'), true, 'controls stay usable');
+});
+
+test('RT-81: a media error on an element already replaced by a newer clip is ignored', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const old = await app.loadClip('ra-1', { duration: 30 });
+  await app.loadClip('ra-2', { duration: 30 }); // a newer read-aloud takes over
+  failWith(old); // the old element errors late, with a real MediaError
+  await tick();
+  assert.ok(!app.shown('.error-message'), 'the stale element error does not disturb the current clip');
+});
+
+test('RT-89: an approximate-timeline clip turns off phrase snapping', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1', { fromClick: true });
+  const audio = app.addAudio('ra-1', { duration: 60 });
+  await app.send('SYNTHESIZE_REQUEST_COMPLETED', 'ra-1', { approximateTimeline: true });
+  await app.send('PAUSES', 'ra-1', { pauses: [[41.5, 42.3]] });
+  audio.currentTime = 30;
+  await app.command('forward');
+  assert.equal(audio.currentTime, 40, 'no phrase snapping: the skip moves exactly 10 seconds');
+});
+
+test('RT-89: an approximate-timeline clip turns off text seeking', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { holder, button, at } = addReply(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  button.click();
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1', { fromClick: true });
+  const audio = app.addAudio('ra-1', { duration: 4 }); // a duration that would otherwise build a map
+  await app.send('SYNTHESIZE_REQUEST_COMPLETED', 'ra-1', { approximateTimeline: true });
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+  audio.currentTime = 1;
+  const text = holder.querySelector('p').firstChild;
+  at(text, text.data.indexOf('spread'));
+  altClick(app, holder.querySelector('p'));
+  assert.equal(audio.currentTime, 1, 'no seek map on an approximate clip: Alt+click does not seek');
+});
+
+test('RT-89: a fresh clip that fell back to the full Blob (dataset.approximate) also turns off phrase snapping', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1', { fromClick: true });
+  const audio = app.addAudio('ra-1', { duration: 60 });
+  audio.dataset.approximate = 'true'; // the interceptor's playFullClip marks the element (no COMPLETED flag)
+  await app.send('SYNTHESIZE_REQUEST_COMPLETED', 'ra-1');
+  await app.send('PAUSES', 'ra-1', { pauses: [[41.5, 42.3]] });
+  audio.currentTime = 30;
+  await app.command('forward');
+  assert.equal(audio.currentTime, 40, 'dataset.approximate turns phrase snapping off (exact 10 s skip)');
+});
+
+test('RT-90: closing a finished clip tells the interceptor to drop it too', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.loadClip('ra-1'); // a fully downloaded, non-streaming clip
+  app.$('.close-button').click();
+  assert.deepEqual(app.posted.filter((m) => m.type === 'CANCEL_PLAYBACK').map((m) => m.requestId), ['ra-1']);
+});
+
+test('RT-68: a clicked clip whose reply cannot be found warns once', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  // A Read aloud button with no message-id holder anywhere above it
+  const button = app.window.document.createElement('button');
+  button.setAttribute('aria-label', 'Read aloud');
+  app.window.document.body.insertBefore(button, app.player());
+  button.click();
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1', { fromClick: true });
+  app.addAudio('ra-1', { duration: 10 });
+  await app.send('SYNTHESIZE_REQUEST_COMPLETED', 'ra-1');
+  // buildSeekMap runs on each PAUSES; send twice to pin the warn-once latch
+  await app.send('PAUSES', 'ra-1', { pauses: [[2, 3]] });
+  await app.send('PAUSES', 'ra-1', { pauses: [[2, 3], [5, 6]] });
+  assert.equal(app.warnings.filter((w) => /could not find the reply/.test(w)).length, 1);
+});
+
+test('RT-76: a forged message with no request id cannot disrupt a playing clip', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.loadClip('ra-1');
+  app.window.dispatchEvent(new app.window.MessageEvent('message', {
+    data: { source: SOURCE, type: 'REPLAY_UNAVAILABLE' }, // no requestId
+    source: app.window,
+  }));
+  await tick();
+  assert.ok(!app.shown('.error-message'), 'no error from a forged no-id message');
+  assert.ok(!app.player().classList.contains('disabled'), 'the clip is untouched');
+});
+
+test('RT-76: closing a streamed clip also releases its MediaSource object URL', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const revoked = [];
+  app.window.URL.revokeObjectURL = (u) => revoked.push(u);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1', { fromClick: true });
+  const audio = app.addAudio('ra-1', { src: 'blob:https://chatgpt.com/mediasource' });
+  audio.dataset.streaming = 'true';
+  await app.send('SYNTHESIZE_REQUEST_STREAMING', 'ra-1');
+  audio.dataset.downloadUrl = 'blob:https://chatgpt.com/full';
+  delete audio.dataset.streaming; // the download finished
+  await app.send('SYNTHESIZE_REQUEST_COMPLETED', 'ra-1');
+  app.$('.close-button').click();
+  assert.ok(revoked.includes('blob:https://chatgpt.com/mediasource'), `stream URL freed: ${revoked.join()}`);
+});
+
+test('RT-76: a dropped clip mid auto-advance clears the flag, so the next user clip is focused and counts', async (t) => {
+  const app = await loadPlayer({ runtimeId: 'bgilonanhcpkjfeldiaalcnmilafljac' }); // store build counts plays
+  t.after(app.close);
+  const { buttons } = addReplies(app);
+  app.$('.continuous-button').click();
+  buttons[0].click();
+  const plays = () => JSON.parse(app.window.localStorage.getItem('chatgpt-read-aloud-controls:rating') ?? '{}').plays;
+  await end(app, await app.loadClip('ra-1')); // user clip ends -> auto-advance begins (flag set)
+  assert.equal(plays(), 1, 'the user clip counted');
+  await app.send('REPLAY_UNAVAILABLE', 'ra-2'); // the advanced reply's clip was dropped
+  // The user now starts a fresh clip; the cleared flag makes it a user clip
+  buttons[1].click();
+  await app.loadClip('ra-3', { duration: 20 });
+  await tick(150);
+  assert.equal(app.player().contains(app.window.document.activeElement), true, 'the user clip takes focus');
+  assert.equal(plays(), 2, 'the user clip counts for the rating (not treated as an auto-advance)');
 });

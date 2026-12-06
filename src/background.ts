@@ -15,6 +15,11 @@ const CHATGPT_TABS = 'https://chatgpt.com/*';
 // answer we stop there rather than act on another tab's clip as well.
 const REPLY_TIMEOUT_MS = 300;
 const AUDIBLE_REPLY_TIMEOUT_MS = 1500;
+// How stale an audible tab's answer may be and still act. We never move past
+// the playing tab, so it gets a generous deadline (not none): a busy tab can
+// still act when it catches up, but can't act minutes later on a key press the
+// user has forgotten (RT-74).
+const AUDIBLE_COMMAND_DEADLINE_MS = 10_000;
 const TIMED_OUT = Symbol('timed out');
 
 chrome.commands.onCommand.addListener((command) => {
@@ -47,11 +52,14 @@ async function sendToPlayer(command: string): Promise<void> {
       // The content script replies true only if it has a clip, or one loading
       const audible = tab.audible === true;
       const timeout = audible ? AUDIBLE_REPLY_TIMEOUT_MS : REPLY_TIMEOUT_MS;
-      // The tab ignores the command after the deadline, so a slow tab can't
-      // act after we've moved on to the next one
-      const deadline = Date.now() + timeout;
+      // Every tab gets a deadline past which it ignores the command. A
+      // non-audible tab's is tight (we may move on to another tab); the audible
+      // tab's is generous, since we never move past it and a busy tab may answer
+      // late — but bounded, so a long-forgotten key press can't fire (RT-74).
+      const deadline = Date.now() + (audible ? AUDIBLE_COMMAND_DEADLINE_MS : timeout);
+      const message = { command, deadline };
       const handled = await Promise.race([
-        chrome.tabs.sendMessage(tab.id, { command, deadline }, { frameId: 0 }),
+        chrome.tabs.sendMessage(tab.id, message, { frameId: 0 }),
         new Promise((resolve) => setTimeout(() => resolve(TIMED_OUT), timeout)),
       ]);
       if (handled === true || (handled === TIMED_OUT && audible)) return;

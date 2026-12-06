@@ -26,6 +26,9 @@ interface SynthesizeMessage {
   aborted?: boolean;
   // INTERCEPTED: the request is for the message just clicked in
   fromClick?: boolean;
+  // COMPLETED: the clip plays from a plain Blob, so its timeline is only
+  // approximate — the seek map and phrase snapping are turned off for it
+  approximateTimeline?: boolean;
   // PAUSES: silent stretches in the clip, [start, end] in seconds
   pauses?: unknown;
 }
@@ -424,6 +427,11 @@ class ChatGPTReadAloudController {
   // Where phrases begin in the current clip (ends of its pauses), for skips
   private phraseStarts: number[] = [];
   private pauses: number[][] = [];
+  // The clip plays from a plain Blob (RT-89): its timeline is approximate, so
+  // the seek map and phrase snapping, which need exact times, are off for it
+  private approximateTimeline = false;
+  // One canary per clip when a clicked reply can't be found (RT-68)
+  private warnedNoReply = false;
   // Sentences of the reply being read, with their start times (or null)
   private seekMap: SeekMap | null = null;
   private highlighted = -1;
@@ -529,10 +537,15 @@ class ChatGPTReadAloudController {
     window.addEventListener('message', (event: MessageEvent<SynthesizeMessage>) => {
       if (event.source !== window || event.data?.source !== MESSAGE_SOURCE) return;
       const message = event.data;
+      // Every real interceptor message carries a request id. A forged page
+      // message with none must not match an unbound player by undefined ===
+      // undefined (RT-76).
+      if (typeof message.requestId !== 'string') return;
       debugLog('[ChatGPT Read Aloud Controller]: Received message:', message.type);
 
       switch (message.type) {
         case 'REPLAY_UNAVAILABLE':
+          this.autoAdvancing = false; // an Autoplay chain can't continue past this (RT-76)
           this.resetToInitialState();
           this.showPlayerDisabled();
           this.handleAudioError(
@@ -569,14 +582,20 @@ class ChatGPTReadAloudController {
           if (message.requestId === this.audioPlayer?.dataset.requestId || message.requestId === this.pendingRequestId) {
             this.pauses = pausePairs(message.pauses);
             this.phraseStarts = phraseStartsFrom(this.pauses);
+            // An approximate clip ignores the map and snapping at the point of
+            // use (buildSeekMap, skips), so pauses can still be stored here.
             this.buildSeekMap();
           }
           break;
 
         case 'SYNTHESIZE_REQUEST_COMPLETED':
+          // Set before binding, so buildSeekMap sees it; only in the branch
+          // whose request id matches, so a stale COMPLETED can't flip it (RT-89/76)
           if (message.requestId === this.pendingRequestId && !this.audioPlayer) {
+            this.approximateTimeline = message.approximateTimeline === true;
             this.bindCompletedAudio(message.requestId);
           } else if (this.audioPlayer?.dataset.requestId === message.requestId) {
+            this.approximateTimeline = message.approximateTimeline === true;
             this.finishStreaming();
           }
           break;
@@ -867,6 +886,25 @@ class ChatGPTReadAloudController {
       { passive: true },
     );
 
+    // A real decode or playback error on the clip we're bound to (e.g. the Blob
+    // path on an uncommon Chromium build). Without this the player would sit on
+    // "Calculating…" and an Autoplay chain would stall silently (RT-81). Skip:
+    //  - a streaming clip, so a mid-stream decode error lets the interceptor
+    //    swap in the full clip silently (it keeps playing, no error state);
+    //  - an element with no MediaError (a src cleared on close, not a decode
+    //    error), or one already replaced by a newer clip.
+    this.audioPlayer.addEventListener(
+      'error',
+      () => {
+        if (this.audioPlayer !== boundAudio || isStreaming(boundAudio) || !boundAudio.error) return;
+        if (!boundAudio.getAttribute('src')) return;
+        warn(`audio playback failed (media error ${boundAudio.error.code ?? '?'})`);
+        this.autoAdvancing = false;
+        this.handleAudioError(t('pLoadError', "Couldn't load the audio. Try Read aloud again."));
+      },
+      { passive: true },
+    );
+
     this.audioPlayer.addEventListener(
       'ended',
       () => {
@@ -986,6 +1024,14 @@ class ChatGPTReadAloudController {
     this.buildSeekMap();
   }
 
+  // Whether the current clip's timeline is only approximate (a Blob-path clip:
+  // a large replay flagged on COMPLETED, or a fresh clip that fell back from
+  // the stream to the full Blob and marked its element). Absolute pause times
+  // don't line up with it, so the seek map and phrase snapping are off (RT-89).
+  private approximate(): boolean {
+    return this.approximateTimeline || this.audioPlayer?.dataset.approximate === 'true';
+  }
+
   // Map the reply's sentences to times in the clip, once the clip is complete
   // and its pauses are known. Off (null) when anything doesn't add up.
   private buildSeekMap(): void {
@@ -994,14 +1040,34 @@ class ChatGPTReadAloudController {
     const audio = this.audioPlayer;
     const button = this.currentSource?.button;
     if (!loadPrefs().followAlong) return;
-    if (!audio || isStreaming(audio) || !this.pauses.length || !button?.isConnected) return;
+    if (this.approximate()) {
+      debugLog('[ChatGPT Read Aloud Controller]: no seek map (approximate timeline)');
+      return;
+    }
+    if (!audio || isStreaming(audio) || !this.pauses.length || !button?.isConnected) {
+      debugLog('[ChatGPT Read Aloud Controller]: no seek map (not ready: audio/streaming/pauses/button)');
+      return;
+    }
     const duration = audio.duration;
     if (!Number.isFinite(duration) || duration <= 0) return;
     const root = replyForButton(button);
-    if (!root || root.querySelector('pre, table, .katex')) return; // read too differently
+    if (!root) {
+      // A clicked clip whose reply we can't locate: ChatGPT may have renamed
+      // the message-id attribute (RT-68). One line per clip, not per poll.
+      if (!this.warnedNoReply) {
+        this.warnedNoReply = true;
+        warn('could not find the reply for this clip; Follow along is off (ChatGPT may have changed the message-id attribute)');
+      }
+      return;
+    }
+    if (root.querySelector('pre, table, .katex')) {
+      debugLog('[ChatGPT Read Aloud Controller]: no seek map (code, table or math reply)');
+      return; // read too differently
+    }
     const { text, spans } = readReplyText(root);
     const sentences = timeSentences(text, duration, this.pauses);
     if (sentences) this.seekMap = { root, spans, sentences };
+    else debugLog('[ChatGPT Read Aloud Controller]: no seek map (sentence timing did not add up)');
   }
 
   // Alt/Option+click in the reply being read: play from that sentence
@@ -2690,19 +2756,15 @@ class ChatGPTReadAloudController {
     this.clearSentenceHighlight();
     debugLog('[ChatGPT Read Aloud Controller]: Stopping audio and resetting player');
 
-    // Closed while still loading: tell the interceptor not to start this clip
-    // when its download finishes (it stays cached for replay)
-    // Closed while still loading — or playing a clip that is still streaming
-    // in: tell the interceptor to stop feeding it (it stays cached for replay)
-    const unfinished =
-      this.pendingRequestId && !this.audioPlayer
-        ? this.pendingRequestId
-        : this.audioPlayer && isStreaming(this.audioPlayer)
-          ? this.audioPlayer.dataset.requestId
-          : null;
-    if (unfinished) {
+    // Always tell the interceptor this read-aloud is over, whatever stage it
+    // reached. It then aborts a detached download, stops a streaming clip, and
+    // removes its hidden element — none of which the player can reach. The clip
+    // stays cached for replay, and ChatGPT has already had whatever response or
+    // abort it asked for, so this never affects ChatGPT (RT-90).
+    const current = this.audioPlayer?.dataset.requestId ?? this.pendingRequestId;
+    if (current) {
       window.postMessage(
-        { source: MESSAGE_SOURCE, type: 'CANCEL_PLAYBACK', requestId: unfinished },
+        { source: MESSAGE_SOURCE, type: 'CANCEL_PLAYBACK', requestId: current },
         window.location.origin,
       );
     }
@@ -2742,6 +2804,8 @@ class ChatGPTReadAloudController {
   private resetToInitialState(): void {
     this.phraseStarts = []; // they belong to the clip being replaced
     this.pauses = [];
+    this.approximateTimeline = false;
+    this.warnedNoReply = false;
     this.seekMap = null;
     this.clearSentenceHighlight();
     debugLog('[ChatGPT Read Aloud Controller]: Resetting to initial state');
@@ -2903,6 +2967,10 @@ class ChatGPTReadAloudController {
 
     // Remove audio element
     if (this.audioPlayer) {
+      // A streaming clip's src is a MediaSource object URL, not the download
+      // URL freed above; release it too so a normal close doesn't leak it (RT-76)
+      const live = this.audioPlayer.src;
+      if (live && live.startsWith('blob:')) URL.revokeObjectURL(live);
       this.audioPlayer.src = '';
       this.audioPlayer = null;
       this.unbindMediaSession();
@@ -3112,7 +3180,9 @@ class ChatGPTReadAloudController {
     if (!this.audioPlayer) return;
 
     const now = this.audioPlayer.currentTime;
-    const newTime = Math.max(0, snapToPhrase(this.phraseStarts, now - 10, (t) => t < now - 2));
+    // No phrase snapping on an approximate timeline: the move is exactly 10 s
+    const starts = this.approximate() ? [] : this.phraseStarts;
+    const newTime = Math.max(0, snapToPhrase(starts, now - 10, (t) => t < now - 2));
     this.audioPlayer.currentTime = newTime;
     debugLog('[ChatGPT Read Aloud Controller]: Skipped backward 10 seconds to:', newTime);
   }
@@ -3123,7 +3193,9 @@ class ChatGPTReadAloudController {
     const maxTime = this.audioPlayer.duration || this.currentState.duration;
     if (!maxTime || !isFinite(maxTime)) return; // still loading
     const now = this.audioPlayer.currentTime;
-    const newTime = Math.min(maxTime, snapToPhrase(this.phraseStarts, now + 10, (t) => t > now + 2));
+    // No phrase snapping on an approximate timeline: the move is exactly 10 s
+    const starts = this.approximate() ? [] : this.phraseStarts;
+    const newTime = Math.min(maxTime, snapToPhrase(starts, now + 10, (t) => t > now + 2));
     this.audioPlayer.currentTime = newTime;
     debugLog('[ChatGPT Read Aloud Controller]: Skipped forward 10 seconds to:', newTime);
   }
