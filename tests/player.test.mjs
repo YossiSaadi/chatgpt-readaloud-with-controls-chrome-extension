@@ -597,10 +597,19 @@ test('when the next reply does not start, the player says so and then closes', a
   app.$('.continuous-button').click();
   buttons[0].click();
   await end(app, await app.loadClip('ra-1')); // clicks reply 2, but no request follows
-  await tick(4100);
+  // While waiting for the (never-arriving) next reply, the idle player folds…
+  await tick(1700);
+  assert.ok(app.player().classList.contains('mini'), 'folds to mini while waiting');
+  // …then the advance timeout (ADVANCE_TIMEOUT_MS = 4 s) fires and shows the error.
+  await tick(2400);
   assert.match(app.$('.error-text').textContent, /next reply/);
   assert.equal(warnings.length, 1);
   assert.ok(!app.player().classList.contains('hidden'), 'the notice shows first');
+  assert.ok(!app.player().classList.contains('mini'), 'the error reopens the player full size (expand on error)');
+  // An error holds the player open against a fresh idle fold (the hasError guard)
+  app.player().dispatchEvent(new app.window.Event('pointerleave'));
+  await tick(1600);
+  assert.ok(!app.player().classList.contains('mini'), 'stays full while the error shows');
   await tick(4100);
   assert.ok(app.player().classList.contains('hidden'));
 });
@@ -716,22 +725,28 @@ test('the player folds to mini 1.5s after it is left alone, and unfolds on hover
 });
 
 test('a new clip reopens the player full size, and it stays full while the speed menu is open', async (t) => {
-  // (The old title claimed "on an error" but never raised one. A bound-clip
-  // error only arises via the continuous-listening advance timeout, which
-  // test "when the next reply does not start…" already drives; the collapse
-  // guards for loading/error are reached there and in collapseIfIdle.)
+  // (The old title claimed "on an error" but never raised one; the bound-clip
+  // error-keeps-full path is now pinned in "when the next reply does not
+  // start…". This test isolates two other collapse guards.)
   const app = await loadPlayer();
   t.after(app.close);
   // A playing clip folds to mini when left idle…
   await app.loadClip('ra-1');
   await tick(1700);
   assert.ok(app.player().classList.contains('mini'), 'folded when idle');
-  // …and a fresh read-aloud reopens it full size.
+  // …and a fresh read-aloud reopens it full size (pins expand() in showPlayerDisabled).
   await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-2', { fromClick: true });
   assert.ok(!app.player().classList.contains('mini'), 'a new clip opens full size');
 
   await app.loadClip('ra-2');
-  app.$('.speed-button').click();
+  // A real mouse click (detail 1) opens the menu WITHOUT moving focus into the
+  // list — otherwise :focus-visible would hold the player open by itself and
+  // the .speed-selector.open guard would not be isolated.
+  app.$('.speed-button').dispatchEvent(new app.window.MouseEvent('click', { bubbles: true, detail: 1 }));
+  assert.equal(app.$('.speed-button').getAttribute('aria-expanded'), 'true', 'menu is open');
+  // Opening expands (clearing the pending fold); pointerleave schedules a fresh
+  // collapse, which collapseIfIdle must refuse while the menu is open.
+  app.player().dispatchEvent(new app.window.Event('pointerleave'));
   await tick(1700);
   assert.ok(!app.player().classList.contains('mini'), 'the open speed menu keeps it full');
 });
@@ -1069,7 +1084,7 @@ test('the sentence highlight follows playback as currentTime advances, with no A
   );
 });
 
-test('a sentence spanning multiple text nodes across paragraphs highlights and seeks correctly', async (t) => {
+test('a sentence split across text nodes, and offsets past a paragraph break, map correctly', async (t) => {
   const app = await loadPlayer();
   t.after(app.close);
   const { holder, button, at } = addReply(app,
@@ -1098,14 +1113,19 @@ test('a sentence spanning multiple text nodes across paragraphs highlights and s
   );
 });
 
-test('text inside buttons, svg, .sr-only and .katex-mathml is neither read nor highlighted', async (t) => {
+test('text in buttons, svg, .sr-only, .katex-mathml and aria-hidden is neither read nor highlighted', async (t) => {
   const app = await loadPlayer();
   t.after(app.close);
+  // Each UNSPOKEN kind wraps text that, if read, would shift the sentence map
   const { holder, button, at } = addReply(app,
     '<p>Tea began in ancient China.</p>' +
     '<p><button aria-label="Copy">Copy this</button>' +
+    '<svg viewBox="0 0 1 1"><title>a vector label</title><text>vector words</text></svg>' +
     '<span class="sr-only">screen reader only words</span>' +
+    // .katex-mathml standalone (not wrapped in .katex): a .katex ancestor would
+    // instead trip buildSeekMap's whole-reply exclusion, a different path.
     '<span class="katex-mathml">x squared plus one</span>' +
+    '<span aria-hidden="true">decorative aside text</span>' +
     'It spread west much later.</p>');
   button.click();
   const audio = await app.loadClip('ra-1', { duration: 4 });
@@ -1129,21 +1149,24 @@ test('CJK replies segment on 。 and weight ideographs, so sentences align', asy
   t.after(app.close);
   const { holder, button, at } = addReply(app, '<p>これはお茶です。昔の中国で始まりました。</p>');
   button.click();
-  const audio = await app.loadClip('ra-1', { duration: 5 });
-  await app.send('PAUSES', 'ra-1', { pauses: [[1.75, 2.05]] });
+  // duration 7 s over ~54.4 ideograph-weight → rate ~0.129 (in band). If each
+  // ideograph counted as a digit (×2) the rate would be ~0.19 and refused; as a
+  // letter (×1) ~0.38 — so this pins the ×3 ideograph weight both ways.
+  const audio = await app.loadClip('ra-1', { duration: 7 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[2.5, 2.8]] });
 
   const text = holder.querySelector('p').firstChild;
   audio.currentTime = 0;
   at(text, text.data.indexOf('昔'));
   altClick(app, holder.querySelector('p'));
-  assert.ok(audio.currentTime > 1.5 && audio.currentTime < 3, `second CJK sentence: ${audio.currentTime}`);
+  assert.ok(audio.currentTime > 2 && audio.currentTime < 4, `second CJK sentence: ${audio.currentTime}`);
   assert.equal(
     app.window.CSS.highlights.get('chatgpt-ra-sentence').range.toString(),
     '昔の中国で始まりました。',
   );
 });
 
-test('a long reply (60 sentences, ~200 pauses) still aligns a late sentence near its pause (RT-67)', async (t) => {
+test('a long reply (60 sentences, ~240 pauses) still aligns a late sentence to its pause (RT-67)', async (t) => {
   const app = await loadPlayer();
   t.after(app.close);
   const N = 60;
@@ -1154,22 +1177,31 @@ test('a long reply (60 sentences, ~200 pauses) still aligns a late sentence near
   button.click();
   const audio = await app.loadClip('ra-1', { duration });
 
-  // Identical sentences, so sentence i is estimated at i * duration / N.
+  // Identical sentences, so sentence i is estimated at exactly i * duration / N,
+  // which equals what timeSentences computes (equal weights → before[i]/total = i/N).
   const est = (i) => (i * duration) / N;
-  const pauses = [];
-  // The real sentence pause sits 0.5 s past each estimate (longer: 0.4 s)
-  for (let i = 1; i < N; i++) pauses.push([est(i) + 0.1, est(i) + 0.5]);
-  // ~141 shorter decoy pauses on a regular grid, to overflow the 30-nearest cap
-  for (let t2 = 0.5; t2 < duration; t2 += 0.7) pauses.push([t2 - 0.25, t2]);
-  assert.ok(pauses.length > 190 && pauses.length < 210, `~200 pauses: ${pauses.length}`);
+  const decoys = [];
+  const reals = [];
+  for (let i = 1; i < N; i++) {
+    // Decoys: ≥0.3 s from every real pause, so a decoy match is clearly wrong;
+    // 3 per gap gives >30 within a late sentence's reach, overflowing the cap.
+    decoys.push([est(i) + 0.2, est(i) + 0.5], [est(i) + 0.6, est(i) + 0.9], [est(i) + 1.0, est(i) + 1.3]);
+    // Real pause ends exactly at the estimate (so it is the nearest candidate).
+    reals.push([est(i) - 0.4, est(i)]);
+  }
+  // Decoys listed BEFORE reals: without the nearest-first sort, slice(0, 30)
+  // would keep only decoys and drop the real one.
+  const pauses = [...decoys, ...reals];
+  assert.ok(pauses.length > 220 && pauses.length < 250, `~240 pauses: ${pauses.length}`);
   await app.send('PAUSES', 'ra-1', { pauses });
 
-  // Sentence 50 sits ~83 s in; its real pause is at est(50)+0.5
+  // Sentence 50 sits ~83 s in; its real pause ends exactly at est(50).
   const target = 50;
   const text = holder.querySelector('p').firstChild;
   at(text, target * (sentence.length + 1)); // identical sentences joined by one space
   audio.currentTime = 0;
   altClick(app, holder.querySelector('p'));
-  const want = est(target) + 0.5 - 0.05; // snapped: pause end minus the lead-in
-  assert.ok(Math.abs(audio.currentTime - want) < 0.3, `late sentence snapped to its pause: ${audio.currentTime} (want ~${want.toFixed(2)})`);
+  const want = est(target) - 0.05; // snapped: the real pause end minus the lead-in
+  // Tight tolerance: estimate-only (no candidates) lands 0.05 off; any decoy is ≥0.3 off.
+  assert.ok(Math.abs(audio.currentTime - want) < 0.02, `late sentence snapped to its pause: ${audio.currentTime} (want ~${want.toFixed(2)})`);
 });
