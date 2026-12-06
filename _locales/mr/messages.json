@@ -155,5 +155,9 @@
   "pAutoplay": {
     "message": "ऑटोप्ले",
     "description": "Player UI. English: Autoplay"
+  },
+  "pSeekTip": {
+    "message": "+ तिथून प्ले करण्यासाठी वाक्यावर क्लिक करा",
+    "description": "Player UI. English: + click a sentence to play from there"
   }
 }

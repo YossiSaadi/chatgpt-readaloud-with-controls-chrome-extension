@@ -155,5 +155,9 @@
   "pAutoplay": {
     "message": "ಸ್ವಯಂಪ್ಲೇ",
     "description": "Player UI. English: Autoplay"
+  },
+  "pSeekTip": {
+    "message": "+ ಅಲ್ಲಿಂದ ಪ್ಲೇ ಮಾಡಲು ವಾಕ್ಯವನ್ನು ಕ್ಲಿಕ್ ಮಾಡಿ",
+    "description": "Player UI. English: + click a sentence to play from there"
   }
 }

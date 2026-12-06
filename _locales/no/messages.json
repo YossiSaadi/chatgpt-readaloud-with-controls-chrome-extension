@@ -155,5 +155,9 @@
   "pAutoplay": {
     "message": "Autoavspilling",
     "description": "Player UI. English: Autoplay"
+  },
+  "pSeekTip": {
+    "message": "+ klikk på en setning for å spille av derfra",
+    "description": "Player UI. English: + click a sentence to play from there"
   }
 }

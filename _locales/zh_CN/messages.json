@@ -155,5 +155,9 @@
   "pAutoplay": {
     "message": "自动播放",
     "description": "Player UI. English: Autoplay"
+  },
+  "pSeekTip": {
+    "message": "+ 点击句子即可从该处播放",
+    "description": "Player UI. English: + click a sentence to play from there"
   }
 }

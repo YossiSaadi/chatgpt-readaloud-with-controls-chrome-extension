@@ -68,14 +68,17 @@ const PHRASE_LEAD_IN_S = 0.05;
 
 // Phrase starts from the interceptor's pause list (numbers only; anything
 // else, e.g. from a page script posting to us, is ignored)
-function phraseStartsFrom(pauses: unknown): number[] {
+function pausePairs(pauses: unknown): number[][] {
   if (!Array.isArray(pauses)) return [];
   return pauses
     .slice(0, 20000)
-    .map((pause) => (Array.isArray(pause) ? Number(pause[1]) : NaN))
-    .filter((end) => Number.isFinite(end) && end > 0)
-    .map((end) => Math.max(0, end - PHRASE_LEAD_IN_S))
-    .sort((a, b) => a - b);
+    .map((pause) => (Array.isArray(pause) ? [Number(pause[0]), Number(pause[1])] : [NaN, NaN]))
+    .filter(([start, end]) => Number.isFinite(start) && Number.isFinite(end) && end > start && start >= 0)
+    .sort((a, b) => a[1] - b[1]);
+}
+
+function phraseStartsFrom(pauses: number[][]): number[] {
+  return pauses.map(([, end]) => Math.max(0, end - PHRASE_LEAD_IN_S));
 }
 
 // The phrase start nearest to target (within the window and allowed by ok),
@@ -91,6 +94,152 @@ function snapToPhrase(starts: number[], target: number, ok: (t: number) => boole
     }
   }
   return best;
+}
+
+// ---- Seek by text: Alt/Option+click a sentence to play from there ----
+// Each sentence's start is estimated from its share of the reply's text,
+// then snapped to the nearest pause in the audio, re-anchoring as it goes.
+// Measured on live replies: prose and lists in English, Hebrew and Japanese
+// land on the right pause; code, tables and math don't, so those replies
+// get no text seeking.
+const SEEK_PAUSE_MIN_S = 0.25;
+// Seconds of speech per unit of text weight; outside this band the spoken
+// words clearly don't match the shown text (measured 0.05-0.11)
+const SEEK_RATE_MIN = 0.035;
+const SEEK_RATE_MAX = 0.14;
+const SENTENCE_HIGHLIGHT = 'chatgpt-ra-sentence';
+// Same attributes the interceptor reads (src/interceptor.ts)
+const MESSAGE_ID_SELECTOR = '[data-chatgpt-selection-message-id],[data-dil-message-id],[data-message-id]';
+const UNSPOKEN = '.katex-mathml, button, svg, .sr-only, [aria-hidden="true"]';
+
+// Rough speaking time of a piece of text (ideographs take ~3x a letter)
+function speechWeight(text: string): number {
+  let weight = 0;
+  for (const char of text) {
+    if (/\s/.test(char)) weight += 0.3;
+    else if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(char)) weight += 3;
+    else if (/[0-9]/.test(char)) weight += 2;
+    else if (/\p{L}/u.test(char)) weight += 1;
+    else weight += 0.2;
+  }
+  return weight;
+}
+
+interface TextSpan {
+  node: Text;
+  start: number; // offset of the node's text within the joined text
+}
+
+interface Sentence {
+  start: number; // character offsets in the joined text
+  end: number;
+  time: number; // when it starts in the audio, in seconds
+}
+
+interface SeekMap {
+  root: Element;
+  spans: TextSpan[];
+  sentences: Sentence[];
+}
+
+// The reply's visible text as one string (blocks separated by newlines),
+// with where each text node sits in it. Reads the DOM, never changes it.
+function readReplyText(root: Element): { text: string; spans: TextSpan[] } {
+  const spans: TextSpan[] = [];
+  let text = '';
+  let lastBlock: Element | null = null;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    const parent = node.parentElement;
+    if (!parent || parent.closest(UNSPOKEN) || !node.data.trim()) continue;
+    const block = parent.closest('p, li, h1, h2, h3, h4, h5, h6, blockquote, pre, td, th');
+    if (text && block !== lastBlock) text += '\n';
+    lastBlock = block;
+    spans.push({ node, start: text.length });
+    text += node.data;
+  }
+  return { text, spans };
+}
+
+// Sentence start times. Each sentence boundary is matched to a pause in the
+// audio, all at once (a best path, not greedily, so no sentence can take
+// another's pause): pauses near the text-proportional estimate, keeping the
+// pace between consecutive matches consistent with the text between them,
+// and preferring longer (sentence-like) pauses. A boundary with no fitting
+// pause keeps its estimate. Measured live: every boundary of a two-paragraph
+// reply landed on its 0.7-1.1 s sentence pause.
+interface PauseOption {
+  time: number;
+  length: number; // 0 when unmatched (the estimate)
+}
+
+function timeSentences(text: string, duration: number, pauses: number[][]): Sentence[] | null {
+  const sentences: Sentence[] = [];
+  const segmenter = new Intl.Segmenter(undefined, { granularity: 'sentence' });
+  let offset = 0;
+  for (const paragraph of text.split('\n')) {
+    for (const { segment, index } of segmenter.segment(paragraph)) {
+      if (segment.trim()) sentences.push({ start: offset + index, end: offset + index + segment.length, time: 0 });
+    }
+    offset += paragraph.length + 1;
+  }
+  if (sentences.length < 2) return null;
+  const weights = sentences.map((s) => speechWeight(text.slice(s.start, s.end)));
+  const total = weights.reduce((a, b) => a + b, 0);
+  const rate = duration / total;
+  if (!(rate >= SEEK_RATE_MIN && rate <= SEEK_RATE_MAX)) return null;
+  const before: number[] = []; // text weight before each sentence
+  weights.reduce((sum, weight) => (before.push(sum), sum + weight), 0);
+  const usable = pauses.filter(([start, end]) => end - start >= SEEK_PAUSE_MIN_S);
+
+  const options: PauseOption[][] = before.map((weight, i) => {
+    const estimate = weight * rate;
+    if (i === 0) return [{ time: 0, length: 0 }];
+    const reach = Math.max(2.5, 0.15 * estimate);
+    const near = usable.filter(([, end]) => Math.abs(end - estimate) <= reach).map(([start, end]) => ({ time: end, length: end - start }));
+    return [{ time: estimate, length: 0 }, ...near];
+  });
+  // cost[i][k]: best total cost with sentence i starting at options[i][k]
+  const cost = options.map((list) => list.map(() => Infinity));
+  const from = options.map((list) => list.map(() => -1));
+  cost[0][0] = 0;
+  for (let i = 1; i < options.length; i++) {
+    const expected = (before[i] - before[i - 1]) * rate;
+    options[i].forEach((option, k) => {
+      options[i - 1].forEach((previous, kk) => {
+        if (cost[i - 1][kk] === Infinity || option.time <= previous.time + 0.3) return;
+        const pace = (Math.abs(option.time - previous.time - expected) / Math.max(1, expected)) * 2;
+        const fit = option.length ? -0.5 * Math.min(1, option.length) : 1.2;
+        const total = cost[i - 1][kk] + pace + fit;
+        if (total < cost[i][k]) {
+          cost[i][k] = total;
+          from[i][k] = kk;
+        }
+      });
+    });
+  }
+  let k = cost[cost.length - 1].reduce((bestK, value, kk, list) => (value < list[bestK] ? kk : bestK), 0);
+  if (cost[cost.length - 1][k] === Infinity) return null;
+  for (let i = options.length - 1; i >= 0; i--) {
+    const option = options[i][k];
+    // Matched: just before the voice resumes. Never at the very end (that
+    // would end the clip and close the player).
+    const time = option.length ? option.time - PHRASE_LEAD_IN_S : option.time;
+    sentences[i].time = Math.max(0, Math.min(time, duration - 0.5));
+    k = from[i][k];
+  }
+  return sentences;
+}
+
+// The message element whose Read aloud started the clip
+// (the same search the interceptor uses to tell which message was clicked)
+function replyForButton(button: Element): Element | null {
+  let node: Element | null = button;
+  for (let depth = 0; node && depth < 4; depth++, node = node.parentElement) {
+    const holder = node.matches(MESSAGE_ID_SELECTOR) ? node : node.querySelector(MESSAGE_ID_SELECTOR);
+    if (holder) return holder;
+  }
+  return null;
 }
 
 // Must match src/interceptor.ts
@@ -203,6 +352,7 @@ const MAC_KEY_NAMES: Record<string, string> = { '⌃': 'Ctrl', '⇧': 'Shift', '
 interface LoadingTip {
   keys: string[];
   label: string;
+  seek?: boolean; // only when the reply can be seeked by text
 }
 
 // Chrome reports shortcuts as "Alt+Shift+J", or on macOS as "⌃⇧J"
@@ -224,6 +374,8 @@ function loadingTips(shortcuts: Record<string, string>): LoadingTip[] {
     label: t(tip.key, tip.fallback),
   }));
   tips.push({ keys: MEDIA_KEYS, label: t('pMediaKeys', 'Media keys work too') });
+  const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
+  tips.push({ keys: [isMac ? 'Option' : 'Alt'], label: t('pSeekTip', '+ click a sentence to play from there'), seek: true });
   return tips;
 }
 
@@ -257,6 +409,11 @@ class ChatGPTReadAloudController {
   private collapseTimer: number | null = null;
   // Where phrases begin in the current clip (ends of its pauses), for skips
   private phraseStarts: number[] = [];
+  private pauses: number[][] = [];
+  // Sentences of the reply being read, with their start times (or null)
+  private seekMap: SeekMap | null = null;
+  private highlighted = -1;
+  private pointerDown = false;
   // Continuous listening: the page button that started the current clip. Its
   // label (in the page's language) finds the next reply's Read aloud button.
   private lastClicked: ClickSource | null = null;
@@ -272,6 +429,7 @@ class ChatGPTReadAloudController {
     this.setupMessageListener();
     this.setupShortcutListener();
     this.trackReadAloudClicks();
+    this.setupSeekByText();
     this.createPlayerUI(); // Player is always present
     debugLog('[ChatGPT Read Aloud Controller]: Initialization complete');
   }
@@ -394,7 +552,9 @@ class ChatGPTReadAloudController {
 
         case 'PAUSES':
           if (message.requestId === this.audioPlayer?.dataset.requestId || message.requestId === this.pendingRequestId) {
-            this.phraseStarts = phraseStartsFrom(message.pauses);
+            this.pauses = pausePairs(message.pauses);
+            this.phraseStarts = phraseStartsFrom(this.pauses);
+            this.buildSeekMap();
           }
           break;
 
@@ -406,16 +566,24 @@ class ChatGPTReadAloudController {
           }
           break;
 
-        case 'SYNTHESIZE_REQUEST_FAILED':
-          if (message.requestId !== this.pendingRequestId) break;
+        case 'SYNTHESIZE_REQUEST_FAILED': {
+          // Loading, or already playing while it streamed in
+          const streaming = message.requestId === this.audioPlayer?.dataset.requestId;
+          if (message.requestId !== this.pendingRequestId && !streaming) break;
           debugLog('[ChatGPT Read Aloud Controller]: Request failed:', message.error);
           if (message.aborted) {
             // ChatGPT's own Stop (or a newer request) cancelled it: not an error
             this.stopAudio();
+          } else if (streaming) {
+            // The stream broke off: the interceptor removed the element
+            this.resetToInitialState();
+            this.showPlayerDisabled();
+            this.failLoading();
           } else {
             this.failLoading();
           }
           break;
+        }
       }
     });
   }
@@ -464,7 +632,9 @@ class ChatGPTReadAloudController {
   private renderTip(): void {
     const tip = this.playerUI?.querySelector('.tip') as HTMLElement | null;
     if (!tip || !this.tips) return;
-    const { keys, label } = this.tips[this.tipIndex++ % this.tips.length];
+    const tips = this.seekMap ? this.tips : this.tips.filter((tip) => !tip.seek);
+    if (!tips.length) return;
+    const { keys, label } = tips[this.tipIndex++ % tips.length];
     const keycaps = document.createElement('span');
     keycaps.className = 'tip-keys';
     for (const name of keys) {
@@ -570,6 +740,7 @@ class ChatGPTReadAloudController {
   // for this tab
   private failLoading(): void {
     this.pendingRequestId = null;
+    this.autoAdvancing = false;
     this.handleAudioError(t('pLoadError', "Couldn't load the audio. Try Read aloud again."));
   }
 
@@ -605,7 +776,9 @@ class ChatGPTReadAloudController {
     this.currentState.errorMessage = '';
     this.currentState.isLoading = true;
     // A streaming clip is downloadable once complete (finishStreaming)
-    this.currentState.audioUrl = isStreaming(this.audioPlayer) ? null : this.audioPlayer.src;
+    this.currentState.audioUrl = isStreaming(this.audioPlayer)
+      ? null
+      : (this.audioPlayer.dataset.downloadUrl ?? this.audioPlayer.src);
 
     // Each clip starts with the user's remembered speed and volume
     const prefs = loadPrefs();
@@ -716,6 +889,8 @@ class ChatGPTReadAloudController {
         return;
       }
 
+      this.updateSentenceHighlight();
+
       // Update current time and progress (with validation)
       const currentTime = this.audioPlayer.currentTime;
       if (isFinite(currentTime) && currentTime >= 0) {
@@ -778,6 +953,99 @@ class ChatGPTReadAloudController {
     this.updatePlayerContent();
     this.enableDurationDependentControls();
     this.scheduleCollapse(); // playing now: fold away unless the user is on it
+    this.buildSeekMap();
+  }
+
+  // Map the reply's sentences to times in the clip, once the clip is complete
+  // and its pauses are known. Off (null) when anything doesn't add up.
+  private buildSeekMap(): void {
+    this.seekMap = null;
+    this.clearSentenceHighlight();
+    const audio = this.audioPlayer;
+    const button = this.currentSource?.button;
+    if (!audio || isStreaming(audio) || !this.pauses.length || !button?.isConnected) return;
+    const duration = audio.duration;
+    if (!Number.isFinite(duration) || duration <= 0) return;
+    const root = replyForButton(button);
+    if (!root || root.querySelector('pre, table, .katex')) return; // read too differently
+    const { text, spans } = readReplyText(root);
+    const sentences = timeSentences(text, duration, this.pauses);
+    if (sentences) this.seekMap = { root, spans, sentences };
+  }
+
+  // Alt/Option+click in the reply being read: play from that sentence
+  private setupSeekByText(): void {
+    document.addEventListener(
+      'click',
+      (event) => {
+        const map = this.seekMap;
+        const audio = this.audioPlayer;
+        if (!event.altKey || !map || !audio || !map.root.isConnected) return;
+        if (window.getSelection()?.isCollapsed === false) return; // Alt+drag selects text
+        if (!map.root.contains(event.target as Node)) return;
+        const index = this.sentenceAtPoint(map, event.clientX, event.clientY);
+        if (index < 0) return;
+        // Alt+click on a link would download it: this click is ours
+        event.preventDefault();
+        event.stopPropagation();
+        audio.currentTime = map.sentences[index].time;
+        if (audio.paused) void audio.play().catch(() => {});
+        this.updateSentenceHighlight(true);
+      },
+      { capture: true },
+    );
+  }
+
+  private sentenceAtPoint(map: SeekMap, x: number, y: number): number {
+    const range = document.caretRangeFromPoint?.(x, y);
+    if (!range) return -1;
+    const span = map.spans.find((s) => s.node === range.startContainer);
+    if (!span) return -1;
+    const offset = span.start + range.startOffset;
+    let index = -1;
+    map.sentences.forEach((sentence, i) => {
+      if (sentence.start <= offset) index = i;
+    });
+    return index;
+  }
+
+  // Tint the sentence being spoken (CSS Custom Highlight API: no DOM changes)
+  private updateSentenceHighlight(force = false): void {
+    const map = this.seekMap;
+    const audio = this.audioPlayer;
+    if (!map || !audio || typeof Highlight === 'undefined' || !CSS.highlights) return;
+    const now = audio.currentTime + 0.05;
+    let index = 0;
+    map.sentences.forEach((sentence, i) => {
+      if (sentence.time <= now) index = i;
+    });
+    if (index === this.highlighted && !force) return;
+    this.highlighted = index;
+    const range = this.rangeFor(map, map.sentences[index]);
+    if (range) CSS.highlights.set(SENTENCE_HIGHLIGHT, new Highlight(range));
+  }
+
+  private rangeFor(map: SeekMap, sentence: Sentence): Range | null {
+    const locate = (offset: number): [Text, number] | null => {
+      let found: TextSpan | null = null;
+      for (const span of map.spans) {
+        if (span.start <= offset) found = span;
+        else break;
+      }
+      return found ? [found.node, Math.min(found.node.data.length, offset - found.start)] : null;
+    };
+    const start = locate(sentence.start);
+    const end = locate(sentence.end);
+    if (!start || !end || !start[0].isConnected || !end[0].isConnected) return null;
+    const range = document.createRange();
+    range.setStart(...start);
+    range.setEnd(...end);
+    return range;
+  }
+
+  private clearSentenceHighlight(): void {
+    this.highlighted = -1;
+    if (typeof CSS !== 'undefined') CSS.highlights?.delete(SENTENCE_HIGHLIGHT);
   }
 
   private handleAudioError(errorMessage: string): void {
@@ -1817,6 +2085,12 @@ class ChatGPTReadAloudController {
           transition: none;
         }
       }
+
+      /* The sentence being read, in the reply itself (CSS Custom Highlight
+         API: nothing is added to ChatGPT's page) */
+      ::highlight(chatgpt-ra-sentence) {
+        background-color: rgba(16, 163, 127, 0.28);
+      }
 `;
 
     document.head.appendChild(style);
@@ -1889,6 +2163,10 @@ class ChatGPTReadAloudController {
     const ui = this.playerUI;
     ui.addEventListener('pointerenter', () => this.expand());
     ui.addEventListener('pointerleave', () => this.scheduleCollapse());
+    ui.addEventListener('pointerdown', () => {
+      this.pointerDown = true;
+      window.addEventListener('pointerup', () => (this.pointerDown = false), { once: true });
+    });
     // (The play button stays visible when folded, and gets focus when the
     // player opens, so focus there doesn't count)
     ui.addEventListener('focusin', (e) => {
@@ -2266,7 +2544,7 @@ class ChatGPTReadAloudController {
     if (this.currentState.isLoading || this.currentState.hasError || !this.audioPlayer) return;
     const focused = ui.querySelector(':focus-visible');
     const usingKeyboard = focused && !focused.matches('.play-pause-button');
-    if (ui.matches(':hover') || usingKeyboard || ui.querySelector('.speed-selector.open')) return;
+    if (ui.matches(':hover') || usingKeyboard || this.pointerDown || ui.querySelector('.speed-selector.open')) return;
     ui.classList.add('mini');
     this.setFoldedInert(true);
   }
@@ -2297,16 +2575,27 @@ class ChatGPTReadAloudController {
   }
 
   private stopAudio(): void {
+    this.clearSentenceHighlight();
     debugLog('[ChatGPT Read Aloud Controller]: Stopping audio and resetting player');
 
     // Closed while still loading: tell the interceptor not to start this clip
     // when its download finishes (it stays cached for replay)
-    if (this.pendingRequestId && !this.audioPlayer) {
+    // Closed while still loading — or playing a clip that is still streaming
+    // in: tell the interceptor to stop feeding it (it stays cached for replay)
+    const unfinished =
+      this.pendingRequestId && !this.audioPlayer
+        ? this.pendingRequestId
+        : this.audioPlayer && isStreaming(this.audioPlayer)
+          ? this.audioPlayer.dataset.requestId
+          : null;
+    if (unfinished) {
       window.postMessage(
-        { source: MESSAGE_SOURCE, type: 'CANCEL_PLAYBACK', requestId: this.pendingRequestId },
+        { source: MESSAGE_SOURCE, type: 'CANCEL_PLAYBACK', requestId: unfinished },
         window.location.origin,
       );
     }
+    this.autoAdvancing = false;
+    this.seekMap = null;
 
     if (this.audioPlayer) {
       this.audioPlayer.pause();
@@ -2340,6 +2629,9 @@ class ChatGPTReadAloudController {
 
   private resetToInitialState(): void {
     this.phraseStarts = []; // they belong to the clip being replaced
+    this.pauses = [];
+    this.seekMap = null;
+    this.clearSentenceHighlight();
     debugLog('[ChatGPT Read Aloud Controller]: Resetting to initial state');
     
     // Stop any existing audio

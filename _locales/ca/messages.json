@@ -155,5 +155,9 @@
   "pAutoplay": {
     "message": "Autoreproducció",
     "description": "Player UI. English: Autoplay"
+  },
+  "pSeekTip": {
+    "message": "+ fes clic en una frase per escoltar des d'allà",
+    "description": "Player UI. English: + click a sentence to play from there"
   }
 }

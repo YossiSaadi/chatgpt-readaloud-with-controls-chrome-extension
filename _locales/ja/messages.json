@@ -155,5 +155,9 @@
   "pAutoplay": {
     "message": "自動再生",
     "description": "Player UI. English: Autoplay"
+  },
+  "pSeekTip": {
+    "message": "+ 文をクリックするとそこから再生",
+    "description": "Player UI. English: + click a sentence to play from there"
   }
 }

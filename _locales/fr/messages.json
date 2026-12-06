@@ -155,5 +155,9 @@
   "pAutoplay": {
     "message": "Lecture auto",
     "description": "Player UI. English: Autoplay"
+  },
+  "pSeekTip": {
+    "message": "+ cliquez sur une phrase pour lire depuis là",
+    "description": "Player UI. English: + click a sentence to play from there"
   }
 }

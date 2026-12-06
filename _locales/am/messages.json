@@ -155,5 +155,9 @@
   "pAutoplay": {
     "message": "ራስ-አጫውት",
     "description": "Player UI. English: Autoplay"
+  },
+  "pSeekTip": {
+    "message": "+ ከዚያ ለማጫወት ዓረፍተ ነገርን ጠቅ ያድርጉ",
+    "description": "Player UI. English: + click a sentence to play from there"
   }
 }

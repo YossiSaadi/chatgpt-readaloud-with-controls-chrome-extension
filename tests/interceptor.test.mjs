@@ -519,7 +519,8 @@ test('closing the player while it streams stops playback but keeps the clip for 
   app.messages.length = 0;
   app.clickInMessage('m1');
   await app.chatGPTPlays();
-  assert.deepEqual(types(app.messages), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
+  await settle(); // the replay goes through MediaSource
+  assert.deepEqual(types(app.messages).filter((t) => t !== 'PAUSES'), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
 });
 
 test('non-AAC audio is not streamed', async () => {
@@ -568,4 +569,22 @@ test('without a decoder, no pause report (skips stay exactly 10 seconds)', async
   await app.window.fetch(synthesizeUrl('m1'));
   await setImmediate();
   assert.ok(!types(app.messages).includes('PAUSES'));
+});
+
+test('a replay from memory also goes through MediaSource (exact seeking), announced like a download', async () => {
+  const mse = fakeMediaSource();
+  const app = loadInterceptor(async () => streamedResponse(adts(300, 200)), mse);
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  app.messages.length = 0;
+
+  app.clickInMessage('m1');
+  await app.chatGPTPlays();
+  await settle();
+  assert.deepEqual(types(app.messages).filter((t) => t !== 'PAUSES'), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
+  assert.equal(mse.sources.length, 2, 'the replay has its own MediaSource');
+  assert.deepEqual(mse.sources[1].buffer.appended.map((b) => b.length), [500], 'whole frames, all at once');
+  assert.ok(mse.sources[1].ended);
+  assert.match(app.elements[0].dataset.downloadUrl, /^blob:/);
+  assert.equal(app.elements[0].dataset.streaming, undefined);
 });

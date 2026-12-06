@@ -155,5 +155,9 @@
   "pAutoplay": {
     "message": "Autoplay",
     "description": "Player UI. English: Autoplay"
+  },
+  "pSeekTip": {
+    "message": "+ i-click ang pangungusap para i-play mula roon",
+    "description": "Player UI. English: + click a sentence to play from there"
   }
 }

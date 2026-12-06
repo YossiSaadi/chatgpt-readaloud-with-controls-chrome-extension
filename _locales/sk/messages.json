@@ -155,5 +155,9 @@
   "pAutoplay": {
     "message": "Autoprehrávanie",
     "description": "Player UI. English: Autoplay"
+  },
+  "pSeekTip": {
+    "message": "+ kliknite na vetu a prehrávanie začne od nej",
+    "description": "Player UI. English: + click a sentence to play from there"
   }
 }

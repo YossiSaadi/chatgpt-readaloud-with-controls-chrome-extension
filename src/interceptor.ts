@@ -271,7 +271,10 @@ function startStream(requestId: string): ClipStream {
     },
     { once: true },
   );
-  audio.addEventListener('error', () => fail(`media error ${audio.error?.code ?? ''}`));
+  // (an emptied src means the player was closed, not a decode failure)
+  audio.addEventListener('error', () => {
+    if (audio.getAttribute('src')) fail(`media error ${audio.error?.code ?? ''}`);
+  });
 
   return {
     audio,
@@ -288,10 +291,18 @@ function startStream(requestId: string): ClipStream {
       if (failed && ours()) {
         // Same element, so the player stays bound: resume where it was
         const at = audio.currentTime || 0;
+        const rate = audio.playbackRate;
         const wasPlaying = started && !audio.paused;
         URL.revokeObjectURL(audio.src);
         audio.src = downloadUrl;
-        audio.addEventListener('loadedmetadata', () => (audio.currentTime = at), { once: true });
+        audio.addEventListener(
+          'loadedmetadata',
+          () => {
+            audio.currentTime = at;
+            audio.playbackRate = rate; // a new src resets the speed
+          },
+          { once: true },
+        );
         if (wasPlaying || !started) nativePlay.call(audio).catch(() => {});
         setNeutralMediaTitle();
       } else {
@@ -393,6 +404,10 @@ function reportEvicted(): void {
 
 // Plays a clip we already have, announcing it to the content script exactly
 // like a fresh download so the player UI binds the same way
+// An AAC clip replays through MediaSource too: played from a plain Blob,
+// Chrome estimates the duration and seek positions of ADTS from its bitrate
+// (measured 9% off on real ChatGPT audio), so seeks would land in the wrong
+// place; MediaSource times every frame exactly.
 function replayFromCache(messageId: string): void {
   const blob = audioCache.get(messageId);
   if (!blob) return;
@@ -400,9 +415,23 @@ function replayFromCache(messageId: string): void {
   const requestId = `ra-${++requestCounter}`;
   latestRequestId = requestId;
   postToContentScript('SYNTHESIZE_REQUEST_INTERCEPTED', requestId, { fromClick: true }); // armed by a click
-  playBlob(requestId, blob);
-  postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, { statusCode: 200 });
-  void reportPauses(requestId, blob);
+  if (!canStream(blob.type)) {
+    playBlob(requestId, blob);
+    postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, { statusCode: 200 });
+    void reportPauses(requestId, blob);
+    return;
+  }
+  const stream = startStream(requestId);
+  void blob.arrayBuffer().then((buffer) => {
+    if (!stream.audio.isConnected) return; // closed or replaced meanwhile
+    const bytes = new Uint8Array(buffer);
+    const cut = wholeFrames(bytes);
+    if (cut > 0) stream.append(bytes.subarray(0, cut));
+    else stream.abandon('no ADTS frames');
+    stream.finish(blob);
+    postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, { statusCode: 200 });
+    void reportPauses(requestId, blob);
+  });
 }
 
 // The user closed the player while this request was still loading: its

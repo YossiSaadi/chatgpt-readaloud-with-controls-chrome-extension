@@ -155,5 +155,9 @@
   "pAutoplay": {
     "message": "Autouppspelning",
     "description": "Player UI. English: Autoplay"
+  },
+  "pSeekTip": {
+    "message": "+ klicka på en mening för att spela därifrån",
+    "description": "Player UI. English: + click a sentence to play from there"
   }
 }

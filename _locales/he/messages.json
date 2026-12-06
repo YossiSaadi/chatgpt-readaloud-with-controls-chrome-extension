@@ -155,5 +155,9 @@
   "pAutoplay": {
     "message": "ניגון אוטומטי",
     "description": "Player UI. English: Autoplay"
+  },
+  "pSeekTip": {
+    "message": "+ יש ללחוץ על משפט כדי לנגן ממנו",
+    "description": "Player UI. English: + click a sentence to play from there"
   }
 }

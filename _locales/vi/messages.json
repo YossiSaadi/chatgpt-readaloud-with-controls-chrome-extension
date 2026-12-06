@@ -155,5 +155,9 @@
   "pAutoplay": {
     "message": "Tự động phát",
     "description": "Player UI. English: Autoplay"
+  },
+  "pSeekTip": {
+    "message": "+ nhấp vào một câu để phát từ đó",
+    "description": "Player UI. English: + click a sentence to play from there"
   }
 }
