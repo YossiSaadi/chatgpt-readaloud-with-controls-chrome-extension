@@ -124,6 +124,23 @@ test('a busy playing tab is not skipped in favour of another tab', async () => {
   assert.deepEqual(worker.sent.map((s) => s.tabId), [1]);
 });
 
+test('RT-74: the audible tab gets a generous (bounded) deadline, so a late answer still acts; other tabs get a tight one', async () => {
+  const audible = loadWorker([{ id: 1, audible: true }], () => true);
+  const before = Date.now();
+  await audible.press('rewind');
+  assert.equal(audible.sent.length, 1);
+  const slack = audible.sent[0].message.deadline - before;
+  // ~10 s: generous enough that a busy playing tab answering seconds late still
+  // acts, but bounded (not open-ended), so a long-forgotten key press can't
+  // fire. (The window is wide enough to absorb the few ms the async send takes.)
+  assert.ok(slack >= 9000 && slack <= 11_000, `audible deadline slack ${slack}ms`);
+
+  const quiet = loadWorker([{ id: 1, audible: false }], () => true);
+  const t0 = Date.now();
+  await quiet.press('rewind');
+  assert.ok(quiet.sent[0].message.deadline - t0 <= 1000, 'a non-audible tab gets a tight deadline');
+});
+
 test('tells the player which shortcut keys are assigned', async () => {
   const worker = loadWorker([], () => true);
   assert.deepEqual(await worker.ask({ type: 'get-shortcuts' }), {

@@ -17,9 +17,11 @@
 //
 // Only the latest read-aloud plays. Each request is stamped with an id when
 // ChatGPT asks for it (i.e. in click order); a download that finishes after a
-// newer request started — or after the user closed the player, which posts
-// CANCEL_PLAYBACK — is kept for replay but never played. The element carries
-// its request id so the content script binds exactly that clip.
+// newer request started is kept for replay but never played. The element
+// carries its request id so the content script binds exactly that clip.
+// Closing the player posts CANCEL_PLAYBACK: a download still needed by ChatGPT
+// (same page, not yet aborted) finishes and is cached for replay; a download
+// ChatGPT already abandoned on a chat switch is aborted and dropped.
 //
 // This script cannot use chrome.* APIs (MAIN world); it talks to the content
 // script via window.postMessage.
@@ -34,6 +36,26 @@ const MENU_CLICK_WINDOW_MS = 10_000;
 // only: nothing is sent anywhere.
 function warn(reason: string): void {
   console.warn(`[ChatGPT Read Aloud Controls] ${reason}`);
+}
+
+// The same debug switch the player reads (src/index.ts); turn it on from the
+// page console with localStorage['chatgpt-read-aloud-controls:debug'] = '1'.
+// Read lazily on the first debug line, not at document_start — this script
+// runs very early, and nothing else here touches localStorage. Local console
+// only: nothing is sent anywhere.
+let debugFlag: boolean | null = null;
+function debugEnabled(): boolean {
+  if (debugFlag === null) {
+    try {
+      debugFlag = localStorage.getItem('chatgpt-read-aloud-controls:debug') === '1';
+    } catch {
+      debugFlag = false;
+    }
+  }
+  return debugFlag;
+}
+function debugLog(...args: unknown[]): void {
+  if (debugEnabled()) console.log('[ChatGPT Read Aloud Controls]', ...args);
 }
 
 // 0.2s of silence, AAC-LC in an ADTS container — the same format synthesize returns.
@@ -63,6 +85,13 @@ const MEDIA_TITLE = 'ChatGPT Read Aloud';
 
 let requestCounter = 0;
 const audioCache = new Map<string, Blob>(); // message id → clip, oldest first
+// A detached download (ChatGPT cancelled it on a chat switch, but its audio
+// keeps playing) per request id: a way to abort it once the player closes.
+const inFlight = new Map<string, () => void>();
+// Warn-once latches, so a changed codec or missing decoder logs one line, not
+// one per clip
+let warnedNoStream = false;
+let warnedPauseDecode = false;
 // Messages whose clip was dropped to stay under the memory cap. ChatGPT can
 // only replay its silent copy of these, so the player says to reload instead.
 const evicted = new Set<string>();
@@ -111,6 +140,23 @@ function messageIdNear(button: Element): string | null {
       const value = holder.getAttribute(name);
       if (value) return value;
     }
+  }
+  return null;
+}
+
+// The message container holding this id, if it is still in the DOM. ChatGPT
+// removes the old conversation's nodes on a chat switch, so a disconnected (or
+// missing) node is how we tell a switch from a same-page Stop.
+function messageNodeFor(messageId: string | null): Element | null {
+  if (!messageId) return null;
+  try {
+    for (const holder of document.querySelectorAll(MESSAGE_ID_SELECTOR)) {
+      for (const name of MESSAGE_ID_ATTRIBUTES) {
+        if (holder.getAttribute(name) === messageId) return holder;
+      }
+    }
+  } catch {
+    // No querySelectorAll (very old DOM): fall back to the pathname check
   }
   return null;
 }
@@ -175,6 +221,12 @@ const STREAM_TYPE = 'audio/aac';
 // stream isn't ADTS
 const MAX_UNFRAMED_BYTES = 64 * 1024;
 const REPLAY_PIECE_BYTES = 1024 * 1024;
+// Stopgap (RT-89): a replay this large is played from a plain Blob instead of
+// MediaSource. Queuing a whole long clip for MediaSource at once can exceed the
+// browser's buffer quota; the Blob path always works, at the cost of a seek
+// timeline Chrome estimates from the bitrate (~9% off), so the player is told
+// to turn off the seek map and phrase snapping for it.
+const MAX_MEDIASOURCE_REPLAY_BYTES = 10 * 1024 * 1024;
 
 function canStream(contentType: string): boolean {
   try {
@@ -185,6 +237,16 @@ function canStream(contentType: string): boolean {
     );
   } catch {
     return false;
+  }
+}
+
+// Canary: an audio type we can't stream means ChatGPT changed the codec, or
+// the browser dropped MediaSource support for it. We still play it (the whole
+// clip, once downloaded), but one console line says why streaming is off.
+function maybeWarnNoStream(contentType: string): void {
+  if (!warnedNoStream && contentType.startsWith('audio/') && !canStream(contentType)) {
+    warnedNoStream = true;
+    warn(`cannot stream ${contentType}; playing the whole clip once it has downloaded`);
   }
 }
 
@@ -230,6 +292,10 @@ function startStream(requestId: string): ClipStream {
     const wasPlaying = started && !audio.paused;
     URL.revokeObjectURL(audio.src);
     audio.src = url;
+    // Chrome estimates an ADTS Blob's timeline from its bitrate (~9% off), so
+    // the player turns off the seek map and phrase snapping for this clip too
+    // (RT-89, fresh clips).
+    audio.dataset.approximate = 'true';
     audio.addEventListener(
       'loadedmetadata',
       () => {
@@ -248,7 +314,12 @@ function startStream(requestId: string): ClipStream {
     // Already downloaded: switch now (otherwise finish() will)
     if (fullClip && ours()) playFullClip(fullClip);
   };
-  const ours = (): boolean => audio.isConnected && latestRequestId === requestId;
+  // Still our live element: in the DOM, the current request, and with a src.
+  // The src check matters while the player is closing — it clears the src
+  // before the element is removed — so a late failure can't revoke a URL and
+  // set a new one on an element that is already on its way out (RT-90).
+  const ours = (): boolean =>
+    audio.isConnected && latestRequestId === requestId && !!audio.getAttribute('src');
   const pump = (): void => {
     if (failed || !buffer || buffer.updating || !ours()) return; // closed or replaced: stop
     const next = queue.shift();
@@ -368,7 +439,12 @@ async function reportPauses(requestId: string, blob: Blob): Promise<void> {
     }
     if (requestId === latestRequestId) postToContentScript('PAUSES', requestId, { pauses });
   } catch {
-    // Optional: skips then move exactly 10 seconds
+    // Optional: skips then move exactly 10 seconds. One line, once, so a
+    // changed codec or a missing decoder is visible without spamming.
+    if (!warnedPauseDecode) {
+      warnedPauseDecode = true;
+      warn('could not analyse the clip for pauses; skips will move exactly 10 seconds');
+    }
   }
 }
 
@@ -424,30 +500,50 @@ function replayFromCache(messageId: string): void {
   const requestId = `ra-${++requestCounter}`;
   latestRequestId = requestId;
   postToContentScript('SYNTHESIZE_REQUEST_INTERCEPTED', requestId, { fromClick: true }); // armed by a click
-  if (!canStream(blob.type)) {
+  // A clip we can't stream, or one so large that feeding it to MediaSource
+  // could blow the buffer quota, plays from a plain Blob instead. Its timeline
+  // is then approximate, so the player turns off the seek map and phrase
+  // snapping for it (RT-89).
+  if (!canStream(blob.type) || blob.size > MAX_MEDIASOURCE_REPLAY_BYTES) {
+    const approximateTimeline = blob.size > MAX_MEDIASOURCE_REPLAY_BYTES;
+    maybeWarnNoStream(blob.type);
+    debugLog('replay from a blob', { bytes: blob.size, type: blob.type, approximateTimeline });
     playBlob(requestId, blob);
-    postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, { statusCode: 200 });
-    void reportPauses(requestId, blob);
+    postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, { statusCode: 200, approximateTimeline });
+    // An approximate timeline can't line up with absolute pause times, so
+    // there is nothing useful to report (and the decode is skipped).
+    if (!approximateTimeline) void reportPauses(requestId, blob);
     return;
   }
   const stream = startStream(requestId);
-  void blob.arrayBuffer().then((buffer) => {
-    if (!stream.audio.isConnected) return; // closed or replaced meanwhile
-    const bytes = new Uint8Array(buffer);
-    const cut = wholeFrames(bytes);
-    if (cut > 0) {
-      // In pieces of whole frames (a single huge append can exceed the
-      // browser's buffer quota)
-      for (let at = 0; at < cut; ) {
-        const piece = wholeFrames(bytes.subarray(at, Math.min(cut, at + REPLAY_PIECE_BYTES))) || cut - at;
-        stream.append(bytes.subarray(at, at + piece));
-        at += piece;
-      }
-    } else stream.abandon('no ADTS frames');
-    stream.finish(blob);
-    postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, { statusCode: 200 });
-    void reportPauses(requestId, blob);
-  });
+  debugLog('replay through MediaSource', { bytes: blob.size, type: blob.type });
+  void blob
+    .arrayBuffer()
+    .then((buffer) => {
+      if (!stream.audio.isConnected) return; // closed or replaced meanwhile
+      const bytes = new Uint8Array(buffer);
+      const cut = wholeFrames(bytes);
+      if (cut > 0) {
+        // Whole frames only, and split so no single append is enormous. (This
+        // does not sidestep the buffer quota — the whole clip is still queued
+        // at once — which is why very large replays take the Blob path above.)
+        for (let at = 0; at < cut; ) {
+          const piece = wholeFrames(bytes.subarray(at, Math.min(cut, at + REPLAY_PIECE_BYTES))) || cut - at;
+          stream.append(bytes.subarray(at, at + piece));
+          at += piece;
+        }
+      } else stream.abandon('no ADTS frames');
+      stream.finish(blob);
+      postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, { statusCode: 200 });
+      void reportPauses(requestId, blob);
+    })
+    .catch((error) => {
+      dropStream(stream);
+      warn(`could not replay the saved clip (${String(error)})`);
+      postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, {
+        error: `Audio replay failed: ${String(error)}`,
+      });
+    });
 }
 
 // The user closed the player while this request was still loading: its
@@ -458,6 +554,11 @@ window.addEventListener('message', (event: MessageEvent) => {
   if (event.data.type !== 'CANCEL_PLAYBACK') return;
   const { requestId } = event.data;
   if (requestId === latestRequestId) latestRequestId = null;
+  // A download ChatGPT already cancelled (a chat switch) is still running
+  // detached so its audio keeps playing. Now that the player is closed, stop
+  // it — but only if it is detached, so a live same-page request still gets
+  // the response ChatGPT asked for (RT-90).
+  inFlight.get(requestId)?.();
   // The download may have finished (and started playing) just before this
   // message was delivered: stop that clip too
   const audio = document.getElementById(AUDIO_ELEMENT_ID) as HTMLAudioElement | null;
@@ -573,17 +674,48 @@ window.fetch = async function (
   const callerSignal = init?.signal ?? (input instanceof Request ? input.signal : null);
   const ours = new AbortController();
   const startPage = window.location.pathname;
+  // The reply this clip belongs to, captured now while it is in the DOM.
+  const clickedNode = messageNodeFor(messageId);
   const ourInit: RequestInit = { ...init, signal: ours.signal };
   const ourInput = input instanceof Request ? new Request(input, { signal: ours.signal }) : input;
   const callerGone = new Promise<never>((_, reject) => {
     if (!callerSignal) return;
     const onAbort = (): void => {
-      if (window.location.pathname === startPage) ours.abort(callerSignal.reason);
+      // Treat it as a Stop (abort our download too) only when BOTH signals
+      // agree: the URL is unchanged AND the reply is still on the page. The
+      // node is re-queried now, because React may have remounted it with the
+      // same id. When in doubt we keep playing — relative to the old
+      // URL-only rule this can only turn a Stop into a switch, never the
+      // reverse (RT-86).
+      const samePath = window.location.pathname === startPage;
+      const replyHere = !clickedNode || clickedNode.isConnected || !!messageNodeFor(messageId);
+      const isStop = samePath && replyHere;
+      if (isStop) {
+        ours.abort(callerSignal.reason);
+        // If a navigation follows within 500 ms, this "Stop" may really have
+        // been a chat switch we classified too early — one local line, no
+        // page-global hooks.
+        setTimeout(() => {
+          if (window.location.pathname !== startPage || (clickedNode && !messageNodeFor(messageId))) {
+            warn('an abort treated as Stop was followed by a page change within 500 ms; if audio was cut on a chat switch, this is why');
+          }
+        }, 500);
+      }
       reject(callerSignal.reason ?? new DOMException('The operation was aborted.', 'AbortError'));
     };
     if (callerSignal.aborted) onAbort();
     else callerSignal.addEventListener('abort', onAbort, { once: true });
   });
+
+  // A detached download (ChatGPT cancelled it on a switch, we kept going) can
+  // be aborted when the player later closes. A live same-page request is left
+  // alone so ChatGPT still gets its response (RT-90).
+  const abortIfDetached = (): void => {
+    if (callerSignal?.aborted && !ours.signal.aborted) {
+      ours.abort(callerSignal.reason ?? new DOMException('The read-aloud was closed.', 'AbortError'));
+    }
+  };
+  inFlight.set(requestId, abortIfDetached);
 
   const download = async (): Promise<Response> => {
     let response: Response;
@@ -620,6 +752,7 @@ window.fetch = async function (
       // the original response stream. Its playback cleanup can abort the shared
       // request signal, which would cut off our download too.
       let blob: Blob;
+      maybeWarnNoStream(contentType); // one line if it's an audio type we can't stream
       if (canStream(contentType) && requestId === latestRequestId) {
         stream = startStream(requestId);
         const chunks: Uint8Array[] = [];
@@ -657,6 +790,7 @@ window.fetch = async function (
         // downloaded: keep the clip for replay, but don't play it
         playBlob(requestId, blob);
       }
+      debugLog('clip ready', { requestId, bytes: blob.size, type: contentType, streamed: !!stream });
       postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, {
         statusCode: response.status,
       });
@@ -673,6 +807,12 @@ window.fetch = async function (
     return silentResponse();
   };
   const work = download();
+  // The download is no longer abortable-from-close once it has settled
+  void work
+    .finally(() => {
+      if (inFlight.get(requestId) === abortIfDetached) inFlight.delete(requestId);
+    })
+    .catch(() => {});
   // Whichever settles first answers ChatGPT; the other is still handled
   work.catch(() => {});
   callerGone.catch(() => {});

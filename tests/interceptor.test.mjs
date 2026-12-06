@@ -30,8 +30,13 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext } = {}) {
   // Records the media title at the moment each element starts playing
   const mediaSession = { metadata: null };
   const titlesAtPlay = [];
+  // Message containers the interceptor can look up by id. querySelectorAll
+  // returns only connected nodes, as a real DOM does, so a removed reply is not
+  // found (this is how a Stop, whose node stays, is told from a chat switch).
+  const messageNodes = [];
   const document = {
     getElementById: (id) => elements.find((element) => element.id === id),
+    querySelectorAll: () => messageNodes.filter((node) => node.isConnected),
     createElement: () => {
       const element = {
         src: '', style: {}, dataset: {}, isConnected: false, paused: false, currentTime: 0,
@@ -56,9 +61,11 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext } = {}) {
     play() { titlesAtPlay.push(mediaSession.metadata?.title ?? null); return Promise.resolve(); }
   }
   const clock = { now: 0 };
+  const warnings = [];
   vm.runInNewContext(code, {
     window, document, URL: TestURL, Response, Request, AbortController, DOMException, Uint8Array, Float32Array, Blob, atob, exports: {}, MediaSource, OfflineAudioContext,
-    console: { warn: () => {}, log: () => {} }, setTimeout,
+    localStorage: { getItem: () => null },
+    console: { warn: (message) => warnings.push(message), log: () => {} }, setTimeout,
     HTMLMediaElement: TestMediaElement, Date: { now: () => clock.now },
     navigator: { mediaSession },
     MediaMetadata: class { constructor(init) { this.title = init.title; } },
@@ -87,7 +94,17 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext } = {}) {
   const cancel = (requestId) =>
     windowListeners.forEach((listener) =>
       listener({ source: window, data: { source: 'chatgpt-read-aloud-controls', type: 'CANCEL_PLAYBACK', requestId } }));
-  return { window, messages, blobs, elements, clickInMessage, clickMenuItem, clickElsewhere, chatGPTPlays, clock, cancel, titlesAtPlay };
+  // Registers a message container the interceptor can find by id; the test can
+  // set node.isConnected = false to stand for ChatGPT removing it on a switch
+  const addMessageNode = (messageId) => {
+    const node = {
+      isConnected: true,
+      getAttribute: (name) => (name === 'data-chatgpt-selection-message-id' ? messageId : null),
+    };
+    messageNodes.push(node);
+    return node;
+  };
+  return { window, messages, blobs, elements, clickInMessage, clickMenuItem, clickElsewhere, chatGPTPlays, clock, cancel, titlesAtPlay, warnings, addMessageNode };
 }
 
 const audioResponse = () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/aac' } });
@@ -837,4 +854,215 @@ test('a media error while the clip is paused does not resume it (full clip still
   assert.equal(audio.src, audio.dataset.downloadUrl, 'still swapped to the full clip');
   audio.dispatch('loadedmetadata');
   assert.equal(app.titlesAtPlay.length, played, 'a paused clip is not auto-resumed after the swap');
+});
+
+// RT-86: a Stop (abort our download too) is told from a chat switch (keep
+// playing) only when BOTH signals agree — the URL is unchanged AND the reply
+// is still on the page. When they disagree we keep playing. Relative to the
+// old URL-only rule this can only turn a Stop into a switch, never the reverse.
+test('RT-86: an abort after the URL changed is a chat switch, even if the reply node is still connected', async () => {
+  const app = loadInterceptor(async (url, init) => abortableResponse(init?.signal));
+  app.window.location.pathname = '/c/one';
+  app.addMessageNode('m1'); // the reply is still connected...
+  const caller = new AbortController();
+  const chatGPT = app.window.fetch(synthesizeUrl('m1'), { signal: caller.signal });
+  await new Promise((r) => setTimeout(r, 8));
+  app.window.location.pathname = '/c/two'; // ...but the URL changed
+  caller.abort();
+  await assert.rejects(chatGPT, (e) => e.name === 'AbortError');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(types(app.messages), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
+  assert.equal(app.elements.length, 1, 'a URL change means switch: the clip keeps playing');
+});
+
+test('RT-86: an abort on the same page with the reply still present is a real Stop', async () => {
+  const app = loadInterceptor(async (url, init) => abortableResponse(init?.signal));
+  app.window.location.pathname = '/c/one';
+  app.addMessageNode('m1'); // reply present, same page → both signals say Stop
+  const caller = new AbortController();
+  const chatGPT = app.window.fetch(synthesizeUrl('m1'), { signal: caller.signal });
+  await new Promise((r) => setTimeout(r, 8));
+  caller.abort();
+  await assert.rejects(chatGPT, (e) => e.name === 'AbortError');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(types(app.messages).at(-1), 'SYNTHESIZE_REQUEST_FAILED');
+  assert.equal(app.messages.at(-1).aborted, true);
+  assert.equal(app.elements.length, 0, 'the clip was cut, as a Stop should');
+});
+
+test('RT-86: a Stop still stops after React remounts the reply with the same id', async () => {
+  const app = loadInterceptor(async (url, init) => abortableResponse(init?.signal));
+  app.window.location.pathname = '/c/one';
+  const node = app.addMessageNode('m1');
+  const caller = new AbortController();
+  const chatGPT = app.window.fetch(synthesizeUrl('m1'), { signal: caller.signal });
+  await new Promise((r) => setTimeout(r, 8));
+  node.isConnected = false; // the original node was unmounted...
+  app.addMessageNode('m1'); // ...and remounted with the same id (still this page)
+  caller.abort();
+  await assert.rejects(chatGPT, (e) => e.name === 'AbortError');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(types(app.messages).at(-1), 'SYNTHESIZE_REQUEST_FAILED');
+  assert.equal(app.messages.at(-1).aborted, true);
+  assert.equal(app.elements.length, 0, 're-queried by id: the remount is the same reply, so a Stop stops it');
+});
+
+test('RT-86: an abort after the reply is removed (not remounted) is a chat switch', async () => {
+  const app = loadInterceptor(async (url, init) => abortableResponse(init?.signal));
+  app.window.location.pathname = '/c/one';
+  const node = app.addMessageNode('m1');
+  const caller = new AbortController();
+  const chatGPT = app.window.fetch(synthesizeUrl('m1'), { signal: caller.signal });
+  await new Promise((r) => setTimeout(r, 8));
+  node.isConnected = false; // removed, no remount; URL unchanged
+  caller.abort();
+  await assert.rejects(chatGPT, (e) => e.name === 'AbortError');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(types(app.messages), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
+  assert.equal(app.elements.length, 1, 'the reply is gone: keep playing');
+});
+
+test('RT-86: a Stop followed by a navigation within 500ms warns; a clean Stop is silent', async () => {
+  const late = loadInterceptor(async (url, init) => abortableResponse(init?.signal));
+  late.window.location.pathname = '/c/one';
+  late.addMessageNode('m1');
+  const caller1 = new AbortController();
+  const f1 = late.window.fetch(synthesizeUrl('m1'), { signal: caller1.signal });
+  await new Promise((r) => setTimeout(r, 8));
+  caller1.abort(); // same page, reply present → classified as Stop (schedules the 500ms check)
+  await assert.rejects(f1, (e) => e.name === 'AbortError');
+  late.window.location.pathname = '/c/two'; // the navigation lands just after
+  await new Promise((r) => setTimeout(r, 540));
+  assert.ok(late.warnings.some((w) => /followed by a page change within 500 ms/.test(w)), late.warnings.join('|'));
+
+  const clean = loadInterceptor(async (url, init) => abortableResponse(init?.signal));
+  clean.window.location.pathname = '/c/one';
+  clean.addMessageNode('m2');
+  const caller2 = new AbortController();
+  const f2 = clean.window.fetch(synthesizeUrl('m2'), { signal: caller2.signal });
+  await new Promise((r) => setTimeout(r, 8));
+  caller2.abort(); // same page, reply stays present
+  await assert.rejects(f2, (e) => e.name === 'AbortError');
+  await new Promise((r) => setTimeout(r, 540));
+  assert.ok(!clean.warnings.some((w) => /followed by a page change within 500 ms/.test(w)), 'a clean Stop is silent');
+});
+
+test('RT-90: closing the player aborts a download left detached by a chat switch', async () => {
+  const app = loadInterceptor(async (url, init) => abortableResponse(init?.signal, 20));
+  app.clock.now = 10000;
+  app.window.location.pathname = '/c/one';
+  const node = app.addMessageNode('m1');
+  const caller = new AbortController();
+  const chatGPT = app.window.fetch(synthesizeUrl('m1'), { signal: caller.signal });
+  await new Promise((r) => setTimeout(r, 8));
+  node.isConnected = false; // chat switch: the download detaches and keeps going
+  caller.abort();
+  await assert.rejects(chatGPT, (e) => e.name === 'AbortError');
+  await new Promise((r) => setTimeout(r, 15));
+  assert.ok(!types(app.messages).includes('SYNTHESIZE_REQUEST_COMPLETED'), 'still downloading, detached');
+  app.cancel('ra-1'); // the user closes the player
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(types(app.messages).at(-1), 'SYNTHESIZE_REQUEST_FAILED');
+  assert.equal(app.messages.at(-1).aborted, true);
+  assert.equal(app.blobs.length, 0, 'the detached download was dropped, not cached');
+});
+
+test('RT-90: a late stream error after the player cleared the src does not resurrect the clip', async () => {
+  const big = join(...adts(...Array(200).fill(6000))); // ~1.2 MB → replayed in several pieces
+  const mse = fakeMediaSource();
+  const app = loadInterceptor(async () => new Response(big, { headers: { 'content-type': 'audio/aac' } }), mse);
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  app.messages.length = 0;
+  app.clickInMessage('m1');
+  await app.chatGPTPlays(); // replay through MediaSource
+  await settle();
+  const audio = app.elements.at(-1);
+  const playedBefore = app.titlesAtPlay.length;
+  audio.src = ''; // the player closed and cleared the element's src (not yet removed)
+  (mse.sources.at(-1).buffer.listeners.error ?? []).forEach((f) => f()); // a late source-buffer error
+  assert.equal(audio.src, '', 'no full-clip URL set on the element being torn down');
+  assert.equal(app.titlesAtPlay.length, playedBefore, 'did not start playing again');
+});
+
+test('RT-89: a replay larger than 10 MB plays from a Blob and flags an approximate timeline', async () => {
+  const MB = 1024 * 1024;
+  const big = new Uint8Array(10 * MB + 1); // just over the MediaSource-replay cap
+  big.set([0xff, 0xf9, 0x58, 0x40, 0x00, 0x1f, 0xfc]); // an ADTS-looking header
+  const mse = fakeMediaSource();
+  // A real decoder is wired in, so PAUSES *would* be posted — the point is that
+  // an approximate clip suppresses it (not that there is simply no decoder).
+  const app = loadInterceptor(async () => new Response(big, { headers: { 'content-type': 'audio/aac' } }), {
+    MediaSource: mse.MediaSource,
+    OfflineAudioContext: fakeDecoder(speechWithPause()),
+  });
+  await app.window.fetch(synthesizeUrl('m1')); // first play streams via MediaSource
+  await settle();
+  assert.equal(mse.sources.length, 1, 'the first play used MediaSource');
+  assert.ok(types(app.messages).includes('PAUSES'), 'the decoder does post pauses for a normal clip');
+  app.messages.length = 0;
+  app.clickInMessage('m1');
+  await app.chatGPTPlays(); // replay the big clip
+  await settle();
+  assert.equal(mse.sources.length, 1, 'no second MediaSource: the big replay used a Blob');
+  const completed = app.messages.find((m) => m.type === 'SYNTHESIZE_REQUEST_COMPLETED');
+  assert.equal(completed.approximateTimeline, true);
+  assert.ok(!types(app.messages).includes('PAUSES'), 'but no pauses for the approximate replay');
+  assert.match(app.elements.at(-1).src, /^blob:/);
+});
+
+test('RT-68: a decode failure warns once, not once per clip', async () => {
+  const Failing = class {
+    async decodeAudioData() { throw new Error('decode'); }
+  };
+  const app = loadInterceptor(async () => audioResponse(), { OfflineAudioContext: Failing });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await app.window.fetch(synthesizeUrl('m2'));
+  for (let i = 0; i < 20; i++) await setImmediate();
+  const decodeWarnings = app.warnings.filter((w) => /analyse the clip for pauses/.test(w));
+  assert.equal(decodeWarnings.length, 1);
+});
+
+test('RT-68: an audio type that cannot be streamed warns once', async () => {
+  const app = loadInterceptor(async () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/mpeg' } }));
+  await app.window.fetch(synthesizeUrl('m1'));
+  await app.window.fetch(synthesizeUrl('m2'));
+  const streamWarnings = app.warnings.filter((w) => /cannot stream audio\/mpeg/.test(w));
+  assert.equal(streamWarnings.length, 1);
+});
+
+test('RT-90: closing the player while ChatGPT is still waiting on the same page does not cut it off', async () => {
+  const app = loadInterceptor(async (url, init) => abortableResponse(init?.signal, 3));
+  const caller = new AbortController();
+  const chatGPT = app.window.fetch(synthesizeUrl('m1'), { signal: caller.signal });
+  await new Promise((r) => setTimeout(r, 8));
+  app.cancel('ra-1'); // the user closes the player, but ChatGPT's request is still live
+  const response = await chatGPT; // must resolve with the real audio, not reject
+  assert.equal(response.status, 200);
+  assert.ok((response.headers.get('content-type') || '').startsWith('audio/'), 'ChatGPT still gets audio');
+  await settle();
+  assert.ok(types(app.messages).includes('SYNTHESIZE_REQUEST_COMPLETED'));
+  // ...and the clip is still cached for replay
+  app.messages.length = 0;
+  app.clickInMessage('m1');
+  await app.chatGPTPlays();
+  await settle();
+  assert.ok(types(app.messages).includes('SYNTHESIZE_REQUEST_COMPLETED'), 'replayable later');
+});
+
+test('RT-68/76: a replay whose saved clip cannot be read fails cleanly and warns (does not throw silently)', async () => {
+  const mse = fakeMediaSource();
+  const app = loadInterceptor(async () => streamedResponse(adts(300, 200)), mse);
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  // Poison the cached clip so the replay's arrayBuffer() rejects
+  const clip = app.blobs.find((b) => typeof b?.arrayBuffer === 'function');
+  clip.arrayBuffer = () => Promise.reject(new Error('boom'));
+  app.messages.length = 0;
+  app.clickInMessage('m1');
+  await app.chatGPTPlays();
+  await settle();
+  assert.equal(types(app.messages).at(-1), 'SYNTHESIZE_REQUEST_FAILED');
+  assert.ok(app.warnings.some((w) => /could not replay the saved clip/.test(w)), app.warnings.join('|'));
+  assert.equal(app.elements.length, 0, 'the half-made replay element was removed');
 });
