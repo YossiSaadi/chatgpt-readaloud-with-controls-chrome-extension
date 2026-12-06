@@ -318,8 +318,9 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 
 ## 📝 **Changelog**
 
-### v1.5.0 (Latest)
+### v1.6.0 (Latest)
 
+- Seek by text: Alt+click (Option+click on Mac) a sentence in the reply being read to play from there, and follow along as the current sentence is highlighted. Off for replies with code, tables or math, where the spoken words differ too much from the text.
 - Smarter skipping: −10 / +10 land at the start of a phrase (found from the pauses in the audio) instead of mid-word.
 - Audio starts right away: playback begins as the audio arrives, instead of after the whole clip has downloaded (seeking and download unlock once it has).
 - Autoplay switch in the player: the next reply plays when a clip ends.

@@ -155,5 +155,9 @@
   "pAutoplay": {
     "message": "Αυτόματη αναπαραγωγή",
     "description": "Player UI. English: Autoplay"
+  },
+  "pSeekTip": {
+    "message": "+ κάντε κλικ σε μια πρόταση για έναρξη από εκεί",
+    "description": "Player UI. English: + click a sentence to play from there"
   }
 }

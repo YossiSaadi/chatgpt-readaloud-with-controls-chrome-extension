@@ -155,5 +155,9 @@
   "pAutoplay": {
     "message": "Automain",
     "description": "Player UI. English: Autoplay"
+  },
+  "pSeekTip": {
+    "message": "+ klik ayat untuk main dari situ",
+    "description": "Player UI. English: + click a sentence to play from there"
   }
 }

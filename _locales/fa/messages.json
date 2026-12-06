@@ -155,5 +155,9 @@
   "pAutoplay": {
     "message": "پخش خودکار",
     "description": "Player UI. English: Autoplay"
+  },
+  "pSeekTip": {
+    "message": "+ روی یک جمله کلیک کنید تا از همان‌جا پخش شود",
+    "description": "Player UI. English: + click a sentence to play from there"
   }
 }

@@ -155,5 +155,9 @@
   "pAutoplay": {
     "message": "Automatikus lejátszás",
     "description": "Player UI. English: Autoplay"
+  },
+  "pSeekTip": {
+    "message": "+ kattintson egy mondatra a lejátszáshoz onnan",
+    "description": "Player UI. English: + click a sentence to play from there"
   }
 }

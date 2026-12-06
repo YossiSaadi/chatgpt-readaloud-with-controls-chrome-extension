@@ -1,7 +1,8 @@
 # Chrome Web Store Summary
 
-## What's New in 1.5.0
+## What's New in 1.6.0
 
+- Alt+click (Option+click on Mac) any sentence in the reply being read to play from there; the sentence being read is highlighted as you listen.
 - Skips land at the start of a phrase, never mid-word.
 - Audio starts right away, while the rest is still downloading.
 - A sleek new player: a slim pill that folds to a mini player when you're not using it, and grows back on hover.
@@ -52,6 +53,7 @@ ChatGPT on the web only gives you Play and Stop for Read Aloud. This extension a
 - Media keys and headset buttons control the player
 - Instant replay of messages you've already played, no page refresh needed
 - A sleek player that folds to a mini player when idle, and remembers where you put it
+- Alt+click any sentence to play from there, with the current sentence highlighted
 - In your ChatGPT language (52 languages), on light and dark themes
 
 How it works: open ChatGPT, click Read Aloud on any message, and the player appears. No setup.

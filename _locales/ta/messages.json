@@ -155,5 +155,9 @@
   "pAutoplay": {
     "message": "தானாக இயக்கு",
     "description": "Player UI. English: Autoplay"
+  },
+  "pSeekTip": {
+    "message": "+ அங்கிருந்து இயக்க வாக்கியத்தைக் கிளிக் செய்யவும்",
+    "description": "Player UI. English: + click a sentence to play from there"
   }
 }

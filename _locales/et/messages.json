@@ -155,5 +155,9 @@
   "pAutoplay": {
     "message": "Automaatesitus",
     "description": "Player UI. English: Autoplay"
+  },
+  "pSeekTip": {
+    "message": "+ klõpsa lausel, et sealt edasi esitada",
+    "description": "Player UI. English: + click a sentence to play from there"
   }
 }

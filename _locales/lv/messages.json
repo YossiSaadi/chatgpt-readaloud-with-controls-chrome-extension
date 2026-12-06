@@ -155,5 +155,9 @@
   "pAutoplay": {
     "message": "Autoatskaņošana",
     "description": "Player UI. English: Autoplay"
+  },
+  "pSeekTip": {
+    "message": "+ noklikšķiniet uz teikuma, lai atskaņotu no tā",
+    "description": "Player UI. English: + click a sentence to play from there"
   }
 }

@@ -155,5 +155,9 @@
   "pAutoplay": {
     "message": "Cheza kiotomatiki",
     "description": "Player UI. English: Autoplay"
+  },
+  "pSeekTip": {
+    "message": "+ bofya sentensi ili kucheza kuanzia hapo",
+    "description": "Player UI. English: + click a sentence to play from there"
   }
 }

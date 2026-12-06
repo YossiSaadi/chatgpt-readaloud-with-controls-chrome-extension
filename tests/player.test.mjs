@@ -210,7 +210,7 @@ test('tips: show the assigned keys as keycaps and skip unassigned ones', async (
   const keys = [...app.$('.tip').querySelectorAll('kbd')].map((kbd) => kbd.textContent);
   assert.ok(keys.length > 0, 'a tip is rendered');
   assert.ok(
-    [['Alt', 'Shift', 'J'], ['Alt', 'Shift', 'L'], ['⏮︎', '⏯︎', '⏭︎']].some(
+    [['Alt', 'Shift', 'J'], ['Alt', 'Shift', 'L'], ['⏮︎', '⏯︎', '⏭︎'], ['Alt']].some(
       (expected) => JSON.stringify(expected) === JSON.stringify(keys),
     ),
     `unexpected keys ${keys}`,
@@ -628,7 +628,9 @@ test('every player style rule is scoped to the player, so none reaches ChatGPT',
         continue;
       }
       for (const selector of rule.selectorText.split(',')) {
-        if (!selector.trim().startsWith('#custom-chatgpt-audio-player')) unscoped.push(selector.trim());
+        const sel = selector.trim();
+        // ::highlight() styles only our own named highlight
+        if (!sel.startsWith('#custom-chatgpt-audio-player') && sel !== '::highlight(chatgpt-ra-sentence)') unscoped.push(sel);
       }
     }
   };
@@ -770,4 +772,88 @@ test('pause data that is not a list of numbers is ignored', async (t) => {
   audio.currentTime = 30;
   await app.command('rewind');
   assert.equal(audio.currentTime, 20);
+});
+
+// A reply with a Read aloud button after it, as on ChatGPT
+function addReply(app, html) {
+  const doc = app.window.document;
+  const turn = doc.createElement('div');
+  turn.innerHTML = `<div data-dil-message-id="m1">${html}</div><button aria-label="Read aloud">Read aloud</button>`;
+  doc.body.insertBefore(turn, app.player());
+  const holder = turn.firstElementChild;
+  const button = turn.querySelector('button');
+  // jsdom has no caret or highlight APIs: point at a text node, record highlights
+  app.window.Highlight = class { constructor(range) { this.range = range; } };
+  app.window.CSS = { highlights: new Map() };
+  const at = (node, offset) => { doc.caretRangeFromPoint = () => { const r = doc.createRange(); r.setStart(node, offset); return r; }; };
+  return { holder, button, at };
+}
+
+const altClick = (app, el) => el.dispatchEvent(new app.window.MouseEvent('click', { bubbles: true, cancelable: true, altKey: true }));
+
+test('Alt+click a sentence in the reply being read plays from that sentence', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { holder, button, at } = addReply(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration: 4 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+  const text = holder.querySelector('p').firstChild;
+  at(text, text.data.indexOf('spread'));
+  const event = new app.window.MouseEvent('click', { bubbles: true, cancelable: true, altKey: true });
+  holder.querySelector('p').dispatchEvent(event);
+  assert.ok(Math.abs(audio.currentTime - 2.25) < 0.01, `second sentence starts after the pause: ${audio.currentTime}`);
+  assert.ok(event.defaultPrevented, 'Alt+click is ours (no link download)');
+  assert.equal(app.window.CSS.highlights.get('chatgpt-ra-sentence').range.toString(), 'It spread west much later.');
+
+  at(text, 3);
+  altClick(app, holder.querySelector('p'));
+  assert.equal(audio.currentTime, 0, 'first sentence plays from the start');
+});
+
+test('a plain click in the reply does not seek', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { holder, button, at } = addReply(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration: 4 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+  audio.currentTime = 1;
+  at(holder.querySelector('p').firstChild, 40);
+  holder.querySelector('p').click();
+  assert.equal(audio.currentTime, 1);
+});
+
+test('no text seeking for replies read too differently from their text (code, tables, math) or with a mismatched length', async (t) => {
+  for (const [html, duration] of [
+    ['<p>Here is code. It runs fast.</p><pre>x = 1</pre>', 4],
+    ['<p>A table follows. It has rows.</p><table><tr><td>a</td></tr></table>', 4],
+    ['<p>Tea began in ancient China. It spread west much later.</p>', 60], // 60 s for two short sentences: not this text
+  ]) {
+    const app = await loadPlayer();
+    const { holder, button, at } = addReply(app, html);
+    button.click();
+    const audio = await app.loadClip('ra-1', { duration });
+    await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+    audio.currentTime = 1;
+    const text = holder.querySelector('p').firstChild;
+    at(text, text.data.length - 3);
+    altClick(app, holder.querySelector('p'));
+    assert.equal(audio.currentTime, 1, html);
+    app.close();
+  }
+});
+
+test('Alt+click outside the reply being read does nothing', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { button } = addReply(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  const other = addReply(app, '<p>Another reply entirely. With two sentences.</p>');
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration: 4 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+  audio.currentTime = 1;
+  other.at(other.holder.querySelector('p').firstChild, 30);
+  altClick(app, other.holder.querySelector('p'));
+  assert.equal(audio.currentTime, 1);
 });

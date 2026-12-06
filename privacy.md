@@ -1,6 +1,6 @@
 # Privacy Policy for ChatGPT Read Aloud with Controls
 
-Last updated: 05/12/2026 (v1.5.0)
+Last updated: 05/12/2026 (v1.6.0)
 
 ## Overview
 
