@@ -124,10 +124,6 @@
     "message": "Échec de la lecture audio",
     "description": "Player UI. English: Audio playback failed"
   },
-  "pResize": {
-    "message": "Faites glisser pour redimensionner",
-    "description": "Player UI. English: Drag to resize"
-  },
   "pMediaKeys": {
     "message": "Les touches multimédias fonctionnent aussi",
     "description": "Player UI. English: Media keys work too"
@@ -149,8 +145,8 @@
     "description": "Player UI. English: Keep playing the next replies"
   },
   "pContinuousStopped": {
-    "message": "Impossible de lancer la réponse suivante. Enchaînement de la lecture arrêté.",
-    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+    "message": "Impossible de démarrer la réponse suivante. La lecture automatique s'est arrêtée.",
+    "description": "Player UI. English: Couldn't start the next reply. Autoplay stopped."
   },
   "pAutoplay": {
     "message": "Lecture auto",
@@ -161,7 +157,28 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "Suivre la lecture : surligne la phrase lue, Alt+cliquez sur une phrase pour y aller",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
+    "message": "Suivre la lecture : surligne la phrase lue, $arg1$+cliquez sur une phrase pour y aller",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pFollowUnavailable": {
+    "message": "Non disponible pour cette réponse",
+    "description": "Player UI. English: Not available for this reply"
+  },
+  "pFollowNotLoaded": {
+    "message": "Disponible une fois l'audio chargé",
+    "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "Nouveau : la phrase lue est désormais mise en surbrillance pendant l'écoute.",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
+  },
+  "langTag": {
+    "message": "fr",
+    "description": "Player UI. English: en"
   }
 }

@@ -124,10 +124,6 @@
     "message": "Äänen toisto epäonnistui",
     "description": "Player UI. English: Audio playback failed"
   },
-  "pResize": {
-    "message": "Muuta kokoa vetämällä",
-    "description": "Player UI. English: Drag to resize"
-  },
   "pMediaKeys": {
     "message": "Myös medianäppäimet toimivat",
     "description": "Player UI. English: Media keys work too"
@@ -149,8 +145,8 @@
     "description": "Player UI. English: Keep playing the next replies"
   },
   "pContinuousStopped": {
-    "message": "Seuraavaa vastausta ei voitu käynnistää. Seuraavien vastausten toisto lopetettiin.",
-    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+    "message": "Seuraavaa vastausta ei voitu aloittaa. Automaattinen toisto pysäytettiin.",
+    "description": "Player UI. English: Couldn't start the next reply. Autoplay stopped."
   },
   "pAutoplay": {
     "message": "Automaattitoisto",
@@ -161,7 +157,28 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "Seuraa lukua: korostaa luettavan lauseen, Alt+napsauta lausetta siirtyäksesi siihen",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
+    "message": "Seuraa lukua: korostaa luettavan lauseen, $arg1$+napsauta lausetta siirtyäksesi siihen",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pFollowUnavailable": {
+    "message": "Ei käytettävissä tälle vastaukselle",
+    "description": "Player UI. English: Not available for this reply"
+  },
+  "pFollowNotLoaded": {
+    "message": "Käytettävissä, kun ääni on ladattu",
+    "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "Uutta: luettava lause korostetaan nyt kuunnellessasi.",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
+  },
+  "langTag": {
+    "message": "fi",
+    "description": "Player UI. English: en"
   }
 }

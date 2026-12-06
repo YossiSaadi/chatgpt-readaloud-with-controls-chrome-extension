@@ -57,6 +57,21 @@ function isStreaming(audio: HTMLAudioElement): boolean {
   return audio.dataset.streaming === 'true';
 }
 
+function isMacPlatform(): boolean {
+  return typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
+}
+
+// Whether a node is (or sits inside) an editable element, e.g. the composer.
+// Used to keep the Alt/Option preview out of the way while the user types.
+function isEditableTarget(node: EventTarget | null): boolean {
+  const el = node as HTMLElement | null;
+  return !!(
+    el?.isContentEditable ||
+    el?.matches?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])') ||
+    el?.closest?.('[contenteditable]:not([contenteditable="false"])')
+  );
+}
+
 // Circumference of the play button's progress ring (r = 20)
 const RING_LENGTH = 2 * Math.PI * 20;
 // Idle this long (no pointer over it, no keyboard focus in it) and the
@@ -113,20 +128,51 @@ const SEEK_RATE_MAX = 0.14;
 const SENTENCE_HIGHLIGHT = 'chatgpt-ra-sentence';
 // While Alt/Option is held: the sentence an Alt+click would play
 const PREVIEW_HIGHLIGHT = 'chatgpt-ra-preview';
-// Same attributes the interceptor reads (src/interceptor.ts)
-const MESSAGE_ID_SELECTOR = '[data-chatgpt-selection-message-id],[data-dil-message-id],[data-message-id]';
+// Same attributes the interceptor reads (src/interceptor.ts). In priority
+// order: whichever a reply carries is the anchor used to re-find it after
+// ChatGPT remounts the node (RT-73).
+const MESSAGE_ID_ATTRS = ['data-chatgpt-selection-message-id', 'data-dil-message-id', 'data-message-id'] as const;
+const MESSAGE_ID_SELECTOR = MESSAGE_ID_ATTRS.map((attr) => `[${attr}]`).join(',');
 // How far up from a Read aloud button the message id is searched (must match
 // src/interceptor.ts)
 const MESSAGE_ID_SEARCH_DEPTH = 4;
 const UNSPOKEN = '.katex-mathml, button, svg, .sr-only, [aria-hidden="true"]';
 
-// Rough speaking time of a piece of text (ideographs take ~3x a letter)
+// The message-id attribute and value a reply holder carries, used to re-find
+// that reply after ChatGPT remounts the node (RT-73)
+interface MessageId {
+  attr: string;
+  value: string;
+}
+
+function messageIdOf(holder: Element | null): MessageId | null {
+  if (!holder) return null;
+  for (const attr of MESSAGE_ID_ATTRS) {
+    const value = holder.getAttribute(attr);
+    if (value) return { attr, value };
+  }
+  return null;
+}
+
+// The connected reply holder with this message id, or null. The attribute name
+// comes from the fixed allowlist above, so it is safe in the selector; the
+// value is matched by comparison (it may contain any character).
+function findReplyById(id: MessageId): Element | null {
+  for (const el of document.querySelectorAll(`[${id.attr}]`)) {
+    if (el.getAttribute(id.attr) === id.value) return el;
+  }
+  return null;
+}
+
+// Rough speaking time of a piece of text (ideographs take ~3x a letter).
+// Digits use \p{Nd} so non-ASCII numerals (Arabic-Indic, Devanagari\u2026) weigh
+// the same as ASCII ones (RT-91).
 function speechWeight(text: string): number {
   let weight = 0;
   for (const char of text) {
     if (/\s/.test(char)) weight += 0.3;
     else if (/[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/.test(char)) weight += 3;
-    else if (/[0-9]/.test(char)) weight += 2;
+    else if (/\p{Nd}/u.test(char)) weight += 2;
     else if (/\p{L}/u.test(char)) weight += 1;
     else weight += 0.2;
   }
@@ -148,7 +194,18 @@ interface SeekMap {
   root: Element;
   spans: TextSpan[];
   sentences: Sentence[];
+  messageId: MessageId; // anchors the map across ChatGPT re-renders (RT-73)
 }
+
+// Confidence gate (RT-91): a reply read like its visible text has a real pause
+// at most of its sentence boundaries. When too few boundaries land on an
+// actual pause the spoken words don't match the shown text, so refuse the map.
+// This floor sits between the live measurements (text-seek experiment,
+// 2026-12-06): prose and lists matched ~86-89% of boundaries within ~1 s of a
+// pause, while number/URL-heavy text matched only ~34%. Applied only to
+// replies with enough boundaries for the ratio to mean something.
+const SEEK_CONFIDENCE_MIN = 0.5;
+const SEEK_CONFIDENCE_MIN_BOUNDARIES = 4;
 
 // The reply's visible text as one string (blocks separated by newlines),
 // with where each text node sits in it. Reads the DOM, never changes it.
@@ -199,18 +256,36 @@ function timeSentences(text: string, duration: number, pauses: number[][]): Sent
   const before: number[] = []; // text weight before each sentence
   weights.reduce((sum, weight) => (before.push(sum), sum + weight), 0);
   const usable = pauses.filter(([start, end]) => end - start >= SEEK_PAUSE_MIN_S);
+  // Pause ends, ascending (pausePairs sorts by end), for a binary search
+  const ends = usable.map(([, end]) => end);
 
   const options: PauseOption[][] = before.map((weight, i) => {
     const estimate = weight * rate;
     if (i === 0) return [{ time: 0, length: 0 }];
     const reach = Math.max(2.5, 0.15 * estimate);
-    // The nearest 30 pauses at most, so long replies stay quick
-    const near = usable
-      .filter(([, end]) => Math.abs(end - estimate) <= reach)
-      .sort((a, b) => Math.abs(a[1] - estimate) - Math.abs(b[1] - estimate))
-      .slice(0, 30)
-      .sort((a, b) => a[1] - b[1])
-      .map(([start, end]) => ({ time: end, length: end - start }));
+    // The nearest 30 pauses within reach, so long replies stay quick. Binary
+    // search for where the estimate sits, then walk outward taking the nearest
+    // pauses first, instead of scanning and sorting every pause per sentence
+    // (RT-91).
+    let lo = 0;
+    let hi = ends.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (ends[mid] < estimate) lo = mid + 1;
+      else hi = mid;
+    }
+    const near: PauseOption[] = [];
+    let left = lo - 1;
+    let right = lo;
+    while (near.length < 30 && (left >= 0 || right < ends.length)) {
+      const distLeft = left >= 0 ? estimate - ends[left] : Infinity;
+      const distRight = right < ends.length ? ends[right] - estimate : Infinity;
+      if (Math.min(distLeft, distRight) > reach) break;
+      const take = distLeft <= distRight ? left-- : right++;
+      const [start, end] = usable[take];
+      near.push({ time: end, length: end - start });
+    }
+    near.sort((a, b) => a.time - b.time);
     return [{ time: estimate, length: 0 }, ...near];
   });
   // cost[i][k]: best total cost with sentence i starting at options[i][k]
@@ -234,13 +309,24 @@ function timeSentences(text: string, duration: number, pauses: number[][]): Sent
   }
   let k = cost[cost.length - 1].reduce((bestK, value, kk, list) => (value < list[bestK] ? kk : bestK), 0);
   if (cost[cost.length - 1][k] === Infinity) return null;
+  const chosen: PauseOption[] = new Array(options.length);
   for (let i = options.length - 1; i >= 0; i--) {
-    const option = options[i][k];
+    chosen[i] = options[i][k];
+    k = from[i][k];
+  }
+  // Confidence gate (RT-91): refuse when too few interior boundaries landed on
+  // a real pause (length > 0, not the text-proportional estimate).
+  const interior = sentences.length - 1;
+  if (interior >= SEEK_CONFIDENCE_MIN_BOUNDARIES) {
+    const matched = chosen.reduce((n, option, i) => n + (i > 0 && option.length > 0 ? 1 : 0), 0);
+    if (matched / interior < SEEK_CONFIDENCE_MIN) return null;
+  }
+  for (let i = 0; i < options.length; i++) {
+    const option = chosen[i];
     // Matched: just before the voice resumes. Never at the very end (that
     // would end the clip and close the player).
     const time = option.length ? option.time - PHRASE_LEAD_IN_S : option.time;
     sentences[i].time = Math.max(0, Math.min(time, duration - 0.5));
-    k = from[i][k];
   }
   return sentences;
 }
@@ -281,6 +367,9 @@ type ClickSource = {
   menuItemLabel?: string;
   at: number;
   page: string; // the conversation it was clicked in (location.pathname)
+  // The reply's message id, captured at click time so the seek map survives
+  // the button and reply being remounted later (RT-73)
+  messageId: MessageId | null;
 };
 
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
@@ -318,6 +407,10 @@ function savePrefs(prefs: PlayerPrefs): void {
 
 // Persisted player geometry (per browser, via localStorage)
 const GEOMETRY_STORAGE_KEY = 'chatgpt-read-aloud-controls:geometry';
+
+// One-time coach marks already shown (per browser, via localStorage), e.g. the
+// first time Follow along becomes available (RT-72)
+const COACH_STORAGE_KEY = 'chatgpt-read-aloud-controls:coach';
 
 
 // Rating prompt: shown in the player from the Nth clip on, until the user
@@ -391,8 +484,7 @@ function loadingTips(shortcuts: Record<string, string>): LoadingTip[] {
     label: t(tip.key, tip.fallback),
   }));
   tips.push({ keys: MEDIA_KEYS, label: t('pMediaKeys', 'Media keys work too') });
-  const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
-  tips.push({ keys: [isMac ? 'Option' : 'Alt'], label: t('pSeekTip', '+ click a sentence to play from there'), seek: true });
+  tips.push({ keys: [isMacPlatform() ? 'Option' : 'Alt'], label: t('pSeekTip', '+ click a sentence to play from there'), seek: true });
   return tips;
 }
 
@@ -448,6 +540,15 @@ class ChatGPTReadAloudController {
   private warnedNoReply = false;
   // Sentences of the reply being read, with their start times (or null)
   private seekMap: SeekMap | null = null;
+  // The anchor the current clip wants a map for (message id + page). Kept while
+  // the reply is eligible, so the poll can rebuild the map after ChatGPT
+  // remounts the reply or after a switch away and back (RT-73). Null means
+  // "don't bother retrying" (no clip, Follow along off, or structurally no map).
+  private seekMapWanted: (MessageId & { page: string }) | null = null;
+  private lastSeekMapAttempt = 0;
+  // The last timed sentences, keyed by a signature of the inputs, so repeated
+  // markLoaded / Follow-along toggles don't rerun the alignment DP (RT-91)
+  private sentenceCache: { sig: string; text: string; sentences: Sentence[] | null } | null = null;
   private highlighted = -1;
   private pointerDown = false;
   // Continuous listening: the page button that started the current clip. Its
@@ -456,6 +557,9 @@ class ChatGPTReadAloudController {
   private currentSource: ClickSource | null = null;
   private tipIndex = Math.floor(Math.random() * (SHORTCUT_TIPS.length + 1));
   private tips: LoadingTip[] | null = null;
+  // Keep the current tip for one rotation (used by the one-time Follow-along
+  // coach mark, RT-72)
+  private holdTip = false;
   private tipTimer: ReturnType<typeof setInterval> | null = null;
   private pollIntervalId: number | null = null;
 
@@ -667,6 +771,11 @@ class ChatGPTReadAloudController {
 
   private rotateTip(): void {
     const tip = this.playerUI?.querySelector('.tip') as HTMLElement | null;
+    // Keep a one-time coach mark (RT-72) up for one rotation before resuming
+    if (this.holdTip) {
+      this.holdTip = false;
+      return;
+    }
     // Hold still while the user is pointing at or using the player
     if (!tip || !this.tips || document.hidden || this.playerUI?.matches(':hover, :focus-within')) return;
     tip.classList.add('tip-out');
@@ -681,10 +790,21 @@ class ChatGPTReadAloudController {
 
   private renderTip(): void {
     const tip = this.playerUI?.querySelector('.tip') as HTMLElement | null;
-    if (!tip || !this.tips) return;
+    if (!tip || !this.tips || this.holdTip) return; // don't clobber the coach mark
     const tips = this.seekMap ? this.tips : this.tips.filter((tip) => !tip.seek);
     if (!tips.length) return;
     const { keys, label } = tips[this.tipIndex++ % tips.length];
+    this.writeTip(tip, keys, label);
+  }
+
+  // Render one tip: the keycaps (if any), then the label text
+  private writeTip(tip: HTMLElement, keys: string[], label: string): void {
+    const text = document.createElement('span');
+    text.textContent = label;
+    if (!keys.length) {
+      tip.replaceChildren(text);
+      return;
+    }
     const keycaps = document.createElement('span');
     keycaps.className = 'tip-keys';
     for (const name of keys) {
@@ -692,9 +812,52 @@ class ChatGPTReadAloudController {
       kbd.textContent = name;
       keycaps.append(kbd);
     }
-    const text = document.createElement('span');
-    text.textContent = label;
     tip.replaceChildren(keycaps, text);
+  }
+
+  // Follow along just became available for this clip (RT-72): surface the
+  // Alt/Option+click tip right away instead of waiting for the rotation, and
+  // the very first time ever, a subtle one-line coach mark.
+  private onSeekMapAvailable(): void {
+    if (!this.coachShown()) {
+      this.showFollowCoach();
+      this.markCoachShown();
+      return;
+    }
+    this.renderSeekTip();
+  }
+
+  private renderSeekTip(): void {
+    const tip = this.playerUI?.querySelector('.tip') as HTMLElement | null;
+    if (!tip) return;
+    this.writeTip(tip, [isMacPlatform() ? 'Option' : 'Alt'], t('pSeekTip', '+ click a sentence to play from there'));
+  }
+
+  // A one-line coach mark in the existing tip area (no modal), kept up for one
+  // rotation. Shown once ever, the first time Follow along is available (RT-72).
+  private showFollowCoach(): void {
+    const tip = this.playerUI?.querySelector('.tip') as HTMLElement | null;
+    if (!tip) return;
+    this.writeTip(tip, [], t('pFollowCoach', 'New: the sentence being read is now highlighted as you listen.'));
+    this.holdTip = true;
+  }
+
+  private coachShown(): boolean {
+    try {
+      return (JSON.parse(localStorage.getItem(COACH_STORAGE_KEY) || '{}') as { follow?: boolean }).follow === true;
+    } catch {
+      return false;
+    }
+  }
+
+  private markCoachShown(): void {
+    try {
+      const state = JSON.parse(localStorage.getItem(COACH_STORAGE_KEY) || '{}') as { follow?: boolean };
+      state.follow = true;
+      localStorage.setItem(COACH_STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // unavailable (private mode, blocked): the coach may show again next time
+    }
   }
 
   // The toggles show the stored settings (another tab may have changed them)
@@ -702,6 +865,47 @@ class ChatGPTReadAloudController {
     const prefs = loadPrefs();
     this.playerUI?.querySelector('.continuous-button')?.setAttribute('aria-pressed', String(prefs.continuous));
     this.playerUI?.querySelector('.follow-button')?.setAttribute('aria-pressed', String(prefs.followAlong));
+    this.refreshFollowButton();
+  }
+
+  // Which Follow-along state the button should show now (RT-84). aria-pressed
+  // always reflects the stored preference; this drives the visual state and the
+  // title/status, so the user can tell "on and working" from "on but this clip
+  // has no highlight".
+  private followState(): 'off' | 'active' | 'loading' | 'unavailable' {
+    if (!loadPrefs().followAlong) return 'off';
+    if (this.seekMap) return 'active';
+    if (this.approximate()) return 'unavailable'; // Blob-path timeline (RT-89)
+    const audio = this.audioPlayer;
+    if (!audio || isStreaming(audio) || this.currentState.isLoading || !this.pauses.length) return 'loading';
+    // Loaded, with pauses, exact timeline, but still no map: either the reply
+    // isn't in the DOM yet (a chat switch mid-download — still trying), or it's
+    // a code/table/math reply or the alignment was refused (no map possible).
+    return this.seekMapWanted ? 'loading' : 'unavailable';
+  }
+
+  // Reflect the Follow-along state on the button: visual state, title, and a
+  // screen-reader status through aria-describedby (RT-84).
+  private refreshFollowButton(): void {
+    const button = this.playerUI?.querySelector('.follow-button') as HTMLElement | null;
+    const status = this.playerUI?.querySelector('#chatgpt-ra-follow-status') as HTMLElement | null;
+    if (!button) return;
+    const state = this.followState();
+    button.dataset.state = state;
+    const base = t('pFollow', 'Follow along: highlight the sentence being read, $1+click a sentence to jump to it', [
+      isMacPlatform() ? 'Option' : 'Alt',
+    ]);
+    let title = base;
+    let note = '';
+    if (state === 'loading') {
+      note = t('pFollowNotLoaded', 'Available once the audio has loaded');
+    } else if (state === 'unavailable') {
+      note = t('pFollowUnavailable', 'Not available for this reply');
+    }
+    if (note) title = `${base} — ${note}`;
+    button.setAttribute('title', title);
+    button.setAttribute('aria-label', title);
+    if (status) status.textContent = note;
   }
 
   // Follow along on/off: off removes the highlight and Alt+click seeking
@@ -711,8 +915,10 @@ class ChatGPTReadAloudController {
     if (on) this.buildSeekMap();
     else {
       this.seekMap = null;
+      this.seekMapWanted = null;
       this.clearSentenceHighlight();
     }
+    this.refreshFollowButton();
   }
 
   // Remember the last page button clicked (capture phase, before ChatGPT acts),
@@ -738,7 +944,14 @@ class ChatGPTReadAloudController {
         const button = target?.closest?.('button[aria-label]') as HTMLButtonElement | null;
         const label = button?.getAttribute('aria-label');
         if (!button || !label) return;
-        this.lastClicked = { button, label, index: this.buttonsLabelled(label).indexOf(button), at: now, page: location.pathname };
+        this.lastClicked = {
+          button,
+          label,
+          index: this.buttonsLabelled(label).indexOf(button),
+          at: now,
+          page: location.pathname,
+          messageId: messageIdOf(replyForButton(button)),
+        };
       },
       { capture: true, passive: true },
     );
@@ -973,6 +1186,7 @@ class ChatGPTReadAloudController {
         return;
       }
 
+      this.maintainSeekMap();
       this.updateSentenceHighlight();
 
       // Update current time and progress (with validation)
@@ -1050,40 +1264,92 @@ class ChatGPTReadAloudController {
 
   // Map the reply's sentences to times in the clip, once the clip is complete
   // and its pauses are known. Off (null) when anything doesn't add up.
+  //
+  // The reply is anchored by its message id, not by the button node, so the
+  // map can be rebuilt after ChatGPT remounts the reply or after a switch away
+  // and back (RT-73). When the reply is eligible but not currently in the DOM
+  // (a chat switch during the download), seekMapWanted is kept so the poll
+  // retries; when there can be no map (Follow along off, approximate timeline,
+  // code/table/math, timing refused) it is cleared so the poll gives up.
   private buildSeekMap(): void {
     this.seekMap = null;
+    this.seekMapWanted = null;
     this.clearSentenceHighlight();
     const audio = this.audioPlayer;
-    const button = this.currentSource?.button;
-    if (!loadPrefs().followAlong) return;
+    const source = this.currentSource;
+    if (!loadPrefs().followAlong) return this.refreshFollowButton();
     if (this.approximate()) {
       debugLog('[ChatGPT Read Aloud Controller]: no seek map (approximate timeline)');
-      return;
+      return this.refreshFollowButton();
     }
-    if (!audio || isStreaming(audio) || !this.pauses.length || !button?.isConnected) {
-      debugLog('[ChatGPT Read Aloud Controller]: no seek map (not ready: audio/streaming/pauses/button)');
-      return;
+    if (!audio || isStreaming(audio) || !this.pauses.length || !source) {
+      debugLog('[ChatGPT Read Aloud Controller]: no seek map (not ready: audio/streaming/pauses/source)');
+      return this.refreshFollowButton();
     }
     const duration = audio.duration;
-    if (!Number.isFinite(duration) || duration <= 0) return;
-    const root = replyForButton(button);
-    if (!root) {
-      // A clicked clip whose reply we can't locate: ChatGPT may have renamed
+    if (!Number.isFinite(duration) || duration <= 0) return this.refreshFollowButton();
+    const id = source.messageId ?? (source.button.isConnected ? messageIdOf(replyForButton(source.button)) : null);
+    if (!id) {
+      // A clicked clip whose reply we can't identify: ChatGPT may have renamed
       // the message-id attribute (RT-68). One line per clip, not per poll.
       if (!this.warnedNoReply) {
         this.warnedNoReply = true;
         warn('could not find the reply for this clip; Follow along is off (ChatGPT may have changed the message-id attribute)');
       }
-      return;
+      return this.refreshFollowButton();
+    }
+    // We have a stable anchor: keep trying to (re)build it across remounts.
+    this.seekMapWanted = { ...id, page: source.page };
+    const root = findReplyById(id);
+    if (!root) {
+      // The reply isn't in the DOM right now (e.g. switched away mid-download):
+      // keep seekMapWanted so the poll rebuilds when it comes back.
+      debugLog('[ChatGPT Read Aloud Controller]: reply not in the DOM yet; will retry');
+      return this.refreshFollowButton();
     }
     if (root.querySelector('pre, table, .katex')) {
       debugLog('[ChatGPT Read Aloud Controller]: no seek map (code, table or math reply)');
-      return; // read too differently
+      this.seekMapWanted = null; // read too differently: no map, stop retrying
+      return this.refreshFollowButton();
     }
     const { text, spans } = readReplyText(root);
-    const sentences = timeSentences(text, duration, this.pauses);
-    if (sentences) this.seekMap = { root, spans, sentences };
-    else debugLog('[ChatGPT Read Aloud Controller]: no seek map (sentence timing did not add up)');
+    const sig = `${id.attr}=${id.value}|${Math.round(duration * 100)}|${this.pauses.length}`;
+    let sentences: Sentence[] | null;
+    if (this.sentenceCache && this.sentenceCache.sig === sig && this.sentenceCache.text === text) {
+      sentences = this.sentenceCache.sentences; // inputs unchanged: no recompute (RT-91)
+    } else {
+      sentences = timeSentences(text, duration, this.pauses);
+      this.sentenceCache = { sig, text, sentences };
+    }
+    if (sentences) {
+      this.seekMap = { root, spans, sentences, messageId: id };
+      this.onSeekMapAvailable();
+    } else {
+      debugLog('[ChatGPT Read Aloud Controller]: no seek map (sentence timing did not add up)');
+      this.seekMapWanted = null; // timing refused: no map, stop retrying
+    }
+    this.refreshFollowButton();
+  }
+
+  // Keep the map healthy across ChatGPT re-renders (called from the 100 ms
+  // poll, RT-73). Drops a map whose reply node was detached, and rebuilds it —
+  // throttled — once the reply is back in the same conversation.
+  private maintainSeekMap(): void {
+    const map = this.seekMap;
+    if (map && !map.root.isConnected) {
+      // Detached (remount, or switched away): drop it now so the highlight
+      // never sticks to detached nodes and the old DOM isn't retained.
+      this.seekMap = null;
+      this.clearSentenceHighlight();
+      this.refreshFollowButton();
+    }
+    const want = this.seekMapWanted;
+    if (!want || this.seekMap) return; // nothing wanted, or already healthy
+    if (want.page !== location.pathname) return; // switched away: rebuild on return
+    if (Date.now() - this.lastSeekMapAttempt < 1000) return; // throttle to ~1/s
+    if (!findReplyById(want)) return; // reply not back yet
+    this.lastSeekMapAttempt = Date.now();
+    this.buildSeekMap();
   }
 
   // Alt/Option+click in the reply being read: play from that sentence
@@ -1094,6 +1360,9 @@ class ChatGPTReadAloudController {
         const map = this.seekMap;
         const audio = this.audioPlayer;
         if (!event.altKey || !map || !audio || !map.root.isConnected) return;
+        // AltGr is Ctrl+Alt (Windows) and Cmd+Option is a Mac shortcut: neither
+        // is a plain Alt/Option+click, so let them through to ChatGPT (RT-75)
+        if (event.ctrlKey || event.metaKey) return;
         if (window.getSelection()?.isCollapsed === false) return; // Alt+drag selects text
         if (!map.root.contains(event.target as Node)) return;
         const index = this.sentenceAtPoint(map, event.clientX, event.clientY);
@@ -1109,45 +1378,72 @@ class ChatGPTReadAloudController {
     );
   }
 
-  // Holding Alt/Option over the reply previews the sentence a click would play
+  // Holding Alt/Option over the reply previews the sentence a click would play.
+  // Guards (RT-75): the preview arms only after Alt is held alone for ~150 ms,
+  // so our own Alt+Shift chords and the Windows language switch don't flash it;
+  // any other key cancels it; it never arms while an editable element (the
+  // composer) has focus; and it ignores Ctrl+Alt (AltGr) and Cmd+Option.
   private setupSeekPreview(): void {
     let pending = false;
+    let armed = false; // Alt has been held alone long enough to preview
+    let armTimer: ReturnType<typeof setTimeout> | null = null;
     let lastX = 0;
     let lastY = 0;
+    const disarm = (): void => {
+      armed = false;
+      if (armTimer !== null) clearTimeout(armTimer);
+      armTimer = null;
+    };
     const show = (): void => {
       pending = false;
       const map = this.seekMap;
-      if (!map || !map.root.isConnected || typeof Highlight === 'undefined' || !CSS.highlights) return;
+      if (!armed || !map || !map.root.isConnected || typeof Highlight === 'undefined' || !CSS.highlights) return;
       const index = this.sentenceAtPoint(map, lastX, lastY);
       const range = index >= 0 ? this.rangeFor(map, map.sentences[index]) : null;
       if (range) CSS.highlights.set(PREVIEW_HIGHLIGHT, new Highlight(range));
       else this.clearPreview();
+    };
+    const schedule = (): void => {
+      if (pending) return;
+      pending = true;
+      requestAnimationFrame(show); // at most once a frame
     };
     document.addEventListener(
       'mousemove',
       (event) => {
         lastX = event.clientX;
         lastY = event.clientY;
-        if (!event.altKey || !this.seekMap) return this.clearPreview();
-        if (!pending) {
-          pending = true;
-          requestAnimationFrame(show); // at most once a frame
-        }
+        // AltGr (Ctrl+Alt) and Cmd+Option are not a plain Alt/Option hover
+        if (!armed || !event.altKey || event.ctrlKey || event.metaKey || !this.seekMap) return this.clearPreview();
+        schedule();
       },
       { passive: true },
     );
-    // Pressing Alt over the reply previews at once; releasing it (or leaving
-    // the window) clears the preview
+    // Arm on Alt held alone; cancel on release, any other key, or losing focus
     document.addEventListener('keydown', (event) => {
-      if (event.key === 'Alt' && !event.repeat && this.seekMap && !pending) {
-        pending = true;
-        requestAnimationFrame(show);
+      if (event.key === 'Alt' && !event.repeat && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+        if (armed || armTimer !== null || !this.seekMap || isEditableTarget(document.activeElement)) return;
+        armTimer = setTimeout(() => {
+          armTimer = null;
+          armed = true;
+          schedule();
+        }, 150);
+      } else if (event.key !== 'Alt') {
+        // Any other key (e.g. the Shift of Alt+Shift+J) cancels the preview
+        disarm();
+        this.clearPreview();
       }
     });
     document.addEventListener('keyup', (event) => {
-      if (event.key === 'Alt' || event.key === 'AltGraph') this.clearPreview();
+      if (event.key === 'Alt' || event.key === 'AltGraph') {
+        disarm();
+        this.clearPreview();
+      }
     });
-    window.addEventListener('blur', () => this.clearPreview());
+    window.addEventListener('blur', () => {
+      disarm();
+      this.clearPreview();
+    });
   }
 
   private clearPreview(): void {
@@ -1222,14 +1518,19 @@ class ChatGPTReadAloudController {
     player.id = 'custom-chatgpt-audio-player';
     player.dataset.raOwned = 'true';
     player.inert = true; // closed until a clip starts
-    // The player's text is in the browser UI language that t() resolves (RT-92),
-    // which may differ from ChatGPT's page language. Declare it so screen
-    // readers and hyphenation treat the player as that language, not the page's.
+    // The player's text is in the language t() resolves (RT-92), which may
+    // differ from ChatGPT's page language. Declare it with that locale's own
+    // BCP-47 tag (langTag) — so lang matches the strings actually shown, not
+    // the raw UI language — and its writing direction, so screen readers,
+    // hyphenation and layout treat the player as that language. When the UI
+    // language is unsupported, t() falls back to the English strings and
+    // langTag falls back to "en" (RT-92 follow-up).
     try {
-      const uiLang = chrome.i18n.getUILanguage?.();
-      if (uiLang) player.lang = uiLang;
+      player.lang = t('langTag', 'en');
+      const dir = chrome.i18n?.getMessage?.('@@bidi_dir');
+      if (dir === 'rtl' || dir === 'ltr') player.dir = dir;
     } catch {
-      // extension context invalidated: leave lang unset
+      // extension context invalidated: leave lang/dir unset
     }
     const downloadPending = esc(t('pDownloadPending', 'Download will be available once the audio finishes loading'));
     const rewind = esc(t('cmdRewind', 'Rewind 10 seconds'));
@@ -1238,7 +1539,11 @@ class ChatGPTReadAloudController {
     const continuousLabel = esc(t('pContinuous', 'Keep playing the next replies'));
     // The accessible name starts with the visible label (WCAG 2.5.3)
     const autoplayName = `${esc(t('pAutoplay', 'Autoplay'))}: ${continuousLabel}`;
-    const followLabel = esc(t('pFollow', 'Follow along: highlight the sentence being read, Alt+click a sentence to jump to it'));
+    const followLabel = esc(
+      t('pFollow', 'Follow along: highlight the sentence being read, $1+click a sentence to jump to it', [
+        isMacPlatform() ? 'Option' : 'Alt',
+      ]),
+    );
     player.innerHTML = `
               <div class="player-container" role="region" aria-label="${esc(t('pRegion', 'Audio player controls'))}">
           <!-- One row. In mini mode (idle) the .collapsible parts fold away,
@@ -1311,8 +1616,9 @@ class ChatGPTReadAloudController {
               </div>
               <div id="chatgpt-ra-volume-description" class="sr-only">${esc(t('pVolumeHint', 'Use the left and right arrow keys to adjust the volume'))}</div>
             </section>
-            <button class="follow-button collapsible" type="button" aria-pressed="true" aria-label="${followLabel}" title="${followLabel}">
+            <button class="follow-button collapsible" type="button" aria-pressed="true" aria-label="${followLabel}" title="${followLabel}" aria-describedby="chatgpt-ra-follow-status">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 11h10M4 16h12"/><path d="M3 20.5h9" stroke-width="3" stroke-opacity="0.55"/></svg>
+              <span id="chatgpt-ra-follow-status" class="sr-only" aria-live="polite"></span>
             </button>
             <button class="download-button pending collapsible" type="button" aria-disabled="true" aria-label="${downloadPending}" title="${downloadPending}">
               <svg class="download-icon" width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
@@ -2365,8 +2671,11 @@ class ChatGPTReadAloudController {
         background: rgba(255, 255, 255, 0.1);
       }
 
-      /* On: a tinted fill and a colour shift, plus an underline bar (a shape
-         cue, so the state never rests on colour alone) (RT-93) */
+      /* Preference ON (RT-93): a tinted fill and an underline bar — a shape cue
+         keyed to aria-pressed, so on/off never rests on colour alone. The
+         data-state rules below tint it by whether a highlight is actually
+         available for this clip (RT-84); aria-pressed still carries the
+         preference, so the bar shows in every "on" state. */
       #custom-chatgpt-audio-player .follow-button[aria-pressed='true'] {
         background: rgba(16, 163, 127, 0.22);
         color: #b6f5dd;
@@ -2386,6 +2695,21 @@ class ChatGPTReadAloudController {
 
       #custom-chatgpt-audio-player .follow-button[aria-pressed='true']:hover {
         background: rgba(16, 163, 127, 0.3);
+      }
+
+      /* Follow-along working state (RT-84): active = on with a highlight;
+         loading = waiting for the audio; unavailable = no highlight for this
+         reply. The underline above marks "on" for all three. */
+      #custom-chatgpt-audio-player .follow-button[data-state='active'] {
+        color: #b6f5dd;
+      }
+      #custom-chatgpt-audio-player .follow-button[data-state='loading'] {
+        color: #8ff0cf;
+        opacity: 0.55;
+      }
+      #custom-chatgpt-audio-player .follow-button[data-state='unavailable'] {
+        color: #c4c4c4;
+        opacity: 0.4;
       }
 
       /* Alt/Option held: the sentence a click would play */
@@ -2489,6 +2813,7 @@ class ChatGPTReadAloudController {
         if (spinner) spinner.style.display = isLoading ? '' : 'none';
       }
     }
+    this.refreshFollowButton();
   }
 
   private setupPlayerEventListeners(): void {
@@ -3086,6 +3411,7 @@ class ChatGPTReadAloudController {
     }
     this.autoAdvancing = false;
     this.seekMap = null;
+    this.seekMapWanted = null;
 
     if (this.audioPlayer) {
       this.audioPlayer.pause();
@@ -3123,6 +3449,9 @@ class ChatGPTReadAloudController {
     this.approximateTimeline = false;
     this.warnedNoReply = false;
     this.seekMap = null;
+    this.seekMapWanted = null;
+    this.lastSeekMapAttempt = 0;
+    this.sentenceCache = null;
     this.clearSentenceHighlight();
     debugLog('[ChatGPT Read Aloud Controller]: Resetting to initial state');
     

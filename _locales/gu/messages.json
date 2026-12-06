@@ -124,10 +124,6 @@
     "message": "ઑડિયો ચલાવી શકાયો નહીં",
     "description": "Player UI. English: Audio playback failed"
   },
-  "pResize": {
-    "message": "કદ બદલવા માટે ખેંચો",
-    "description": "Player UI. English: Drag to resize"
-  },
   "pMediaKeys": {
     "message": "મીડિયા કી પણ કામ કરે છે",
     "description": "Player UI. English: Media keys work too"
@@ -149,8 +145,8 @@
     "description": "Player UI. English: Keep playing the next replies"
   },
   "pContinuousStopped": {
-    "message": "આગળનો જવાબ શરૂ કરી શકાયો નહીં. આગળના જવાબો ચલાવવાનું બંધ થયું.",
-    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+    "message": "આગલો જવાબ શરૂ કરી શકાયો નહીં. ઑટોપ્લે બંધ થયું.",
+    "description": "Player UI. English: Couldn't start the next reply. Autoplay stopped."
   },
   "pAutoplay": {
     "message": "ઑટોપ્લે",
@@ -161,7 +157,28 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "સાથે વાંચો: વંચાતું વાક્ય હાઇલાઇટ કરે છે, વાક્ય પર જવા માટે Alt+ક્લિક કરો",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
+    "message": "સાથે વાંચો: વંચાતું વાક્ય હાઇલાઇટ કરે છે, વાક્ય પર જવા માટે $arg1$+ક્લિક કરો",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pFollowUnavailable": {
+    "message": "આ જવાબ માટે ઉપલબ્ધ નથી",
+    "description": "Player UI. English: Not available for this reply"
+  },
+  "pFollowNotLoaded": {
+    "message": "ઑડિયો લોડ થયા પછી ઉપલબ્ધ",
+    "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "નવું: વંચાતું વાક્ય હવે સાંભળતી વખતે હાઇલાઇટ થાય છે.",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
+  },
+  "langTag": {
+    "message": "gu",
+    "description": "Player UI. English: en"
   }
 }

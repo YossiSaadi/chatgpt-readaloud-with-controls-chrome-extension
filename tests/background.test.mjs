@@ -228,12 +228,14 @@ test('message lookup and protocol stay in step between the interceptor and the p
   const interceptor = read('interceptor.ts');
   const player = read('index.ts');
   const number = (text, key) => text.match(new RegExp(`const ${key} = ([0-9_]+);`))?.[1];
-  // The player spells the selector out; the interceptor builds it from a list
-  const list = interceptor.match(/const MESSAGE_ID_ATTRIBUTES = \[([^\]]+)\]/)[1];
-  const attributes = [...list.matchAll(/'([^']+)'/g)].map((match) => match[1]);
+  // Both sides build the selector from a list of the same message-id attributes
+  const attrs = (text, key) => {
+    const list = text.match(new RegExp(`const ${key} = \\[([^\\]]+)\\]`))[1];
+    return [...list.matchAll(/'([^']+)'/g)].map((match) => match[1]);
+  };
+  const attributes = attrs(interceptor, 'MESSAGE_ID_ATTRIBUTES');
   assert.ok(attributes.length >= 3, 'attribute list found');
-  const selector = player.match(/const MESSAGE_ID_SELECTOR = '([^']+)';/)[1];
-  assert.equal(selector, attributes.map((name) => `[${name}]`).join(','));
+  assert.deepEqual(attrs(player, 'MESSAGE_ID_ATTRS'), attributes, 'player and interceptor share the attribute list');
   for (const key of ['MESSAGE_ID_SEARCH_DEPTH', 'MENU_CLICK_WINDOW_MS']) {
     assert.ok(number(interceptor, key), key);
     assert.equal(number(player, key), number(interceptor, key), key);

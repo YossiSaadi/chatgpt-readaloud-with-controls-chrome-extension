@@ -124,10 +124,6 @@
     "message": "ஆடியோவை இயக்க முடியவில்லை",
     "description": "Player UI. English: Audio playback failed"
   },
-  "pResize": {
-    "message": "அளவை மாற்ற இழுக்கவும்",
-    "description": "Player UI. English: Drag to resize"
-  },
   "pMediaKeys": {
     "message": "மீடியா விசைகளும் செயல்படும்",
     "description": "Player UI. English: Media keys work too"
@@ -149,8 +145,8 @@
     "description": "Player UI. English: Keep playing the next replies"
   },
   "pContinuousStopped": {
-    "message": "அடுத்த பதிலைத் தொடங்க முடியவில்லை. அடுத்த பதில்களை இயக்குவது நிறுத்தப்பட்டது.",
-    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+    "message": "அடுத்த பதிலைத் தொடங்க முடியவில்லை. தானியக்கப் பிளே நிறுத்தப்பட்டது.",
+    "description": "Player UI. English: Couldn't start the next reply. Autoplay stopped."
   },
   "pAutoplay": {
     "message": "தானாக இயக்கு",
@@ -161,7 +157,28 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "உடன் படிக்க: படிக்கப்படும் வாக்கியத்தைத் தனிப்படுத்தும், வாக்கியத்துக்குச் செல்ல Alt+கிளிக் செய்யவும்",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
+    "message": "உடன் படிக்க: படிக்கப்படும் வாக்கியத்தைத் தனிப்படுத்தும், வாக்கியத்துக்குச் செல்ல $arg1$+கிளிக் செய்யவும்",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pFollowUnavailable": {
+    "message": "இந்தப் பதிலுக்குக் கிடைக்கவில்லை",
+    "description": "Player UI. English: Not available for this reply"
+  },
+  "pFollowNotLoaded": {
+    "message": "ஆடியோ ஏற்றப்பட்ட பிறகு கிடைக்கும்",
+    "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "புதியது: படிக்கப்படும் வாக்கியம் இப்போது கேட்கும்போது தனிப்படுத்தப்படுகிறது.",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
+  },
+  "langTag": {
+    "message": "ta",
+    "description": "Player UI. English: en"
   }
 }

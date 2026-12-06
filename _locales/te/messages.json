@@ -124,10 +124,6 @@
     "message": "ఆడియో ప్లే చేయడం విఫలమైంది",
     "description": "Player UI. English: Audio playback failed"
   },
-  "pResize": {
-    "message": "పరిమాణం మార్చడానికి లాగండి",
-    "description": "Player UI. English: Drag to resize"
-  },
   "pMediaKeys": {
     "message": "మీడియా కీలు కూడా పని చేస్తాయి",
     "description": "Player UI. English: Media keys work too"
@@ -149,8 +145,8 @@
     "description": "Player UI. English: Keep playing the next replies"
   },
   "pContinuousStopped": {
-    "message": "తదుపరి సమాధానాన్ని ప్రారంభించలేకపోయాం. తదుపరి సమాధానాల ప్లేబ్యాక్ ఆపివేయబడింది.",
-    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+    "message": "తదుపరి ప్రత్యుత్తరాన్ని ప్రారంభించడం సాధ్యపడలేదు. ఆటోప్లే ఆగిపోయింది.",
+    "description": "Player UI. English: Couldn't start the next reply. Autoplay stopped."
   },
   "pAutoplay": {
     "message": "ఆటోప్లే",
@@ -161,7 +157,28 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "వెంట చదవండి: చదువుతున్న వాక్యాన్ని హైలైట్ చేస్తుంది, వాక్యానికి వెళ్లడానికి Alt+క్లిక్ చేయండి",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
+    "message": "వెంట చదవండి: చదువుతున్న వాక్యాన్ని హైలైట్ చేస్తుంది, వాక్యానికి వెళ్లడానికి $arg1$+క్లిక్ చేయండి",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pFollowUnavailable": {
+    "message": "ఈ ప్రత్యుత్తరానికి అందుబాటులో లేదు",
+    "description": "Player UI. English: Not available for this reply"
+  },
+  "pFollowNotLoaded": {
+    "message": "ఆడియో లోడ్ అయ్యాక అందుబాటులో ఉంటుంది",
+    "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "కొత్తది: చదువుతున్న వాక్యం ఇప్పుడు వినేటప్పుడు హైలైట్ అవుతుంది.",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
+  },
+  "langTag": {
+    "message": "te",
+    "description": "Player UI. English: en"
   }
 }

@@ -124,10 +124,6 @@
     "message": "Възпроизвеждането на аудиото не бе успешно",
     "description": "Player UI. English: Audio playback failed"
   },
-  "pResize": {
-    "message": "Плъзнете, за да промените размера",
-    "description": "Player UI. English: Drag to resize"
-  },
   "pMediaKeys": {
     "message": "Мултимедийните клавиши също работят",
     "description": "Player UI. English: Media keys work too"
@@ -149,8 +145,8 @@
     "description": "Player UI. English: Keep playing the next replies"
   },
   "pContinuousStopped": {
-    "message": "Следващият отговор не можа да започне. Продължаването със следващите отговори е спряно.",
-    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+    "message": "Следващият отговор не можа да започне. Автоматичното възпроизвеждане спря.",
+    "description": "Player UI. English: Couldn't start the next reply. Autoplay stopped."
   },
   "pAutoplay": {
     "message": "Автопускане",
@@ -161,7 +157,28 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "Следване: маркира изречението, което се чете; Alt+щракнете върху изречение, за да отидете на него",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
+    "message": "Следване: маркира изречението, което се чете; $arg1$+щракнете върху изречение, за да отидете на него",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pFollowUnavailable": {
+    "message": "Не е налично за този отговор",
+    "description": "Player UI. English: Not available for this reply"
+  },
+  "pFollowNotLoaded": {
+    "message": "Налично след зареждане на звука",
+    "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "Ново: изречението, което се чете, вече се откроява, докато слушате.",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
+  },
+  "langTag": {
+    "message": "bg",
+    "description": "Player UI. English: en"
   }
 }
