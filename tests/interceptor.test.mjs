@@ -38,6 +38,9 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext } = {}) {
         listeners: {},
         addEventListener(type, listener) { (this.listeners[type] ??= []).push(listener); },
         dispatch(type) { (this.listeners[type] ?? []).forEach((listener) => listener()); },
+        // The real element reflects its src attribute; the interceptor's error
+        // handler reads it to tell a decode error from a closed (emptied) player
+        getAttribute(name) { return name === 'src' ? (this.src || null) : null; },
         pause() { this.paused = true; },
         remove() { elements.splice(elements.indexOf(this), 1); this.isConnected = false; },
       };
@@ -599,7 +602,9 @@ test('if streaming fails after the download finished, the same element plays the
   // a late decode/quota error from the source buffer
   (mse.sources[0].buffer.listeners.error ?? []).forEach((f) => f());
   assert.equal(audio.src, audio.dataset.downloadUrl, 'switched to the full clip');
-  assert.ok(app.titlesAtPlay.length > played || audio.paused === false, 'keeps playing');
+  // The fake element starts paused:false, so the old `|| audio.paused === false`
+  // could never fail: assert a real play() on the full clip instead.
+  assert.ok(app.titlesAtPlay.length > played, 'resumes playback on the full clip');
 });
 
 // A response whose body follows the signal it was fetched with
@@ -642,4 +647,124 @@ test('ChatGPT\'s own Stop on the same page still cancels the download', async ()
   assert.equal(types(app.messages).at(-1), 'SYNTHESIZE_REQUEST_FAILED');
   assert.equal(app.messages.at(-1).aborted, true);
   assert.equal(app.elements.length, 0);
+});
+
+// A response whose body arrives as ADTS frames and errors when its signal aborts
+function abortableAdts(signal, frames, delay = 5) {
+  let i = 0;
+  const body = new ReadableStream({
+    start(controller) {
+      signal?.addEventListener('abort', () => controller.error(new DOMException('Aborted', 'AbortError')));
+    },
+    async pull(controller) {
+      await new Promise((r) => setTimeout(r, delay));
+      if (i < frames.length) controller.enqueue(frames[i++]);
+      else controller.close();
+    },
+  });
+  return new Response(body, { headers: { 'content-type': 'audio/aac' } });
+}
+
+test('a chat switch mid-MediaSource stream keeps streaming to the same element', async () => {
+  const mse = fakeMediaSource();
+  const app = loadInterceptor(async (url, init) => abortableAdts(init?.signal, adts(300, 200, 250, 280, 260)), mse);
+  app.window.location.pathname = '/c/one';
+  const caller = new AbortController();
+  const chatGPT = app.window.fetch(synthesizeUrl('m1'), { signal: caller.signal });
+  while (!types(app.messages).includes('SYNTHESIZE_REQUEST_STREAMING')) await new Promise((r) => setTimeout(r, 1));
+  app.window.location.pathname = '/c/two'; // the user switched chats while it streamed
+  caller.abort();
+  await assert.rejects(chatGPT, (e) => e.name === 'AbortError', 'ChatGPT gets its cancel');
+  await settle();
+  await new Promise((r) => setTimeout(r, 60));
+  await settle();
+  assert.equal(app.elements.length, 1, 'the streamed clip keeps playing');
+  assert.ok(mse.sources[0].ended, 'the stream finished despite the chat switch');
+  assert.equal(types(app.messages).at(-1), 'SYNTHESIZE_REQUEST_COMPLETED');
+});
+
+test('intercepts a fetch given a Request object and reissues it with our own signal', async () => {
+  let issued;
+  const req = new Request('https://chatgpt.com/backend-api/synthesize?message_id=m1&format=aac');
+  const app = loadInterceptor(async (input) => { issued = input; return audioResponse(); });
+  await app.window.fetch(req);
+  assert.ok(issued instanceof Request, 'reissued as a Request');
+  assert.notEqual(issued, req, 'a fresh Request carrying our abort signal, not the caller\'s');
+  assert.deepEqual(types(app.messages), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
+
+  // The message id was read from the Request's URL, so the clip is replayable
+  app.messages.length = 0;
+  app.clickInMessage('m1');
+  await app.chatGPTPlays();
+  assert.equal(app.messages.length, 2);
+});
+
+test('a fetch whose caller signal is already aborted rejects at once', async () => {
+  const app = loadInterceptor(async () => audioResponse());
+  const caller = new AbortController();
+  caller.abort(); // the request is cancelled before fetch is even called
+  await assert.rejects(
+    app.window.fetch(synthesizeUrl('m1'), { signal: caller.signal }),
+    (e) => e.name === 'AbortError',
+  );
+});
+
+test('a media error on the streaming element fails over to the full clip at the same position and speed', async () => {
+  const mse = fakeMediaSource();
+  const app = loadInterceptor(async () => streamedResponse(adts(300, 200)), mse);
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  const audio = app.elements[0];
+  audio.currentTime = 1.5;
+  audio.playbackRate = 1.75;
+  const played = app.titlesAtPlay.length;
+  // The <audio> element itself errors (a decode error) while it still has a src
+  audio.dispatch('error');
+  assert.equal(audio.src, audio.dataset.downloadUrl, 'switched to the full clip');
+  // A real browser resets position and speed when the src changes; playFullClip
+  // must put them back once the new clip's metadata loads
+  audio.currentTime = 0;
+  audio.playbackRate = 1;
+  audio.dispatch('loadedmetadata');
+  assert.equal(audio.currentTime, 1.5, 'position restored after the swap');
+  assert.equal(audio.playbackRate, 1.75, 'speed restored after the swap');
+  assert.ok(app.titlesAtPlay.length > played, 'resumes playing');
+});
+
+test('a media error after the player closed (src emptied) is not a failover', async () => {
+  const mse = fakeMediaSource();
+  const app = loadInterceptor(async () => streamedResponse(adts(300, 200)), mse);
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  const audio = app.elements[0];
+  const played = app.titlesAtPlay.length;
+  audio.src = ''; // closing the player empties the src before the error fires
+  audio.dispatch('error');
+  assert.equal(audio.src, '', 'no switch to the full clip');
+  assert.equal(app.titlesAtPlay.length, played, 'nothing replayed');
+});
+
+test('a cached clip larger than one MediaSource piece is replayed in whole-frame pieces', async () => {
+  // ~1.12 MB of ADTS frames, above REPLAY_PIECE_BYTES (1 MB)
+  const frames = adts(...Array(140).fill(8000));
+  const all = join(...frames);
+  const mse = fakeMediaSource();
+  const app = loadInterceptor(async () => streamedResponse([all], 0), mse);
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  app.messages.length = 0;
+
+  app.clickInMessage('m1');
+  await app.chatGPTPlays();
+  await settle();
+
+  const replay = mse.sources[1].buffer; // the replay gets its own MediaSource
+  assert.ok(replay.appended.length >= 2, `appended in ${replay.appended.length} pieces`);
+  assert.ok(replay.appended.every((piece) => piece.length <= 1024 * 1024), 'no piece exceeds the quota limit');
+  assert.equal(
+    join(...replay.appended.map((piece) => Uint8Array.from(piece))).length,
+    all.length,
+    'every frame was appended',
+  );
+  assert.ok(mse.sources[1].ended, 'the replay stream ended');
 });

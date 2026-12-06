@@ -715,17 +715,25 @@ test('the player folds to mini 1.5s after it is left alone, and unfolds on hover
   assert.ok(ui.classList.contains('mini'), 'folds again after leaving');
 });
 
-test('the player stays full size while loading, on an error, or with the speed menu open', async (t) => {
+test('a new clip reopens the player full size, and it stays full while the speed menu is open', async (t) => {
+  // (The old title claimed "on an error" but never raised one. A bound-clip
+  // error only arises via the continuous-listening advance timeout, which
+  // test "when the next reply does not start…" already drives; the collapse
+  // guards for loading/error are reached there and in collapseIfIdle.)
   const app = await loadPlayer();
   t.after(app.close);
-  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1', { fromClick: true });
+  // A playing clip folds to mini when left idle…
+  await app.loadClip('ra-1');
   await tick(1700);
-  assert.ok(!app.player().classList.contains('mini'), 'loading');
+  assert.ok(app.player().classList.contains('mini'), 'folded when idle');
+  // …and a fresh read-aloud reopens it full size.
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-2', { fromClick: true });
+  assert.ok(!app.player().classList.contains('mini'), 'a new clip opens full size');
 
   await app.loadClip('ra-2');
   app.$('.speed-button').click();
   await tick(1700);
-  assert.ok(!app.player().classList.contains('mini'), 'menu open');
+  assert.ok(!app.player().classList.contains('mini'), 'the open speed menu keeps it full');
 });
 
 test('the progress ring follows playback', async (t) => {
@@ -966,6 +974,10 @@ test('Follow along is on by default, and turning it off stops the highlight and 
   const text = holder.querySelector('p').firstChild;
   at(text, text.data.indexOf('spread'));
 
+  // The poll paints the sentence being read, so there is a highlight to remove
+  await tick(150);
+  assert.equal(app.window.CSS.highlights.size, 1, 'a sentence is highlighted while on');
+
   toggle.click();
   assert.equal(toggle.getAttribute('aria-pressed'), 'false');
   assert.equal(app.window.CSS.highlights.size, 0, 'highlight removed');
@@ -1031,4 +1043,133 @@ test('the Autoplay switch is named by its visible label first (for voice control
   const app = await loadPlayer();
   t.after(app.close);
   assert.match(app.$('.continuous-button').getAttribute('aria-label'), /^Autoplay: /);
+});
+
+test('the sentence highlight follows playback as currentTime advances, with no Alt+click', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { button } = addReply(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration: 4 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+
+  audio.currentTime = 0;
+  await tick(150); // one poll cycle
+  assert.equal(
+    app.window.CSS.highlights.get('chatgpt-ra-sentence').range.toString().trim(),
+    'Tea began in ancient China.',
+    'first sentence highlighted at the start',
+  );
+  audio.currentTime = 3; // past the pause, into the second sentence
+  await tick(150);
+  assert.equal(
+    app.window.CSS.highlights.get('chatgpt-ra-sentence').range.toString(),
+    'It spread west much later.',
+    'the highlight advances on its own as the clip plays',
+  );
+});
+
+test('a sentence spanning multiple text nodes across paragraphs highlights and seeks correctly', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { holder, button, at } = addReply(app,
+    '<p>Tea began in <em>ancient</em> China. It spread west much later.</p>' +
+    '<p>Later still it reached Europe. Traders carried it far.</p>');
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration: 8 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.8, 2.1], [3.7, 4.0], [6.0, 6.3]] });
+
+  // The first sentence runs across three text nodes ("Tea began in "/"ancient"/" China.")
+  audio.currentTime = 5;
+  at(holder.querySelector('em').firstChild, 0);
+  altClick(app, holder.querySelector('em'));
+  assert.equal(audio.currentTime, 0, 'first sentence plays from the start');
+  const first = app.window.CSS.highlights.get('chatgpt-ra-sentence').range;
+  assert.notEqual(first.startContainer, first.endContainer, 'the highlight range spans more than one text node');
+  assert.equal(first.toString().trim(), 'Tea began in ancient China.');
+
+  // A sentence in the second paragraph: its offsets sit past the block separator
+  at(holder.querySelectorAll('p')[1].firstChild, 0);
+  altClick(app, holder.querySelectorAll('p')[1]);
+  assert.ok(audio.currentTime > 3 && audio.currentTime < 5, `seeked into paragraph two: ${audio.currentTime}`);
+  assert.equal(
+    app.window.CSS.highlights.get('chatgpt-ra-sentence').range.toString().trim(),
+    'Later still it reached Europe.',
+  );
+});
+
+test('text inside buttons, svg, .sr-only and .katex-mathml is neither read nor highlighted', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { holder, button, at } = addReply(app,
+    '<p>Tea began in ancient China.</p>' +
+    '<p><button aria-label="Copy">Copy this</button>' +
+    '<span class="sr-only">screen reader only words</span>' +
+    '<span class="katex-mathml">x squared plus one</span>' +
+    'It spread west much later.</p>');
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration: 4 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+
+  const p2 = holder.querySelectorAll('p')[1];
+  const spoken = [...p2.childNodes].find((n) => n.nodeType === 3 && /It spread/.test(n.data));
+  audio.currentTime = 0;
+  at(spoken, 0);
+  altClick(app, p2);
+  assert.ok(audio.currentTime > 1.5, `seeked to the second spoken sentence: ${audio.currentTime}`);
+  assert.equal(
+    app.window.CSS.highlights.get('chatgpt-ra-sentence').range.toString(),
+    'It spread west much later.',
+    'only the spoken text is mapped; the hidden nodes are skipped',
+  );
+});
+
+test('CJK replies segment on 。 and weight ideographs, so sentences align', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { holder, button, at } = addReply(app, '<p>これはお茶です。昔の中国で始まりました。</p>');
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration: 5 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.75, 2.05]] });
+
+  const text = holder.querySelector('p').firstChild;
+  audio.currentTime = 0;
+  at(text, text.data.indexOf('昔'));
+  altClick(app, holder.querySelector('p'));
+  assert.ok(audio.currentTime > 1.5 && audio.currentTime < 3, `second CJK sentence: ${audio.currentTime}`);
+  assert.equal(
+    app.window.CSS.highlights.get('chatgpt-ra-sentence').range.toString(),
+    '昔の中国で始まりました。',
+  );
+});
+
+test('a long reply (60 sentences, ~200 pauses) still aligns a late sentence near its pause (RT-67)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const N = 60;
+  const duration = 100;
+  const sentence = 'Alpha beta gamma delta.';
+  const paragraph = Array(N).fill(sentence).join(' ');
+  const { holder, button, at } = addReply(app, `<p>${paragraph}</p>`);
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration });
+
+  // Identical sentences, so sentence i is estimated at i * duration / N.
+  const est = (i) => (i * duration) / N;
+  const pauses = [];
+  // The real sentence pause sits 0.5 s past each estimate (longer: 0.4 s)
+  for (let i = 1; i < N; i++) pauses.push([est(i) + 0.1, est(i) + 0.5]);
+  // ~141 shorter decoy pauses on a regular grid, to overflow the 30-nearest cap
+  for (let t2 = 0.5; t2 < duration; t2 += 0.7) pauses.push([t2 - 0.25, t2]);
+  assert.ok(pauses.length > 190 && pauses.length < 210, `~200 pauses: ${pauses.length}`);
+  await app.send('PAUSES', 'ra-1', { pauses });
+
+  // Sentence 50 sits ~83 s in; its real pause is at est(50)+0.5
+  const target = 50;
+  const text = holder.querySelector('p').firstChild;
+  at(text, target * (sentence.length + 1)); // identical sentences joined by one space
+  audio.currentTime = 0;
+  altClick(app, holder.querySelector('p'));
+  const want = est(target) + 0.5 - 0.05; // snapped: pause end minus the lead-in
+  assert.ok(Math.abs(audio.currentTime - want) < 0.3, `late sentence snapped to its pause: ${audio.currentTime} (want ~${want.toFixed(2)})`);
 });
