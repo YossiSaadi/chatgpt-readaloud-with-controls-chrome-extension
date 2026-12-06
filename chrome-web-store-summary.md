@@ -2,6 +2,7 @@
 
 ## What's New in 1.5.0
 
+- Skips land at the start of a phrase, never mid-word.
 - Audio starts right away, while the rest is still downloading.
 - A sleek new player: a slim pill that folds to a mini player when you're not using it, and grows back on hover.
 - Autoplay: turn on the Autoplay switch in the player and the next reply plays when a clip ends (off by default).

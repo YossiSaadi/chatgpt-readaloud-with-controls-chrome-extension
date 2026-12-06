@@ -320,6 +320,7 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 
 ### v1.5.0 (Latest)
 
+- Smarter skipping: −10 / +10 land at the start of a phrase (found from the pauses in the audio) instead of mid-word.
 - Audio starts right away: playback begins as the audio arrives, instead of after the whole clip has downloaded (seeking and download unlock once it has).
 - Autoplay switch in the player: the next reply plays when a clip ends.
 - A new sleek player: a slim pill with a progress ring around play. Left alone for 1.5 seconds it folds to a mini player (play, time, Autoplay, close) and grows back on hover or keyboard focus. Drag it by its background.
