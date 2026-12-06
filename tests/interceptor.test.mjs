@@ -9,7 +9,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/interceptor.ts', im
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;
 
-function loadInterceptor(fetch, { MediaSource } = {}) {
+function loadInterceptor(fetch, { MediaSource, OfflineAudioContext } = {}) {
   const messages = [];
   const elements = [];
   const blobs = [];
@@ -54,7 +54,7 @@ function loadInterceptor(fetch, { MediaSource } = {}) {
   }
   const clock = { now: 0 };
   vm.runInNewContext(code, {
-    window, document, URL: TestURL, Response, Uint8Array, Blob, atob, exports: {}, MediaSource,
+    window, document, URL: TestURL, Response, Uint8Array, Float32Array, Blob, atob, exports: {}, MediaSource, OfflineAudioContext,
     console: { warn: () => {}, log: () => {} }, setTimeout,
     HTMLMediaElement: TestMediaElement, Date: { now: () => clock.now },
     navigator: { mediaSession },
@@ -538,4 +538,34 @@ test('a clip that finishes downloading before playback starts is announced once'
   assert.deepEqual(types(app.messages), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
   assert.equal(app.titlesAtPlay.length, 1, 'still plays');
   assert.ok(mse.sources[0].ended);
+});
+
+// A decoder that returns the given samples, whatever the bytes
+function fakeDecoder(samples, rate = 8000) {
+  return class {
+    constructor(channels, length, sampleRate) { this.sampleRate = sampleRate; }
+    async decodeAudioData() { return { sampleRate: rate, duration: samples.length / rate, getChannelData: () => samples }; }
+  };
+}
+
+// Speech, silence, speech: tone, quiet, tone
+function speechWithPause(rate = 8000) {
+  const seg = (seconds, amp) => Array.from({ length: Math.round(seconds * rate) }, (_, i) => amp * Math.sin(i / 3));
+  return new Float32Array([...seg(1, 0.5), ...seg(0.4, 0), ...seg(1, 0.5)]);
+}
+
+test('after a clip completes, reports where the pauses in the speech are', async () => {
+  const app = loadInterceptor(async () => audioResponse(), { OfflineAudioContext: fakeDecoder(speechWithPause()) });
+  await app.window.fetch(synthesizeUrl('m1'));
+  for (let i = 0; i < 20 && !types(app.messages).includes('PAUSES'); i++) await setImmediate();
+  assert.deepEqual(types(app.messages), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED', 'PAUSES']);
+  const [[start, end]] = app.messages.at(-1).pauses;
+  assert.ok(Math.abs(start - 1) < 0.02 && Math.abs(end - 1.4) < 0.02, `${start}-${end}`);
+});
+
+test('without a decoder, no pause report (skips stay exactly 10 seconds)', async () => {
+  const app = loadInterceptor(async () => audioResponse());
+  await app.window.fetch(synthesizeUrl('m1'));
+  await setImmediate();
+  assert.ok(!types(app.messages).includes('PAUSES'));
 });

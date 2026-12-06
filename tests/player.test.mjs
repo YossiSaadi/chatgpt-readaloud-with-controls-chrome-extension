@@ -744,3 +744,30 @@ test('no player class collides with a Tailwind utility ChatGPT uses (e.g. ring d
   const used = new Set([...app.player().querySelectorAll('[class]'), app.player()].flatMap((el) => [...el.classList]));
   assert.deepEqual(utilities.filter((name) => used.has(name)), []);
 });
+
+test('±10s skips land at the start of a phrase, never mid-word', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await app.loadClip('ra-1', { duration: 60 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[18.2, 18.6], [41.5, 42.3]] });
+  audio.currentTime = 30;
+  await app.command('rewind');
+  assert.ok(Math.abs(audio.currentTime - 18.55) < 0.01, `back to the phrase start: ${audio.currentTime}`);
+  audio.currentTime = 30;
+  await app.command('forward');
+  assert.ok(Math.abs(audio.currentTime - 42.25) < 0.01, `forward to the phrase start: ${audio.currentTime}`);
+  audio.currentTime = 0;
+  await app.command('forward'); // no pause near 10s: exactly 10 seconds
+  assert.equal(audio.currentTime, 10);
+});
+
+test('pause data that is not a list of numbers is ignored', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await app.loadClip('ra-1', { duration: 60 });
+  await app.send('PAUSES', 'ra-1', { pauses: 'not a list' });
+  await app.send('PAUSES', 'ra-other', { pauses: [[18.2, 18.6]] }); // another clip's
+  audio.currentTime = 30;
+  await app.command('rewind');
+  assert.equal(audio.currentTime, 20);
+});

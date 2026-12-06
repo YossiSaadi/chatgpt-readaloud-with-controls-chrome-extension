@@ -123,7 +123,8 @@ function postToContentScript(
     | 'SYNTHESIZE_REQUEST_STREAMING'
     | 'SYNTHESIZE_REQUEST_COMPLETED'
     | 'SYNTHESIZE_REQUEST_FAILED'
-    | 'REPLAY_UNAVAILABLE',
+    | 'REPLAY_UNAVAILABLE'
+    | 'PAUSES',
   requestId: string,
   extra: Record<string, unknown> = {},
 ): void {
@@ -302,6 +303,55 @@ function startStream(requestId: string): ClipStream {
   };
 }
 
+// Pauses in the speech (start, end in seconds), so the player can land its
+// skips at the start of a phrase instead of mid-word. Measured once the clip
+// is complete, at a low sample rate (enough to find silence, light on memory).
+const PAUSE_SAMPLE_RATE = 8000;
+const PAUSE_MIN_SECONDS = 0.12;
+const pausesByClip = new WeakMap<Blob, number[][]>();
+
+// Silent stretches: 10 ms windows well below the speech level
+function findPauses(samples: Float32Array, rate: number): number[][] {
+  const hop = Math.max(1, Math.round(rate / 100));
+  const levels: number[] = [];
+  for (let at = 0; at + hop <= samples.length; at += hop) {
+    let sum = 0;
+    for (let i = at; i < at + hop; i++) sum += samples[i] * samples[i];
+    levels.push(Math.sqrt(sum / hop));
+  }
+  if (!levels.length) return [];
+  const speech = [...levels].sort((a, b) => a - b)[Math.floor(levels.length * 0.7)];
+  const quiet = speech * 0.06;
+  const minWindows = Math.round(PAUSE_MIN_SECONDS * 100);
+  const pauses: number[][] = [];
+  let start = -1;
+  levels.forEach((level, i) => {
+    if (level < quiet) {
+      if (start < 0) start = i;
+    } else if (start >= 0) {
+      // Inner pauses only: not the clip's leading silence
+      if (i - start >= minWindows && start > 0) pauses.push([start / 100, i / 100]);
+      start = -1;
+    }
+  });
+  return pauses;
+}
+
+async function reportPauses(requestId: string, blob: Blob): Promise<void> {
+  try {
+    let pauses = pausesByClip.get(blob);
+    if (!pauses) {
+      if (typeof OfflineAudioContext === 'undefined') return;
+      const decoded = await new OfflineAudioContext(1, 1, PAUSE_SAMPLE_RATE).decodeAudioData(await blob.arrayBuffer());
+      pauses = findPauses(decoded.getChannelData(0), decoded.sampleRate);
+      pausesByClip.set(blob, pauses);
+    }
+    if (requestId === latestRequestId) postToContentScript('PAUSES', requestId, { pauses });
+  } catch {
+    // Optional: skips then move exactly 10 seconds
+  }
+}
+
 // The download failed or was cancelled: stop a stream that's still playing
 function dropStream(stream: ClipStream | null): void {
   if (!stream || !stream.audio.isConnected) return;
@@ -352,6 +402,7 @@ function replayFromCache(messageId: string): void {
   postToContentScript('SYNTHESIZE_REQUEST_INTERCEPTED', requestId, { fromClick: true }); // armed by a click
   playBlob(requestId, blob);
   postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, { statusCode: 200 });
+  void reportPauses(requestId, blob);
 }
 
 // The user closed the player while this request was still loading: its
@@ -543,6 +594,7 @@ window.fetch = async function (
     postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, {
       statusCode: response.status,
     });
+    void reportPauses(requestId, blob);
   } catch (error) {
     dropStream(stream);
     postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, {

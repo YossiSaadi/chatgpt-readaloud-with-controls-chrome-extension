@@ -18,13 +18,16 @@ interface SynthesizeMessage {
     | 'SYNTHESIZE_REQUEST_STREAMING'
     | 'SYNTHESIZE_REQUEST_COMPLETED'
     | 'REPLAY_UNAVAILABLE'
-    | 'SYNTHESIZE_REQUEST_FAILED';
+    | 'SYNTHESIZE_REQUEST_FAILED'
+    | 'PAUSES';
   requestId: string;
   statusCode?: number;
   error?: string;
   aborted?: boolean;
   // INTERCEPTED: the request is for the message just clicked in
   fromClick?: boolean;
+  // PAUSES: silent stretches in the clip, [start, end] in seconds
+  pauses?: unknown;
 }
 
 // Set to true for verbose console diagnostics during development; the
@@ -56,6 +59,39 @@ const RING_LENGTH = 2 * Math.PI * 20;
 // Idle this long (no pointer over it, no keyboard focus in it) and the
 // player folds to its mini form
 const COLLAPSE_AFTER_MS = 1500;
+
+// Skips land at the start of a phrase (the end of a pause) within this many
+// seconds of the 10-second mark, so they never cut in mid-word
+const SNAP_WINDOW_S = 3;
+// Start a moment before the voice resumes, so the first sound isn't clipped
+const PHRASE_LEAD_IN_S = 0.05;
+
+// Phrase starts from the interceptor's pause list (numbers only; anything
+// else, e.g. from a page script posting to us, is ignored)
+function phraseStartsFrom(pauses: unknown): number[] {
+  if (!Array.isArray(pauses)) return [];
+  return pauses
+    .slice(0, 20000)
+    .map((pause) => (Array.isArray(pause) ? Number(pause[1]) : NaN))
+    .filter((end) => Number.isFinite(end) && end > 0)
+    .map((end) => Math.max(0, end - PHRASE_LEAD_IN_S))
+    .sort((a, b) => a - b);
+}
+
+// The phrase start nearest to target (within the window and allowed by ok),
+// or the target itself when there is none
+function snapToPhrase(starts: number[], target: number, ok: (t: number) => boolean): number {
+  let best = target;
+  let bestDistance = SNAP_WINDOW_S;
+  for (const start of starts) {
+    const distance = Math.abs(start - target);
+    if (distance <= bestDistance && ok(start)) {
+      best = start;
+      bestDistance = distance;
+    }
+  }
+  return best;
+}
 
 // Must match src/interceptor.ts
 const MESSAGE_SOURCE = 'chatgpt-read-aloud-controls';
@@ -219,6 +255,8 @@ class ChatGPTReadAloudController {
   private autoAdvancing = false;
   private focusToken = 0;
   private collapseTimer: number | null = null;
+  // Where phrases begin in the current clip (ends of its pauses), for skips
+  private phraseStarts: number[] = [];
   // Continuous listening: the page button that started the current clip. Its
   // label (in the page's language) finds the next reply's Read aloud button.
   private lastClicked: ClickSource | null = null;
@@ -351,6 +389,12 @@ class ChatGPTReadAloudController {
         case 'SYNTHESIZE_REQUEST_STREAMING':
           if (message.requestId === this.pendingRequestId && !this.audioPlayer) {
             this.bindCompletedAudio(message.requestId);
+          }
+          break;
+
+        case 'PAUSES':
+          if (message.requestId === this.audioPlayer?.dataset.requestId || message.requestId === this.pendingRequestId) {
+            this.phraseStarts = phraseStartsFrom(message.pauses);
           }
           break;
 
@@ -2295,6 +2339,7 @@ class ChatGPTReadAloudController {
   }
 
   private resetToInitialState(): void {
+    this.phraseStarts = []; // they belong to the clip being replaced
     debugLog('[ChatGPT Read Aloud Controller]: Resetting to initial state');
     
     // Stop any existing audio
@@ -2662,7 +2707,8 @@ class ChatGPTReadAloudController {
   private skipBackward(): void {
     if (!this.audioPlayer) return;
 
-    const newTime = Math.max(0, this.audioPlayer.currentTime - 10);
+    const now = this.audioPlayer.currentTime;
+    const newTime = Math.max(0, snapToPhrase(this.phraseStarts, now - 10, (t) => t < now - 2));
     this.audioPlayer.currentTime = newTime;
     debugLog('[ChatGPT Read Aloud Controller]: Skipped backward 10 seconds to:', newTime);
   }
@@ -2672,7 +2718,8 @@ class ChatGPTReadAloudController {
 
     const maxTime = this.audioPlayer.duration || this.currentState.duration;
     if (!maxTime || !isFinite(maxTime)) return; // still loading
-    const newTime = Math.min(maxTime, this.audioPlayer.currentTime + 10);
+    const now = this.audioPlayer.currentTime;
+    const newTime = Math.min(maxTime, snapToPhrase(this.phraseStarts, now + 10, (t) => t > now + 2));
     this.audioPlayer.currentTime = newTime;
     debugLog('[ChatGPT Read Aloud Controller]: Skipped forward 10 seconds to:', newTime);
   }
