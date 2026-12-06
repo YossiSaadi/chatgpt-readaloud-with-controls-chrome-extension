@@ -274,6 +274,7 @@ type ClickSource = {
   index: number;
   menuItemLabel?: string;
   at: number;
+  page: string; // the conversation it was clicked in (location.pathname)
 };
 
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
@@ -699,7 +700,7 @@ class ChatGPTReadAloudController {
         const button = target?.closest?.('button[aria-label]') as HTMLButtonElement | null;
         const label = button?.getAttribute('aria-label');
         if (!button || !label) return;
-        this.lastClicked = { button, label, index: this.buttonsLabelled(label).indexOf(button), at: now };
+        this.lastClicked = { button, label, index: this.buttonsLabelled(label).indexOf(button), at: now, page: location.pathname };
       },
       { capture: true, passive: true },
     );
@@ -710,7 +711,9 @@ class ChatGPTReadAloudController {
   // language the page is in. Returns whether one was clicked.
   private playNextReply(): boolean {
     const source = this.currentSource;
-    if (!source) return false;
+    // Only in the conversation it started in: after a chat switch the audio
+    // keeps playing, but Autoplay must not start replies of another chat
+    if (!source || source.page !== location.pathname) return false;
     const same = this.buttonsLabelled(source.label);
     // ChatGPT may have re-rendered the button: fall back to its position
     const next = source.button.isConnected
@@ -1139,6 +1142,8 @@ class ChatGPTReadAloudController {
     const forward = esc(t('cmdForward', 'Forward 10 seconds'));
     const progress = esc(t('pProgress', 'Audio progress'));
     const continuousLabel = esc(t('pContinuous', 'Keep playing the next replies'));
+    // The accessible name starts with the visible label (WCAG 2.5.3)
+    const autoplayName = `${esc(t('pAutoplay', 'Autoplay'))}: ${continuousLabel}`;
     const followLabel = esc(t('pFollow', 'Follow along: highlight the sentence being read, Alt+click a sentence to jump to it'));
     player.innerHTML = `
               <div class="player-container" role="region" aria-label="${esc(t('pRegion', 'Audio player controls'))}">
@@ -1194,7 +1199,7 @@ class ChatGPTReadAloudController {
                   ).join('')}
                 </ul>
               </div>
-            <button class="continuous-button" type="button" aria-pressed="false" aria-label="${continuousLabel}" title="${continuousLabel}">
+            <button class="continuous-button" type="button" aria-pressed="false" aria-label="${autoplayName}" title="${continuousLabel}">
               <svg class="continuous-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M4 12h10M4 17h6"/><path d="m15.5 14 5 3-5 3z" fill="currentColor"/></svg>
               <span class="continuous-label" aria-hidden="true">${esc(t('pAutoplay', 'Autoplay'))}</span>
             </button>
@@ -1413,13 +1418,13 @@ class ChatGPTReadAloudController {
       #custom-chatgpt-audio-player button:focus-visible,
       #custom-chatgpt-audio-player input:focus-visible,
       #custom-chatgpt-audio-player .speed-selector:focus-within {
-        outline: 2px solid #10a37f;
+        outline: 2px solid #34d399;
         outline-offset: 2px;
         box-shadow: 0 0 0 4px rgba(16, 163, 127, 0.2);
       }
 
       #custom-chatgpt-audio-player .play-pause-button:focus-visible {
-        outline: 3px solid #10a37f;
+        outline: 3px solid #34d399;
         outline-offset: 3px;
         box-shadow: 0 0 0 6px rgba(16, 163, 127, 0.3);
       }
@@ -1957,7 +1962,7 @@ class ChatGPTReadAloudController {
       }
 
       #custom-chatgpt-audio-player .ring-fill {
-        stroke: #10a37f;
+        stroke: #34d399; /* 3.7:1 over the glass on a white page */
         stroke-linecap: round;
         stroke-dasharray: 125.66;
         stroke-dashoffset: 125.66;
@@ -2002,7 +2007,7 @@ class ChatGPTReadAloudController {
       #custom-chatgpt-audio-player .current-time,
       #custom-chatgpt-audio-player .total-time {
         font-size: 11px;
-        color: #d4d4d4;
+        color: #e5e5e5;
         font-variant-numeric: tabular-nums;
       }
 
@@ -2059,7 +2064,7 @@ class ChatGPTReadAloudController {
       #custom-chatgpt-audio-player .continuous-button[aria-pressed='true'] {
         background: rgba(16, 163, 127, 0.22);
         border: 0;
-        color: #8ff0cf;
+        color: #b6f5dd;
       }
 
       /* Volume: a button; the slider pops up above it */
@@ -2174,7 +2179,7 @@ class ChatGPTReadAloudController {
         align-items: center;
         justify-content: center;
         border-radius: 8px;
-        color: #9b9b9b;
+        color: #c4c4c4;
         flex: none;
       }
 

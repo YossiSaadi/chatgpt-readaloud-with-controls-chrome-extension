@@ -8,8 +8,8 @@
 - A sleek new player: a slim pill that folds to a mini player when you're not using it, and grows back on hover.
 - Autoplay: turn on the Autoplay switch in the player and the next reply plays when a clip ends (off by default).
 - Speeds up to 3x, and your speed, volume and mute are remembered between clips.
-- The player is in your ChatGPT language (52 languages), its controls all work from the keyboard, and it fits narrow windows.
-- Fixes: the player closes by itself when a clip ends, and the closed player no longer sits in the Tab order.
+- The player is in your ChatGPT language (52 languages) and its controls all work from the keyboard.
+- After updating, reload ChatGPT tabs that were already open.
 
 ## What's New in 1.4.0
 
@@ -53,7 +53,7 @@ ChatGPT on the web only gives you Play and Stop for Read Aloud. This extension a
 - Media keys and headset buttons control the player
 - Instant replay of messages you've already played, no page refresh needed
 - A sleek player that folds to a mini player when idle, and remembers where you put it
-- Alt+click (Option+click on Mac) a sentence in the reply to play from there, with the current sentence highlighted
+- Alt+click (Option+click on Mac) a sentence in the reply to play from there, with the current sentence highlighted (prose and lists; not code, tables or math)
 - In your ChatGPT language (52 languages), on light and dark themes
 
 How it works: open ChatGPT, click Read Aloud on any message, and the player appears. No setup.

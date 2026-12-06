@@ -1014,3 +1014,21 @@ test('with Follow along already off, a new clip gets no text seeking', async (t)
   assert.equal(audio.currentTime, 1);
   assert.equal(app.$('.follow-button').getAttribute('aria-pressed'), 'false');
 });
+
+test('Autoplay never starts a reply in another conversation after a chat switch', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { buttons, clicked } = addReplies(app);
+  app.$('.continuous-button').click();
+  buttons[0].click();
+  const audio = await app.loadClip('ra-1');
+  app.window.history.pushState({}, '', '/c/another-chat'); // the user switches chats; audio keeps playing
+  await end(app, audio);
+  assert.deepEqual(clicked, ['1']);
+});
+
+test('the Autoplay switch is named by its visible label first (for voice control)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  assert.match(app.$('.continuous-button').getAttribute('aria-label'), /^Autoplay: /);
+});

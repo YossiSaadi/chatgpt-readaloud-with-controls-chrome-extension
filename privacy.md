@@ -1,6 +1,6 @@
 # Privacy Policy for ChatGPT Read Aloud with Controls
 
-Last updated: 06/12/2026 (v1.6.0)
+Last updated: 2026-12-06 (v1.6.0)
 
 ## Overview
 
@@ -13,7 +13,7 @@ This extension:
 - Does not collect any user data
 - Does not transmit any information anywhere — there are no network requests to any server other than the audio requests ChatGPT itself makes
 - Does not use cookies or any tracking mechanisms
-- Only processes ChatGPT's read-aloud audio, and the text of the reply being read aloud (for seek by text: Alt+click a sentence to play from there), to provide enhanced controls
+- Only processes ChatGPT's read-aloud audio and, while Follow along is on (the default), the text of the reply being read aloud — to highlight the sentence being read and let you Alt+click a sentence to play from there. This happens in your browser only; the text is never stored or sent
 - If you turn on continuous listening (off by default), it clicks ChatGPT's own Read aloud button on the next reply when a clip ends, so ChatGPT fetches that reply's audio exactly as if you had clicked it; it stops when there is no next reply
 - Stores three small pieces of non-personal data in chatgpt.com's site storage (`localStorage`) in your browser, none of which ever leaves your browser:
   - the audio player's on-screen position (numeric values only), so the player stays where you placed it
