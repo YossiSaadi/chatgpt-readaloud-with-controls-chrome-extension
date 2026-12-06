@@ -15,7 +15,7 @@ const SOURCE = 'chatgpt-read-aloud-controls';
 const AUDIO_ID = 'chatgpt-read-aloud-controls-audio';
 const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function loadPlayer({ getMessage = () => '', geometry, runtimeId = 'test' } = {}) {
+async function loadPlayer({ getMessage = () => '', geometry, runtimeId = 'test', uiLanguage = 'en' } = {}) {
   const dom = new JSDOM('<!DOCTYPE html><body><textarea id="composer"></textarea></body>', {
     url: 'https://chatgpt.com/c/test',
     runScripts: 'outside-only',
@@ -33,7 +33,7 @@ async function loadPlayer({ getMessage = () => '', geometry, runtimeId = 'test' 
       onMessage: { addListener: (listener) => (onCommand = listener) },
       sendMessage: async () => ({ rewind: 'Alt+Shift+J', 'play-pause': '', forward: 'Alt+Shift+L' }),
     },
-    i18n: { getMessage },
+    i18n: { getMessage, getUILanguage: () => uiLanguage },
   };
   const mediaSession = { metadata: null, handlers: {}, setActionHandler(action, handler) { this.handlers[action] = handler; } };
   Object.defineProperty(window.navigator, 'mediaSession', { value: mediaSession });
@@ -474,16 +474,47 @@ test('continuous listening follows a change made in another tab', async (t) => {
   assert.deepEqual(clicked, ['1']);
 });
 
-test('the closed player is inert, and closing returns focus to the page', async (t) => {
+test('the closed player is inert, and closing returns focus to where it was', async (t) => {
   const app = await loadPlayer();
   t.after(app.close);
   assert.equal(app.player().inert, true, 'inert before any clip');
+  // A page element holds focus (e.g. the Read aloud button the user pressed)
+  const trigger = app.window.document.createElement('button');
+  app.window.document.body.appendChild(trigger);
+  trigger.focus();
   await app.loadClip();
+  await tick(150); // the player pulls focus to play
   assert.equal(app.player().inert, false);
-  app.$('.speed-button').focus();
+  assert.ok(app.player().contains(app.window.document.activeElement), 'focus moved into the player');
   app.$('.close-button').click();
   assert.equal(app.player().inert, true);
-  assert.ok(!app.player().contains(app.window.document.activeElement));
+  assert.equal(app.window.document.activeElement, trigger, 'focus returns to where it was');
+});
+
+test('a clip ending returns focus to where it was before the player opened', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const trigger = app.window.document.createElement('button');
+  app.window.document.body.appendChild(trigger);
+  trigger.focus();
+  const audio = await app.loadClip();
+  await tick(150);
+  assert.ok(app.player().contains(app.window.document.activeElement), 'focus moved into the player');
+  await end(app, audio); // the clip ends
+  await tick(1100); // the player auto-closes about a second later
+  assert.ok(app.player().classList.contains('hidden'), 'player closed');
+  assert.equal(app.window.document.activeElement, trigger, 'focus handed back on clip end');
+});
+
+test('an error moves focus to Close when focus was in the player', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1', { fromClick: true });
+  await tick(150); // focus lands on play while it loads
+  assert.ok(app.player().contains(app.window.document.activeElement), 'focus in the player');
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1'); // a network failure, not a Stop
+  assert.ok(app.shown('.error-message'));
+  assert.equal(app.window.document.activeElement, app.$('.close-button'), 'focus moved to Close');
 });
 
 test('auto-advance never moves focus into the player and is not counted for the rating', async (t) => {
@@ -712,6 +743,10 @@ test('the player folds to mini 1.5s after it is left alone, and unfolds on hover
   await app.loadClip();
   const ui = app.player();
   assert.ok(!ui.classList.contains('mini'), 'starts full size');
+  await tick(150); // let the open-focus on play settle
+  // A mouse user: focus is not kept inside the pill (the open-focus on play is
+  // programmatic, i.e. not :focus-visible in a real browser), so it may fold.
+  app.$('.play-pause-button').blur();
   await tick(1400);
   assert.ok(!ui.classList.contains('mini'), 'not before 1.5s');
   await tick(200);
@@ -752,6 +787,84 @@ test('a new clip reopens the player full size, and it stays full while the speed
   app.player().dispatchEvent(new app.window.Event('pointerleave'));
   await tick(1700);
   assert.ok(!app.player().classList.contains('mini'), 'the open speed menu keeps it full');
+});
+
+test('keyboard focus unfolds the mini pill (including on the play button) and blocks folding', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.loadClip();
+  const ui = app.player();
+  await tick(150);
+  app.$('.play-pause-button').blur(); // a mouse user: let it fold
+  await tick(1700);
+  assert.ok(ui.classList.contains('mini'), 'folds when nothing is focused');
+
+  // Keyboard focus on the play button (the one control always visible when
+  // folded) grows the pill back — the old code excluded it (RT-65)
+  app.$('.play-pause-button').focus();
+  assert.ok(!ui.classList.contains('mini'), 'keyboard focus on play unfolds');
+  assert.equal(app.$('.skip-backward').closest('.collapsible').inert, false, 'folded controls become reachable');
+
+  // It must not fold again while focus is inside the pill, even once a fold is
+  // scheduled (e.g. the pointer leaves)
+  ui.dispatchEvent(new app.window.Event('pointerleave'));
+  await tick(1700);
+  assert.ok(!ui.classList.contains('mini'), 'does not fold while focus is inside');
+});
+
+test('a dragged pill is re-clamped into the viewport when the window shrinks', async (t) => {
+  const app = await loadPlayer({ geometry: '{"left":600,"top":40}' });
+  t.after(app.close);
+  const ui = app.player();
+  // jsdom has no layout: give the pill a concrete size for the clamp maths
+  ui.getBoundingClientRect = () => ({ width: 300, height: 50, left: parseFloat(ui.style.left) || 0, top: parseFloat(ui.style.top) || 0 });
+  assert.ok(ui.classList.contains('positioned'), 'the saved drag made it positioned');
+  app.window.innerWidth = 400;
+  app.window.dispatchEvent(new app.window.Event('resize'));
+  assert.equal(ui.style.left, '100px', 'left re-clamped to innerWidth - width (400 - 300)');
+});
+
+test('the player carries a lang attribute from the UI language t() uses', async (t) => {
+  const app = await loadPlayer({ uiLanguage: 'fr' });
+  t.after(app.close);
+  assert.equal(app.player().getAttribute('lang'), 'fr');
+});
+
+test('the volume popover flips below the button when there is no room above', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.loadClip();
+  const btn = app.$('.volume-button');
+  const container = app.$('.volume-container');
+  btn.getBoundingClientRect = () => ({ top: 20, bottom: 50 }); // near the top: no room above
+  container.dispatchEvent(new app.window.Event('pointerenter'));
+  assert.ok(container.classList.contains('popover-down'), 'flips below near the top');
+  btn.getBoundingClientRect = () => ({ top: 400, bottom: 430 }); // plenty of room above
+  container.dispatchEvent(new app.window.Event('pointerenter'));
+  assert.ok(!container.classList.contains('popover-down'), 'stays above with room');
+});
+
+test('the controls group is a well-formed div, not a nested <main> landmark', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  // RT-77: a widget must not inject a second <main> landmark into the page
+  assert.equal(app.player().querySelector('main'), null, 'no nested main landmark');
+  const group = app.$('.main-controls');
+  assert.equal(group.tagName, 'DIV');
+  assert.equal(group.getAttribute('role'), 'group');
+  // It must close around only the skip buttons; a mismatched tag would let it
+  // swallow the following controls
+  assert.equal(group.querySelector('.progress-container'), null, 'does not contain the progress bar');
+  assert.equal(group.querySelector('.close-button'), null, 'does not contain later controls');
+});
+
+test('the initial speed label reads 1x, not 1.0x', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  assert.equal(app.$('.speed-text').textContent, '1x');
+  const label = app.$('.speed-button').getAttribute('aria-label');
+  assert.match(label, /\b1x\b/);
+  assert.doesNotMatch(label, /1\.0x/);
 });
 
 test('the progress ring follows playback', async (t) => {

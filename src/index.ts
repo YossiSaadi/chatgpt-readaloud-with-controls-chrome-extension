@@ -423,6 +423,9 @@ class ChatGPTReadAloudController {
   // The clip was started by continuous listening, not by the user
   private autoAdvancing = false;
   private focusToken = 0;
+  // Where keyboard focus sat before the player pulled it in, so closing or a
+  // clip ending can hand it back (RT-82)
+  private focusReturnTarget: HTMLElement | null = null;
   private collapseTimer: number | null = null;
   // Where phrases begin in the current clip (ends of its pauses), for skips
   private phraseStarts: number[] = [];
@@ -1206,6 +1209,15 @@ class ChatGPTReadAloudController {
     player.id = 'custom-chatgpt-audio-player';
     player.dataset.raOwned = 'true';
     player.inert = true; // closed until a clip starts
+    // The player's text is in the browser UI language that t() resolves (RT-92),
+    // which may differ from ChatGPT's page language. Declare it so screen
+    // readers and hyphenation treat the player as that language, not the page's.
+    try {
+      const uiLang = chrome.i18n.getUILanguage?.();
+      if (uiLang) player.lang = uiLang;
+    } catch {
+      // extension context invalidated: leave lang unset
+    }
     const downloadPending = esc(t('pDownloadPending', 'Download will be available once the audio finishes loading'));
     const rewind = esc(t('cmdRewind', 'Rewind 10 seconds'));
     const forward = esc(t('cmdForward', 'Forward 10 seconds'));
@@ -1233,10 +1245,10 @@ class ChatGPTReadAloudController {
               </svg>
               </button>
             </span>
-            <main class="main-controls collapsible" role="group" aria-label="${esc(t('pControls', 'Playback controls'))}">
+            <div class="main-controls collapsible" role="group" aria-label="${esc(t('pControls', 'Playback controls'))}">
               <button class="skip-button skip-backward" aria-label="${rewind}" title="${rewind}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5"/><path d="M4.5 4v4h4"/><text x="12.2" y="15.3" font-size="6.6" text-anchor="middle" fill="currentColor" stroke="none" font-weight="700">10</text></svg></button>
               <button class="skip-button skip-forward" aria-label="${forward}" title="${forward}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.5 4v4h-4"/><text x="11.8" y="15.3" font-size="6.6" text-anchor="middle" fill="currentColor" stroke="none" font-weight="700">10</text></svg></button>
-            </main>
+            </div>
             <section class="progress-container" role="group" aria-label="${progress}">
               <time class="current-time" aria-label="${esc(t('pCurrentTime', 'Current time'))}">0:00</time>
               <span class="time-sep" aria-hidden="true">/</span>
@@ -1250,7 +1262,7 @@ class ChatGPTReadAloudController {
               <div id="chatgpt-ra-playback-status" class="sr-only" aria-live="polite"></div>
             </section>
             <div class="speed-selector collapsible" role="group" aria-label="${esc(t('pSpeed', 'Playback speed'))}">
-                <button class="speed-button" aria-label="${esc(t('pSpeedCurrent', 'Speed $1. Choose a different speed', ['1.0x']))}" aria-haspopup="listbox" aria-expanded="false">
+                <button class="speed-button" aria-label="${esc(t('pSpeedCurrent', 'Speed $1. Choose a different speed', ['1x']))}" aria-haspopup="listbox" aria-expanded="false">
                   <span class="speed-text" aria-hidden="true">1x</span>
                   <svg class="dropdown-arrow" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
                     <path d="M7 10l5 5 5-5z"/>
@@ -1492,6 +1504,14 @@ class ChatGPTReadAloudController {
         box-shadow: 0 0 0 4px rgba(16, 163, 127, 0.2);
       }
 
+      /* The progress slider (a div with role="slider") had no focus style of
+         its own (RT-93) */
+      #custom-chatgpt-audio-player .progress-bar:focus-visible {
+        outline: 2px solid #34d399;
+        outline-offset: 4px;
+        border-radius: 4px;
+      }
+
       #custom-chatgpt-audio-player .play-pause-button:focus-visible {
         outline: 3px solid #34d399;
         outline-offset: 3px;
@@ -1669,7 +1689,7 @@ class ChatGPTReadAloudController {
         gap: 10px;
         margin-top: 12px;
         font-size: 12px;
-        color: #cbd5e1;
+        color: #e2e8f0; /* 5.3:1 over the glass on a white page (RT-93) */
       }
 
       #custom-chatgpt-audio-player .rating-prompt[hidden] {
@@ -1853,7 +1873,7 @@ class ChatGPTReadAloudController {
 
       #custom-chatgpt-audio-player .progress-fill {
         height: 100%;
-        background: #10b981;
+        background: #34d399; /* 3.7:1 over the glass on a white page (RT-93) */
         border-radius: 3px;
         width: 0%;
         transition: width 0.1s;
@@ -1865,7 +1885,7 @@ class ChatGPTReadAloudController {
         left: 0%;
         width: 12px;
         height: 12px;
-        background: #10b981;
+        background: #34d399;
         border-radius: 50%;
         transform: translate(-50%, -50%);
         cursor: pointer;
@@ -2080,7 +2100,11 @@ class ChatGPTReadAloudController {
         font-variant-numeric: tabular-nums;
       }
 
+      /* The pill is width:max-content, so a shrinkable bar would collapse to
+         its floor even on a wide window. Keep a definite 150px here and narrow
+         it through the media queries below instead (RT-63/RT-83). */
       #custom-chatgpt-audio-player .progress-bar {
+        flex: none;
         width: 150px;
         max-width: 150px;
         margin-inline: 10px;
@@ -2092,7 +2116,7 @@ class ChatGPTReadAloudController {
         opacity: 0;
         overflow: clip;
         font-size: 11px;
-        color: #9b9b9b;
+        color: #cbccce; /* was #9b9b9b (~2.4:1); now ~4.6:1 over the glass (RT-93) */
         transition: max-width 0.36s var(--ra-ease), opacity 0.2s ease, margin 0.36s var(--ra-ease);
       }
 
@@ -2235,6 +2259,101 @@ class ChatGPTReadAloudController {
         }
       }
 
+      /* Volume slider pops above the button, but near the top of the viewport
+         (the default position) there is no room — flip it below (RT-77) */
+      #custom-chatgpt-audio-player .volume-container.popover-down .volume-popover {
+        top: calc(100% + 10px);
+        bottom: auto;
+        transform: translateX(-50%) translateY(-4px);
+      }
+
+      #custom-chatgpt-audio-player .volume-container.popover-down:hover .volume-popover,
+      #custom-chatgpt-audio-player .volume-container.popover-down:focus-within .volume-popover {
+        transform: translateX(-50%) translateY(0);
+      }
+
+      /* Responsive pill. Under ~720px the Autoplay chip drops to its icon (its
+         accessible name stays on the button); under ~480px the progress row
+         wraps to a second line so nothing is drawn outside the glass (RT-63). */
+      @media (max-width: 720px) {
+        /* Autoplay keeps its button (and accessible name) but drops to the
+           icon; the bar narrows — both shrink the pill's natural width so it
+           fits without clipping down to the wrap breakpoint */
+        #custom-chatgpt-audio-player .continuous-label {
+          display: none;
+        }
+        #custom-chatgpt-audio-player .continuous-button {
+          padding: 0 8px;
+        }
+        #custom-chatgpt-audio-player .progress-bar {
+          width: 90px;
+          max-width: 90px;
+        }
+      }
+
+      @media (max-width: 480px) {
+        #custom-chatgpt-audio-player .player-row {
+          flex-wrap: wrap;
+          justify-content: center;
+        }
+        /* The progress bar and its times take their own row and fill it */
+        #custom-chatgpt-audio-player .progress-container {
+          order: 1;
+          flex: 1 1 100%;
+        }
+        #custom-chatgpt-audio-player .progress-bar {
+          flex: 1 1 auto;
+          width: auto;
+          min-width: 60px;
+          max-width: none;
+        }
+        /* A wrapped row must not inherit the horizontal margin as a top gap */
+        #custom-chatgpt-audio-player .player-row > .progress-container {
+          margin-inline-start: 0;
+        }
+      }
+
+      /* A folded (mini) pill is a single row again, whatever the width */
+      #custom-chatgpt-audio-player.mini .player-row {
+        flex-wrap: nowrap;
+      }
+
+      /* Windows High Contrast / forced-colors: the backdrop-filter glass and
+         translucent fills are dropped by the OS, so pin readable system colours
+         and keep the pill, the play affordance and focus visible (RT-77) */
+      @media (forced-colors: active) {
+        #custom-chatgpt-audio-player {
+          forced-color-adjust: none;
+          background: Canvas;
+          color: CanvasText;
+          border: 1px solid CanvasText;
+          backdrop-filter: none;
+        }
+        #custom-chatgpt-audio-player .play-pause-button,
+        #custom-chatgpt-audio-player .play-pause-button.paused {
+          background: ButtonFace;
+          color: ButtonText;
+          border: 1px solid ButtonText;
+        }
+        #custom-chatgpt-audio-player .ring-fill,
+        #custom-chatgpt-audio-player .progress-fill,
+        #custom-chatgpt-audio-player .progress-handle {
+          background: Highlight;
+          stroke: Highlight;
+        }
+        #custom-chatgpt-audio-player .continuous-button[aria-pressed='true'],
+        #custom-chatgpt-audio-player .follow-button[aria-pressed='true'] {
+          background: Highlight;
+          color: HighlightText;
+        }
+        #custom-chatgpt-audio-player button:focus-visible,
+        #custom-chatgpt-audio-player input:focus-visible,
+        #custom-chatgpt-audio-player .progress-bar:focus-visible,
+        #custom-chatgpt-audio-player .speed-selector:focus-within {
+          outline: 2px solid Highlight;
+        }
+      }
+
       /* The sentence being read, in the reply itself (CSS Custom Highlight
          API: nothing is added to ChatGPT's page) */
       ::highlight(chatgpt-ra-sentence) {
@@ -2256,8 +2375,15 @@ class ChatGPTReadAloudController {
         background: rgba(255, 255, 255, 0.1);
       }
 
+      /* On: a tinted fill as well as a colour shift, so it never reads as
+         on/off by hue alone (RT-93) */
       #custom-chatgpt-audio-player .follow-button[aria-pressed='true'] {
-        color: #8ff0cf;
+        background: rgba(16, 163, 127, 0.22);
+        color: #b6f5dd;
+      }
+
+      #custom-chatgpt-audio-player .follow-button[aria-pressed='true']:hover {
+        background: rgba(16, 163, 127, 0.3);
       }
 
       /* Alt/Option held: the sentence a click would play */
@@ -2297,9 +2423,15 @@ class ChatGPTReadAloudController {
       !this.currentState.hasError &&
       (this.playerUI.classList.contains('disabled') || this.currentState.isLoading);
 
+    // Measure focus before the error hides the controls: the play button a
+    // keyboard user was on is about to become display:none (RT-85).
+    const errorFocusWasInside = this.currentState.hasError && this.playerUI.contains(document.activeElement);
     this.playerUI.classList.toggle('has-error', this.currentState.hasError);
     if (this.currentState.hasError) {
       this.expand(); // an error must be seen
+      // Focus was on a control that the error just hid: keep it reachable by
+      // moving it to Close, so Escape and the close action still work (RT-85)
+      if (errorFocusWasInside) (this.playerUI.querySelector('.close-button') as HTMLElement | null)?.focus();
       // Show error, hide controls
       if (mainControls) mainControls.style.display = 'none';
       if (progressContainer) progressContainer.style.display = 'none';
@@ -2342,15 +2474,21 @@ class ChatGPTReadAloudController {
       this.pointerDown = true;
       window.addEventListener('pointerup', () => (this.pointerDown = false), { once: true });
     });
-    // (The play button stays visible when folded, and gets focus when the
-    // player opens, so focus there doesn't count)
+    // Any keyboard focus inside the pill grows it back — including the play
+    // button, so a keyboard user who lands on the folded pill sees the rest
+    // (RT-65, matching the README's claim). A programmatic open-focus is not
+    // :focus-visible, so it does not count.
     ui.addEventListener('focusin', (e) => {
       const target = e.target as HTMLElement;
-      if (target.matches?.(':focus-visible') && !target.matches('.play-pause-button')) this.expand();
+      if (target.matches?.(':focus-visible')) this.expand();
     });
     ui.addEventListener('focusout', (e) => {
       if (!ui.contains(e.relatedTarget as Node | null)) this.scheduleCollapse();
     });
+
+    // A dragged pill is re-clamped if the window shrinks, so it never ends up
+    // off-screen (RT-83)
+    window.addEventListener('resize', () => this.clampToViewport());
 
     // Close button
     const closeButton = this.playerUI.querySelector('.close-button');
@@ -2434,6 +2572,22 @@ class ChatGPTReadAloudController {
     volumeButton?.addEventListener('click', () => {
       this.toggleMute();
     });
+
+    // The volume slider pops up above its button. Near the top of the viewport
+    // (the player's default position) there is no room, so flip it below
+    // before it opens (RT-77).
+    const volumeContainer = this.playerUI.querySelector('.volume-container') as HTMLElement | null;
+    const volumePopover = this.playerUI.querySelector('.volume-popover') as HTMLElement | null;
+    if (volumeContainer && volumePopover) {
+      const placeVolume = (): void => {
+        const rect = (volumeButton as HTMLElement).getBoundingClientRect();
+        const popoverHeight = volumePopover.offsetHeight || 56;
+        const down = rect.top - popoverHeight - 12 < 0; // no room above
+        volumeContainer.classList.toggle('popover-down', down);
+      };
+      volumeContainer.addEventListener('pointerenter', placeVolume);
+      volumeContainer.addEventListener('focusin', placeVolume);
+    }
 
     // Volume input (native slider)
     const volumeInput = this.playerUI.querySelector('.volume-input') as HTMLInputElement;
@@ -2618,14 +2772,29 @@ class ChatGPTReadAloudController {
     if (!geometry) return;
 
     if (Number.isFinite(geometry.left) && Number.isFinite(geometry.top)) {
-      // Clamp to the current viewport in case it shrank since last session
-      const width = this.playerUI.getBoundingClientRect().width || 440;
-      const left = Math.max(0, Math.min(geometry.left!, Math.max(0, window.innerWidth - width)));
-      const top = Math.max(0, Math.min(geometry.top!, Math.max(0, window.innerHeight - 60)));
       this.playerUI.classList.add('positioned');
-      this.playerUI.style.left = `${left}px`;
-      this.playerUI.style.top = `${top}px`;
+      this.playerUI.style.left = `${geometry.left}px`;
+      this.playerUI.style.top = `${geometry.top}px`;
+      // Clamp to the current viewport in case it shrank since last session
+      this.clampToViewport();
     }
+  }
+
+  // Keep a dragged (explicitly positioned) player inside the viewport. Called
+  // on window resize and when the pill changes width (show/unfold), so a pill
+  // dragged to the edge of a wide window can't open off-screen after the
+  // window shrinks (RT-83). A still-centred player (not .positioned) is left
+  // to its transform.
+  private clampToViewport(): void {
+    const ui = this.playerUI;
+    if (!ui || !ui.classList.contains('positioned')) return;
+    const rect = ui.getBoundingClientRect();
+    const width = rect.width || 440;
+    const height = rect.height || 60;
+    const left = Math.max(0, Math.min(parseFloat(ui.style.left) || 0, Math.max(0, window.innerWidth - width)));
+    const top = Math.max(0, Math.min(parseFloat(ui.style.top) || 0, Math.max(0, window.innerHeight - height)));
+    ui.style.left = `${left}px`;
+    ui.style.top = `${top}px`;
   }
 
   private showPlayer(): void {
@@ -2635,6 +2804,7 @@ class ChatGPTReadAloudController {
       this.playerUI.classList.add('visible');
       this.playerUI.classList.remove('hidden', 'disabled');
       this.startTips();
+      this.clampToViewport(); // in case the window shrank while it was closed
       debugLog('[ChatGPT Read Aloud Controller]: Showing player with animation');
       
       // Focus the play button for accessibility
@@ -2675,6 +2845,10 @@ class ChatGPTReadAloudController {
         active?.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"])') ||
         active?.closest('[contenteditable]:not([contenteditable="false"])');
       if (typing) return;
+      // Remember where focus was so closing can hand it back (RT-82). Only
+      // when it was outside the player — don't overwrite it with our own
+      // controls on a re-show.
+      if (active && !this.playerUI?.contains(active)) this.focusReturnTarget = active;
       (this.playerUI?.querySelector('.play-pause-button') as HTMLElement | null)?.focus();
     }, 100); // after the entry animation starts
   }
@@ -2682,13 +2856,22 @@ class ChatGPTReadAloudController {
   private hidePlayer(): void {
     if (this.playerUI) {
       // Out of the tab order and the accessibility tree while closed
-      if (this.playerUI.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+      const focusWasInside = this.playerUI.contains(document.activeElement);
+      if (focusWasInside) (document.activeElement as HTMLElement).blur();
       this.playerUI.inert = true;
       this.playerUI.classList.remove('visible');
       this.playerUI.classList.add('hidden');
       this.stopTips();
       if (this.collapseTimer !== null) clearTimeout(this.collapseTimer);
       this.collapseTimer = null;
+      // Hand keyboard focus back to where it was before the player took it
+      // (Escape, Close, or the auto-close after a clip ends) so the next Tab
+      // resumes from the reply, not the top of the page (RT-82). Only when
+      // focus was actually inside the player, and only to a live element.
+      if (focusWasInside && this.focusReturnTarget?.isConnected) {
+        this.focusReturnTarget.focus();
+      }
+      this.focusReturnTarget = null;
       debugLog('[ChatGPT Read Aloud Controller]: Hiding player with animation');
     }
   }
@@ -2704,6 +2887,8 @@ class ChatGPTReadAloudController {
     if (!this.playerUI?.classList.contains('mini')) return;
     this.playerUI.classList.remove('mini');
     this.setFoldedInert(false);
+    // Growing back to the full pill makes it wider; keep it on-screen (RT-83)
+    this.clampToViewport();
   }
 
   private scheduleCollapse(): void {
@@ -2720,8 +2905,11 @@ class ChatGPTReadAloudController {
     const ui = this.playerUI;
     if (!ui || !ui.classList.contains('visible') || ui.classList.contains('disabled')) return;
     if (this.currentState.isLoading || this.currentState.hasError || !this.audioPlayer) return;
-    const focused = ui.querySelector(':focus-visible');
-    const usingKeyboard = focused && !focused.matches('.play-pause-button');
+    // Never fold while keyboard focus is anywhere inside the pill — folding
+    // would make the focused (or next) control inert and unreachable (RT-65).
+    // A programmatic open-focus on play is not :focus-visible, so the pill
+    // still folds when a mouse user leaves it alone.
+    const usingKeyboard = !!ui.querySelector(':focus-visible');
     if (ui.matches(':hover') || usingKeyboard || this.pointerDown || ui.querySelector('.speed-selector.open')) return;
     ui.classList.add('mini');
     this.setFoldedInert(true);
