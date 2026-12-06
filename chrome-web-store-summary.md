@@ -3,7 +3,7 @@
 ## What's New in 1.6.0
 
 - Alt+click (Option+click on Mac) a sentence in the reply being read to play from there; hold Alt/Option to preview the sentence a click would play; the sentence being read is highlighted as you listen. (Once the clip has loaded; not for replies with code, tables or math. Turn it off with the Follow along toggle.)
-- Skips land at the start of a phrase, never mid-word.
+- Skips land at the start of a phrase instead of mid-word (once the clip has fully loaded).
 - Audio starts right away, while the rest is still downloading.
 - A sleek new player: a slim pill that folds to a mini player when you're not using it, and grows back on hover.
 - Autoplay: turn on the Autoplay switch in the player and the next reply plays when a clip ends (off by default).
