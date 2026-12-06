@@ -161,8 +161,18 @@ function readReplyText(root: Element): { text: string; spans: TextSpan[] } {
   return { text, spans };
 }
 
-// Sentence start times: proportional estimate, snapped to a real pause and
-// re-anchored there, so the error doesn't grow over a long reply
+// Sentence start times. Each sentence boundary is matched to a pause in the
+// audio, all at once (a best path, not greedily, so no sentence can take
+// another's pause): pauses near the text-proportional estimate, keeping the
+// pace between consecutive matches consistent with the text between them,
+// and preferring longer (sentence-like) pauses. A boundary with no fitting
+// pause keeps its estimate. Measured live: every boundary of a two-paragraph
+// reply landed on its 0.7-1.1 s sentence pause.
+interface PauseOption {
+  time: number;
+  length: number; // 0 when unmatched (the estimate)
+}
+
 function timeSentences(text: string, duration: number, pauses: number[][]): Sentence[] | null {
   const sentences: Sentence[] = [];
   const segmenter = new Intl.Segmenter(undefined, { granularity: 'sentence' });
@@ -178,33 +188,46 @@ function timeSentences(text: string, duration: number, pauses: number[][]): Sent
   const total = weights.reduce((a, b) => a + b, 0);
   const rate = duration / total;
   if (!(rate >= SEEK_RATE_MIN && rate <= SEEK_RATE_MAX)) return null;
-  const phraseEnds = pauses.filter(([start, end]) => end - start >= SEEK_PAUSE_MIN_S).map(([, end]) => end);
-  let anchorTime = 0;
-  let anchorWeight = 0;
-  let localRate = rate;
-  let done = 0;
-  sentences.forEach((sentence, i) => {
-    if (i > 0) {
-      const estimate = anchorTime + (done - anchorWeight) * localRate;
-      let best: number | null = null;
-      for (const end of phraseEnds) {
-        if (end > anchorTime && (best === null || Math.abs(end - estimate) < Math.abs(best - estimate))) best = end;
-      }
-      const window = Math.max(1.5, 0.2 * (estimate - anchorTime));
-      if (best !== null && Math.abs(best - estimate) <= window) {
-        sentence.time = Math.max(0, best - PHRASE_LEAD_IN_S);
-        anchorTime = best;
-        anchorWeight = done;
-        const left = total - done;
-        if (left > 0) localRate = Math.min(2 * rate, Math.max(0.5 * rate, (duration - best) / left));
-      } else {
-        sentence.time = estimate;
-      }
-      // Never at the very end: that would end the clip (and close the player)
-      sentence.time = Math.min(sentence.time, Math.max(0, duration - 0.5));
-    }
-    done += weights[i];
+  const before: number[] = []; // text weight before each sentence
+  weights.reduce((sum, weight) => (before.push(sum), sum + weight), 0);
+  const usable = pauses.filter(([start, end]) => end - start >= SEEK_PAUSE_MIN_S);
+
+  const options: PauseOption[][] = before.map((weight, i) => {
+    const estimate = weight * rate;
+    if (i === 0) return [{ time: 0, length: 0 }];
+    const reach = Math.max(2.5, 0.15 * estimate);
+    const near = usable.filter(([, end]) => Math.abs(end - estimate) <= reach).map(([start, end]) => ({ time: end, length: end - start }));
+    return [{ time: estimate, length: 0 }, ...near];
   });
+  // cost[i][k]: best total cost with sentence i starting at options[i][k]
+  const cost = options.map((list) => list.map(() => Infinity));
+  const from = options.map((list) => list.map(() => -1));
+  cost[0][0] = 0;
+  for (let i = 1; i < options.length; i++) {
+    const expected = (before[i] - before[i - 1]) * rate;
+    options[i].forEach((option, k) => {
+      options[i - 1].forEach((previous, kk) => {
+        if (cost[i - 1][kk] === Infinity || option.time <= previous.time + 0.3) return;
+        const pace = (Math.abs(option.time - previous.time - expected) / Math.max(1, expected)) * 2;
+        const fit = option.length ? -0.5 * Math.min(1, option.length) : 1.2;
+        const total = cost[i - 1][kk] + pace + fit;
+        if (total < cost[i][k]) {
+          cost[i][k] = total;
+          from[i][k] = kk;
+        }
+      });
+    });
+  }
+  let k = cost[cost.length - 1].reduce((bestK, value, kk, list) => (value < list[bestK] ? kk : bestK), 0);
+  if (cost[cost.length - 1][k] === Infinity) return null;
+  for (let i = options.length - 1; i >= 0; i--) {
+    const option = options[i][k];
+    // Matched: just before the voice resumes. Never at the very end (that
+    // would end the clip and close the player).
+    const time = option.length ? option.time - PHRASE_LEAD_IN_S : option.time;
+    sentences[i].time = Math.max(0, Math.min(time, duration - 0.5));
+    k = from[i][k];
+  }
   return sentences;
 }
 

@@ -922,3 +922,34 @@ test('text seeking never jumps to the very end, and Alt+drag selection is not a 
   altClick(app, holder.querySelector('p'));
   assert.equal(audio.currentTime, 0.3);
 });
+
+test('each sentence gets its own pause, even with a comma pause nearby (seen live)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { holder, button, at } = addReply(app, '<p>Alpha beta gamma delta epsilon. Zeta eta theta, iota kappa lambda. Omicron pi rho sigma tau.</p>');
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration: 9 });
+  // sentence pauses end at 3.2 and 6.1; a comma pause ends at 4.6
+  await app.send('PAUSES', 'ra-1', { pauses: [[2.4, 3.2], [4.3, 4.6], [5.3, 6.1]] });
+  const text = holder.querySelector('p').firstChild;
+  at(text, text.data.indexOf('Zeta'));
+  altClick(app, holder.querySelector('p'));
+  assert.ok(Math.abs(audio.currentTime - 3.15) < 0.01, `second sentence: ${audio.currentTime}`);
+  at(text, text.data.indexOf('Omicron'));
+  altClick(app, holder.querySelector('p'));
+  assert.ok(Math.abs(audio.currentTime - 6.05) < 0.01, `third sentence: ${audio.currentTime}`);
+});
+
+test('the pace of the text decides between pauses, not only their length', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { holder, button, at } = addReply(app, '<p>Alpha beta gamma delta. Epsilon zeta eta theta.</p>');
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration: 4 });
+  // the boundary is expected near 2 s: its pause ends there; a longer pause ends at 3.3
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.7, 2.05], [2.3, 3.3]] });
+  const text = holder.querySelector('p').firstChild;
+  at(text, text.data.indexOf('Epsilon'));
+  altClick(app, holder.querySelector('p'));
+  assert.ok(Math.abs(audio.currentTime - 2.0) < 0.01, `${audio.currentTime}`);
+});
