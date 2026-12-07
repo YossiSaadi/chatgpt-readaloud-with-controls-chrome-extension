@@ -19,6 +19,7 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 
 - **Play/Pause**: Large, prominent button with visual state changes
 - **Skip Controls**: -10/+10 second buttons for precise navigation
+- **Follow along**: the sentence being read is highlighted and the page scrolls to keep it in view (scroll yourself to pause following; a "Back to reading" chip jumps back). Alt+click (Option+click on Mac) a sentence to play from there, or step by sentence with ⏮/⏭ and Shift+←/→. Off for replies with code, tables or math; a toggle turns it off
 - **Speed Control**: 0.25x–3x, opened by hover, click, tap or keyboard; remembered for the next clip
 - **Progress Bar**: Click-to-seek with real-time position updates
 - **Volume Control**: Native slider with mute toggle button
@@ -320,27 +321,40 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 
 ## 📝 **Changelog**
 
-### v1.6.0 (Latest)
+### v1.7.0 (Latest)
+
+- Follow along now scrolls the page to keep the sentence being read in view. Scroll yourself and following pauses; a "Back to reading" chip appears in the player to jump back to the spoken sentence.
+- Step by sentence: the media Previous/Next keys (⏮/⏭) and <kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> on the progress bar move to the previous/next sentence while Follow along has a seek map, and skip ±10 seconds otherwise.
+- The Follow along toggle now shows when it can't work, and why — while the clip is still loading, or on a reply with code, tables or math — instead of looking on when it does nothing.
+- Follow along keeps up after you switch chats and come back: the highlight and seek-by-text return once the reply is on screen again.
+- The player fits narrow windows and 200% zoom — the pill shrinks and wraps, and a player you dragged can no longer open off-screen after the window shrinks.
+- Keyboard and screen-reader improvements: the mini player unfolds when you Tab into it, focus returns to where you were after the player closes or a clip ends, and the player is readable in high-contrast (forced-colors) mode.
+- Clearer errors: a clip that fails to decode now shows an error (and recovers on the download-complete clip) instead of staying on "Calculating…".
+- Switching chats while a clip is still downloading is told apart from ChatGPT's own Stop more reliably, so the audio keeps playing when you only changed conversations.
+- A fresh new extension icon.
+- Smaller download: the README preview image is no longer shipped inside the extension package.
+
+### v1.6.0
 
 - Audio keeps playing when you switch chats while a clip is still downloading (ChatGPT's own Stop still stops it).
-- Seek by text: Alt+click (Option+click on Mac) a sentence in the reply being read to play from there, and follow along as the current sentence is highlighted and the page scrolls to keep it in view. While Alt/Option is held, the sentence under the pointer is previewed. Off for replies with code, tables or math, where the spoken words differ too much from the text. A Follow along toggle in the player (on by default) turns it all off.
+- Seek by text: Alt+click (Option+click on Mac) a sentence in the reply being read to play from there, and follow along as the current sentence is highlighted. While Alt/Option is held, the sentence under the pointer is previewed. Off for replies with code, tables or math, where the spoken words differ too much from the text. A Follow along toggle in the player (on by default) turns it all off.
 - Smarter skipping: −10 / +10 land at the start of a phrase (found from the pauses in the audio) instead of mid-word.
 - Audio starts right away: playback begins as the audio arrives, instead of after the whole clip has downloaded (seeking and download unlock once it has).
 - Autoplay switch in the player: the next reply plays when a clip ends.
 - A new sleek player: a slim pill with a progress ring around play. Left alone for 1.5 seconds it folds to a mini player (play, time, Autoplay, close) and grows back on hover or keyboard focus. Drag it by its background.
-- The player closes by itself when a clip ends, hides fully from keyboard and screen readers when closed, and never moves your focus during continuous listening.
+- The player closes by itself when a clip ends, hides fully from keyboard and screen readers when closed, and never moves your focus during Autoplay.
 - Play/pause pressed while a clip loads now pauses it when it arrives.
 - Settings can't be reset by accident (only the setting you change is saved).
-- Continuous listening only follows ChatGPT's own Read aloud (never a Copy or feedback button), works if Read aloud moves into the "More actions" menu, survives ChatGPT re-drawing the page, and says so if the next reply can't start.
+- Autoplay only follows ChatGPT's own Read aloud (never a Copy or feedback button), works if Read aloud moves into the "More actions" menu, survives ChatGPT re-drawing the page, and says so if the next reply can't start.
 - Replay works when Read aloud is a menu item too.
 - A shortcut can no longer act in two ChatGPT tabs at once.
 - The player's styles can no longer touch ChatGPT's own buttons; progress and controls stay left-to-right in Hebrew, Arabic and Persian; the speed menu opens upward near the bottom of the window; the player closes with Escape; better contrast on the light theme.
 - Diagnostics: warnings in the page console when ChatGPT changes something the extension relies on; verbose logs with `localStorage['chatgpt-read-aloud-controls:debug'] = '1'`.
-- **Continuous listening**: turn on the Autoplay switch in the player and, when a reply finishes, the next reply starts by itself — a long chat plays like an audiobook. Off by default; your choice is remembered.
+- **Autoplay**: turn on the Autoplay switch in the player and, when a reply finishes, the next reply starts by itself — a long chat plays like an audiobook. Off by default; your choice is remembered.
 - Speed and volume (and mute) are remembered for the next clip.
 - Faster speeds: 2.5x and 3x.
 - Read aloud on a message whose audio was dropped from memory (after about 48 MB of clips) now says to reload the page, instead of silently playing nothing.
-- The player speaks your language: every label, tooltip and screen-reader text is translated into all 52 store languages.
+- The player is in your browser's language: every label, tooltip and screen-reader text is translated into all 52 store languages.
 - Accessibility: the speed menu opens by click, tap or keyboard (arrow keys, Enter, Escape); the progress bar responds to arrow keys, Page Up/Down, Home and End and tells screen readers the current time; the time no longer chatters to screen readers.
 - Better contrast for the time and icons on ChatGPT's light theme.
 - Drag the player by touch.
@@ -407,7 +421,7 @@ We welcome contributions!
 1. Bump `version` in both `manifest.json` and `package.json` (a test checks they match).
 2. Update the changelog here, "What's New" in `chrome-web-store-summary.md`, and the version in `privacy.md`.
 3. `pnpm test && pnpm type-check && pnpm lint`, then `pnpm build:zip` (strips the dev `key` from the manifest).
-4. After a smoke test in a fresh ChatGPT tab (Read aloud, replay, shortcuts, continuous listening, download), upload the zip to the Chrome Web Store and Edge Add-ons.
+4. After a smoke test in a fresh ChatGPT tab (Read aloud, replay, shortcuts, Autoplay, download, auto-scroll with the "Back to reading" chip, the Follow along unavailable/loading states, sentence stepping with ⏮/⏭ and Shift+←/→, a narrow window / 200% zoom, Tab-to-unfold the mini player), upload the zip to the Chrome Web Store and Edge Add-ons.
 5. Tag the release commit: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
 If ChatGPT changes its page, the extension warns in the page console (`[ChatGPT Read Aloud Controls] …`). For verbose logs run `localStorage['chatgpt-read-aloud-controls:debug'] = '1'` in the console and reload.
