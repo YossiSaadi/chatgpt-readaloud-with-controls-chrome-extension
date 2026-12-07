@@ -2068,6 +2068,8 @@ class ChatGPTReadAloudController {
   // reading position back into view, then hide the chip. Never moves focus off
   // the page (focus stays within the player).
   private resumeReading(): void {
+    // The click is the user's choice: an earlier selection must not re-hold
+    this.lastSelectionChangeAt = 0;
     this.autoScrollSuspendedUntil = 0;
     this.autoScrollHeld = false;
     const map = this.seekMap;
@@ -3370,7 +3372,17 @@ class ChatGPTReadAloudController {
         padding: 0;
         border: none;
         background: none;
-        cursor: pointer;
+        /* The line must not widen the pill (its content would add to the row's
+           intrinsic width) nor be a click/drag target outside the visible chip */
+        contain: inline-size;
+        pointer-events: none;
+        outline: none;
+      }
+      /* Below 600px the progress row is order 1 too: keep the chip under it */
+      @media (max-width: 600px) {
+        #custom-chatgpt-audio-player .back-to-reading {
+          order: 2;
+        }
       }
       /* Folded (mini): the chip hides with the rest of the second line; it
          reappears when the pill unfolds on hover/focus (owner 2026-12-07). */
@@ -3394,9 +3406,19 @@ class ChatGPTReadAloudController {
         font-size: 12px;
         font-weight: 600;
         line-height: 1.3;
+        pointer-events: auto;
+        cursor: pointer;
       }
       #custom-chatgpt-audio-player .back-to-reading:hover .back-to-reading-pill {
         background: rgba(16, 163, 127, 0.34);
+      }
+      /* Keyboard focus ring on the visible chip, not the full-width line */
+      #custom-chatgpt-audio-player .back-to-reading:focus-visible {
+        outline: none;
+      }
+      #custom-chatgpt-audio-player .back-to-reading:focus-visible .back-to-reading-pill {
+        outline: 2px solid #34d399;
+        outline-offset: 2px;
       }
       #custom-chatgpt-audio-player .back-to-reading svg {
         flex: none;

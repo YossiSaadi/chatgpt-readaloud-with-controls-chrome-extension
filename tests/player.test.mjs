@@ -958,6 +958,19 @@ test('the forced-colors rules come after the base styles so they win', async (t)
   assert.ok(firstFollowOn < forcedStart, 'the base Follow-on rule precedes the forced-colors block');
 });
 
+test('the Back to reading line neither widens the pill nor takes clicks outside the visible chip', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const css = [...app.window.document.querySelectorAll('style')].map((s) => s.textContent).join('\n');
+  // Rule bodies by selector (layout itself needs a real browser: verified in headless Chrome)
+  const rule = (selector) => css.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+  const line = rule('#custom-chatgpt-audio-player .back-to-reading');
+  assert.match(line, /contain:\s*inline-size/, 'the full-width line adds no intrinsic width');
+  assert.match(line, /pointer-events:\s*none/, 'the blank part of the line is not a click or drag target');
+  assert.match(rule('#custom-chatgpt-audio-player .back-to-reading-pill'), /pointer-events:\s*auto/, 'the visible chip is clickable');
+  assert.match(rule('#custom-chatgpt-audio-player .back-to-reading:focus-visible .back-to-reading-pill'), /outline:\s*2px/, 'focus ring on the chip');
+});
+
 test('a mouse close of a keyboard-opened clip restores focus without scrolling', async (t) => {
   const app = await loadPlayer();
   t.after(app.close);
