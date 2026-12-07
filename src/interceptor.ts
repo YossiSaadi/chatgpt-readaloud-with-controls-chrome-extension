@@ -429,23 +429,30 @@ function findPauses(samples: Float32Array, rate: number): number[][] {
 }
 
 async function reportPauses(requestId: string, blob: Blob): Promise<void> {
+  // Always report once, even when there are no pauses: an empty list tells the
+  // player "pauses are known, there just aren't any" so the Follow button stops
+  // waiting on "loading" (RT-84). Skips then move exactly 10 seconds.
+  let pauses: number[][] = [];
   try {
-    let pauses = pausesByClip.get(blob);
-    if (!pauses) {
-      if (typeof OfflineAudioContext === 'undefined') return;
+    const cached = pausesByClip.get(blob);
+    if (cached) {
+      pauses = cached;
+    } else if (typeof OfflineAudioContext !== 'undefined') {
       const decoded = await new OfflineAudioContext(1, 1, PAUSE_SAMPLE_RATE).decodeAudioData(await blob.arrayBuffer());
       pauses = findPauses(decoded.getChannelData(0), decoded.sampleRate);
       pausesByClip.set(blob, pauses);
     }
-    if (requestId === latestRequestId) postToContentScript('PAUSES', requestId, { pauses });
+    // else: no decoder in this browser — report no pauses
   } catch {
-    // Optional: skips then move exactly 10 seconds. One line, once, so a
-    // changed codec or a missing decoder is visible without spamming.
+    // A changed codec or missing decoder: one line, once, so it's visible
+    // without spamming. Fall through and report no pauses.
     if (!warnedPauseDecode) {
       warnedPauseDecode = true;
       warn('could not analyse the clip for pauses; skips will move exactly 10 seconds');
     }
+    pauses = [];
   }
+  if (requestId === latestRequestId) postToContentScript('PAUSES', requestId, { pauses });
 }
 
 // The download failed or was cancelled: stop a stream that's still playing

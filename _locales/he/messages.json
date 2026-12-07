@@ -145,7 +145,7 @@
     "description": "Player UI. English: Keep playing the next replies"
   },
   "pContinuousStopped": {
-    "message": "לא ניתן היה להתחיל את התשובה הבאה. ההפעלה האוטומטית הופסקה.",
+    "message": "לא ניתן היה להתחיל את התשובה הבאה. הניגון האוטומטי הופסק.",
     "description": "Player UI. English: Couldn't start the next reply. Autoplay stopped."
   },
   "pAutoplay": {
@@ -170,7 +170,7 @@
     "description": "Player UI. English: Not available for this reply"
   },
   "pFollowNotLoaded": {
-    "message": "זמין לאחר טעינת השמע",
+    "message": "זמין לאחר טעינת האודיו",
     "description": "Player UI. English: Available once the audio has loaded"
   },
   "pFollowCoach": {

@@ -1014,12 +1014,21 @@ test('RT-92: an unsupported UI language falls back to English strings with lang=
   assert.equal(app.$('.play-pause-button').getAttribute('aria-label'), 'Play', 'English strings');
 });
 
-test('RT-92: an RTL locale sets dir="rtl" from @@bidi_dir', async (t) => {
-  const ar = { pPlay: 'تشغيل', langTag: 'ar', '@@bidi_dir': 'rtl' };
-  const app = await loadPlayer({ uiLanguage: 'ar', getMessage: (k) => ar[k] ?? '' });
+test('RT-92: direction follows langTag, even when @@bidi_dir disagrees', async (t) => {
+  // dir is derived from the tag of the strings actually shown (langTag = ar),
+  // not @@bidi_dir — which tracks the raw UI language and here wrongly says ltr.
+  const ar = { pPlay: 'تشغيل', langTag: 'ar', '@@bidi_dir': 'ltr' };
+  const app = await loadPlayer({ uiLanguage: 'en', getMessage: (k) => ar[k] ?? '' });
   t.after(app.close);
   assert.equal(app.player().getAttribute('lang'), 'ar');
-  assert.equal(app.player().getAttribute('dir'), 'rtl', 'direction from @@bidi_dir');
+  assert.equal(app.player().getAttribute('dir'), 'rtl', 'rtl from the ar langTag');
+});
+
+test('RT-92: an LTR locale (and the English fallback) set dir="ltr"', async (t) => {
+  const app = await loadPlayer({ getMessage: () => '' });
+  t.after(app.close);
+  assert.equal(app.player().getAttribute('lang'), 'en');
+  assert.equal(app.player().getAttribute('dir'), 'ltr');
 });
 
 test('the volume popover flips below the button when there is no room above', async (t) => {
@@ -1820,6 +1829,8 @@ test('RT-72: the one-time coach mark shows the first time Follow along is availa
     'New: the sentence being read is now highlighted as you listen.',
     'coach mark shown once',
   );
+  // It must actually be on screen, not folded away, to count as shown
+  assert.ok(!app.player().classList.contains('mini'), 'player is unfolded so the coach is visible');
   assert.equal(JSON.parse(app.window.localStorage.getItem('chatgpt-read-aloud-controls:coach')).follow, true, 'remembered');
 
   const app2 = await loadPlayer();
@@ -1885,40 +1896,58 @@ test('RT-75: holding Option while typing in the composer does not preview', asyn
   assert.equal(app.window.CSS.highlights.has('chatgpt-ra-preview'), false, 'no preview while the composer has focus');
 });
 
-test('RT-91: alignment is refused when too few sentence boundaries land on a pause (confidence gate)', async (t) => {
+test('RT-91: the alignment match ratio no longer refuses a map (log-only gate)', async (t) => {
+  // Five sentences with a pause at only one boundary: the old confidence gate
+  // refused this, but the DP almost always picks some pause, so the ratio
+  // dropped accurate maps and caught no bad ones — it is now logged, not used.
+  const app = await loadPlayer();
+  t.after(app.close);
   const sentence = 'Alpha beta gamma delta.';
-  const reply = `<p>${[sentence, sentence, sentence, sentence, sentence].join(' ')}</p>`;
-  const full = [[1.6, 2.0], [3.6, 4.0], [5.6, 6.0], [7.6, 8.0]]; // a pause at every boundary
-  const sparse = [[3.6, 4.0]]; // only one boundary has a pause
+  const { holder, button, at } = addReply(app, `<p>${[sentence, sentence, sentence, sentence, sentence].join(' ')}</p>`);
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration: 10 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[3.6, 4.0]] }); // just one interior pause
+  audio.currentTime = 5;
+  const p = holder.querySelector('p').firstChild;
+  at(p, p.data.indexOf('delta. Alpha') + 8); // inside the 2nd sentence
+  altClick(app, holder.querySelector('p'));
+  assert.notEqual(audio.currentTime, 5, 'a sparse-pause reply still gets a map');
+});
 
-  for (const [pauses, expectSeek] of [[full, true], [sparse, false]]) {
+test('RT-91: a number/URL-heavy reply is refused by text, ordinary prose keeps its map', async (t) => {
+  for (const [html, target, expectSeek] of [
+    ['<p>Tea began in ancient China. It spread west much later.</p>', 'spread', true],
+    ['<p>See https://example.com/a/b/c now. Totals 12345 67890 24680 13579 here.</p>', 'Totals', false],
+  ]) {
     const app = await loadPlayer();
-    const { holder, button, at } = addReply(app, reply);
+    const { holder, button, at } = addReply(app, html);
     button.click();
-    const audio = await app.loadClip('ra-1', { duration: 10 });
-    await app.send('PAUSES', 'ra-1', { pauses });
-    audio.currentTime = 5;
-    const p = holder.querySelector('p').firstChild;
-    at(p, p.data.indexOf('delta. Alpha') + 8); // inside the 2nd sentence
+    const audio = await app.loadClip('ra-1', { duration: 4 });
+    await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+    audio.currentTime = 1;
+    const text = holder.querySelector('p').firstChild;
+    at(text, text.data.indexOf(target));
     altClick(app, holder.querySelector('p'));
-    if (expectSeek) assert.notEqual(audio.currentTime, 5, 'a well-aligned reply seeks');
-    else assert.equal(audio.currentTime, 5, 'a poorly-aligned reply refuses the map');
+    if (expectSeek) assert.notEqual(audio.currentTime, 1, `prose seeks: ${html}`);
+    else assert.equal(audio.currentTime, 1, `number/URL-heavy refused: ${html}`);
     app.close();
   }
 });
 
-test('RT-91: non-ASCII digits weigh like ASCII digits (\\p{Nd}), so a digit-heavy reply still aligns', async (t) => {
-  // With the old /[0-9]/ test these Arabic-Indic digits weighed 0.2 each, so the
-  // reply looked far too short for its duration and got no map.
+test('RT-91: non-ASCII digits weigh like ASCII digits (\\p{Nd})', async (t) => {
+  // These Arabic-Indic digits are ~25% of the spoken weight — just under the
+  // number-heavy refusal. With the old /[0-9]/ test they weighed 0.2 each, so
+  // the reply's total shrank and the digit share crossed the threshold, wrongly
+  // refusing the map. With \p{Nd} they weigh 2 and the reply keeps its map.
   const app = await loadPlayer();
   t.after(app.close);
-  const { holder, button, at } = addReply(app, '<p>Count ٥٥٥٥٥٥٥٥٥٥ here. Count ٥٥٥٥٥٥٥٥٥٥ there.</p>');
+  const { holder, button, at } = addReply(app, '<p>The report at ٣٣٣٣ went well today. We expect ٤٤٤٤ more quite soon.</p>');
   button.click();
-  const audio = await app.loadClip('ra-1', { duration: 5 });
-  await app.send('PAUSES', 'ra-1', { pauses: [[2.1, 2.5]] });
+  const audio = await app.loadClip('ra-1', { duration: 6 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[2.8, 3.1]] });
   audio.currentTime = 0;
   const text = holder.querySelector('p').firstChild;
-  at(text, text.data.indexOf('there'));
+  at(text, text.data.indexOf('more'));
   altClick(app, holder.querySelector('p'));
   assert.ok(audio.currentTime > 2, `the second sentence seeks past the pause: ${audio.currentTime}`);
 });
@@ -1939,4 +1968,103 @@ test('RT-91: the alignment is not recomputed when the inputs are unchanged (mark
   follow.click(); // off
   follow.click(); // on again: rebuilds from the same inputs
   assert.equal(segCount, 1, 'toggling Follow along reuses the cached alignment');
+});
+
+// ---- PR 4 review fixes (Fable 5.2) ------------------------------------------
+
+test('RT-84: empty PAUSES means "no pauses" -> the Follow button goes unavailable', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { button } = addReply(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  button.click();
+  await app.loadClip('ra-1', { duration: 4 });
+  await app.send('PAUSES', 'ra-1', { pauses: [] }); // the interceptor found none
+  assert.equal(app.$('.follow-button').dataset.state, 'unavailable');
+  assert.match(app.$('.follow-button').getAttribute('title'), /Not available for this reply/);
+});
+
+test('RT-84: when no PAUSES ever arrives, the Follow button times out of "loading"', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { button } = addReply(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  button.click();
+  await app.loadClip('ra-1', { duration: 4 }); // loaded, but PAUSES never sent
+  assert.equal(app.$('.follow-button').dataset.state, 'loading', 'waits briefly for pauses');
+  await tick(3200); // past the PAUSES timeout; the poll flips it
+  assert.equal(app.$('.follow-button').dataset.state, 'unavailable', 'gives up waiting');
+});
+
+test('RT-84: the Follow button keeps a stable aria-label; the note lives in a separate status', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { button } = addReply(app, '<p>Here is code. It runs fast.</p><pre>x = 1</pre>');
+  button.click();
+  await app.loadClip('ra-1', { duration: 3 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+  const follow = app.$('.follow-button');
+  assert.equal(follow.dataset.state, 'unavailable');
+  // aria-label is the stable base string (no state note appended)
+  assert.equal(follow.getAttribute('aria-label'), 'Follow along: highlight the sentence being read, Alt+click a sentence to jump to it');
+  // the note is in the title and a separate describedby status, not read twice
+  assert.match(follow.getAttribute('title'), /Not available for this reply$/);
+  const status = app.$('#chatgpt-ra-follow-status');
+  assert.notEqual(status.parentElement, follow, 'status lives outside the button');
+  assert.equal(status.hasAttribute('aria-live'), false, 'no aria-live inside the control');
+  assert.equal(status.textContent, 'Not available for this reply');
+});
+
+test('RT-73/#6: a genuine text change (same id) invalidates the cached alignment', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const html1 = '<p>Tea began in ancient China. It spread west much later.</p>';
+  const { holder, button } = addReply(app, html1);
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration: 4 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+  audio.currentTime = 0;
+  await tick(150);
+  assert.match(app.window.CSS.highlights.get('chatgpt-ra-sentence').range.toString(), /Tea began/);
+  // ChatGPT re-renders the same message with different text
+  remount(app, holder, '<p>Coffee came from Ethiopia first. Traders carried it north.</p>');
+  await tick(1500); // the settling retries lapse, then the map is rebuilt from the new text
+  assert.match(
+    app.window.CSS.highlights.get('chatgpt-ra-sentence').range.toString(),
+    /Coffee came from Ethiopia/,
+    'the highlight follows the new text',
+  );
+});
+
+test('RT-75: holding Option in a contenteditable composer does not preview', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { holder, button, at } = addReply(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  const ce = app.window.document.createElement('div');
+  ce.setAttribute('contenteditable', 'true');
+  app.window.document.body.appendChild(ce);
+  button.click();
+  await app.loadClip('ra-1', { duration: 4 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+  const text = holder.querySelector('p').firstChild;
+  at(text, text.data.indexOf('spread'));
+  const doc = app.window.document;
+  ce.focus();
+  doc.dispatchEvent(new app.window.MouseEvent('mousemove', { altKey: true, clientX: 5, clientY: 5 }));
+  doc.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'Alt' }));
+  await tick(220);
+  assert.equal(app.window.CSS.highlights.has('chatgpt-ra-preview'), false, 'no preview while editing');
+});
+
+test('RT-75: Cmd+Option (metaKey) click passes through to ChatGPT instead of seeking', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { holder, button, at } = addReply(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration: 4 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+  audio.currentTime = 1;
+  at(holder.querySelector('p').firstChild, 40);
+  const event = new app.window.MouseEvent('click', { bubbles: true, cancelable: true, altKey: true, metaKey: true });
+  holder.querySelector('p').dispatchEvent(event);
+  assert.equal(audio.currentTime, 1, 'Cmd+Option+click does not seek');
+  assert.equal(event.defaultPrevented, false, 'the click is left for ChatGPT');
 });

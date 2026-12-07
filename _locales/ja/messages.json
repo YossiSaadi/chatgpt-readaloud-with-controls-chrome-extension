@@ -145,7 +145,7 @@
     "description": "Player UI. English: Keep playing the next replies"
   },
   "pContinuousStopped": {
-    "message": "次の返信を開始できませんでした。自動再生を停止しました。",
+    "message": "次の回答を開始できませんでした。自動再生を停止しました。",
     "description": "Player UI. English: Couldn't start the next reply. Autoplay stopped."
   },
   "pAutoplay": {
@@ -166,7 +166,7 @@
     }
   },
   "pFollowUnavailable": {
-    "message": "この返信では利用できません",
+    "message": "この回答では利用できません",
     "description": "Player UI. English: Not available for this reply"
   },
   "pFollowNotLoaded": {
