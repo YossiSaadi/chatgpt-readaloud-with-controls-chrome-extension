@@ -157,13 +157,17 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "Követés: kiemeli a felolvasott mondatot, $arg1$+kattintson egy mondatra az odaugráshoz",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "message": "Követés: kiemeli a felolvasott mondatot és odagörget, $arg1$+kattintson egy mondatra az odaugráshoz",
+    "description": "Player UI. English: Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it",
     "placeholders": {
       "arg1": {
         "content": "$1"
       }
     }
+  },
+  "pBackToReading": {
+    "message": "Vissza az olvasáshoz",
+    "description": "Player UI. English: Back to reading"
   },
   "pFollowUnavailable": {
     "message": "Ehhez a válaszhoz nem érhető el",
@@ -174,8 +178,12 @@
     "description": "Player UI. English: Available once the audio has loaded"
   },
   "pFollowCoach": {
-    "message": "Új: a felolvasott mondat mostantól hallgatás közben kiemelve jelenik meg.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
+    "message": "Új: a felolvasott mondat kiemelődik, és az oldal vele együtt görget, miközben hallgatod.",
+    "description": "Player UI. English: New: the sentence being read is highlighted and the page scrolls to follow it as you listen."
+  },
+  "pFollowPaused": {
+    "message": "Követés szüneteltetve",
+    "description": "Player UI. English: Following paused"
   },
   "langTag": {
     "message": "hu",

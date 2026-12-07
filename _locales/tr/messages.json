@@ -157,13 +157,17 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "Takip et: okunan cümleyi vurgular, bir cümleye gitmek için $arg1$+tıklayın",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "message": "Takip et: okunan cümleyi vurgular ve ona kaydırır, bir cümleye gitmek için $arg1$+tıklayın",
+    "description": "Player UI. English: Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it",
     "placeholders": {
       "arg1": {
         "content": "$1"
       }
     }
+  },
+  "pBackToReading": {
+    "message": "Okumaya dön",
+    "description": "Player UI. English: Back to reading"
   },
   "pFollowUnavailable": {
     "message": "Bu yanıt için kullanılamıyor",
@@ -174,8 +178,12 @@
     "description": "Player UI. English: Available once the audio has loaded"
   },
   "pFollowCoach": {
-    "message": "Yeni: okunan cümle artık siz dinlerken vurgulanıyor.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
+    "message": "Yeni: okunan cümle vurgulanır ve siz dinlerken sayfa onunla birlikte kaydırılır.",
+    "description": "Player UI. English: New: the sentence being read is highlighted and the page scrolls to follow it as you listen."
+  },
+  "pFollowPaused": {
+    "message": "Takip duraklatıldı",
+    "description": "Player UI. English: Following paused"
   },
   "langTag": {
     "message": "tr",

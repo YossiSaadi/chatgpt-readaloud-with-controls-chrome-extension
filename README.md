@@ -91,7 +91,7 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 
 - **Play/Pause Button**: Round button with a progress ring while it plays
 - **Skip Backward / Forward (10)**: About 10 seconds, landing at the start of a phrase
-- **Seek by text (Follow along)**: Alt+click (Option+click on Mac) a sentence in the reply being read to play from there; hold Alt/Option to preview which sentence a click would play; the sentence being read is highlighted. The Follow along toggle (on by default) turns it off. Available once the clip has loaded, and not for replies with code, tables or math
+- **Seek by text (Follow along)**: Alt+click (Option+click on Mac) a sentence in the reply being read to play from there; hold Alt/Option to preview which sentence a click would play; the sentence being read is highlighted and the page scrolls to keep it in view (scroll yourself to pause following — a "Back to reading" chip brings you back). The Follow along toggle (on by default) turns it off. Available once the clip has loaded, and not for replies with code, tables or math
 - **Mini player**: Left alone for 1.5 seconds the player folds to play, time, Autoplay and close; hover it (or Tab into it) to unfold
 
 #### **Speed Control**
@@ -122,7 +122,7 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 - **Work from any tab**: shortcuts reach the ChatGPT tab that's playing, even while you're in another tab
 - **Work from any app**: open `chrome://extensions/shortcuts` (Edge: `edge://extensions/shortcuts`) and set a shortcut's scope to **Global**. A Global shortcut is taken from every other app, so pick a combination you don't use elsewhere. Global shortcuts aren't available on ChromeOS
 - **Change keys** on the same page. If a default key is already used by another extension, Chrome leaves it unassigned — pick your own there
-- **Media keys**: ⏯ plays/pauses, ⏮/⏭ skip 10 seconds — on keyboards, headsets, macOS Now Playing and the Windows media overlay
+- **Media keys**: ⏯ plays/pauses; ⏮/⏭ step to the previous/next sentence while Follow along has a seek map, otherwise skip ±10 seconds (Shift+←/→ on the progress slider do the same) — on keyboards, headsets, macOS Now Playing and the Windows media overlay
 - After updating, reload any ChatGPT tab that was already open
 
 #### **Close Control**
@@ -211,7 +211,7 @@ Wakes when a keyboard shortcut is pressed, or when the player asks which keys ar
 - **ChatGPTReadAloudController**: Main class managing the entire player lifecycle
 - **Player UI**: Creates and manages the floating, draggable player
 - **Audio Binding**: Binds playback controls to the interceptor's audio element
-- **Shortcuts & Media Session**: Handles shortcut commands from the worker, and registers media-key handlers (⏮/⏭ skip 10s) with a neutral title so the OS never shows the conversation's title
+- **Shortcuts & Media Session**: Handles shortcut commands from the worker, and registers media-key handlers (⏮/⏭ step by sentence with a seek map, else skip 10s) with a neutral title so the OS never shows the conversation's title
 - **State Management**: Comprehensive state tracking, cleanup, and blob-URL lifecycle
 
 #### **Key Classes and Methods**
@@ -323,7 +323,7 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 ### v1.6.0 (Latest)
 
 - Audio keeps playing when you switch chats while a clip is still downloading (ChatGPT's own Stop still stops it).
-- Seek by text: Alt+click (Option+click on Mac) a sentence in the reply being read to play from there, and follow along as the current sentence is highlighted. While Alt/Option is held, the sentence under the pointer is previewed. Off for replies with code, tables or math, where the spoken words differ too much from the text. A Follow along toggle in the player (on by default) turns it all off.
+- Seek by text: Alt+click (Option+click on Mac) a sentence in the reply being read to play from there, and follow along as the current sentence is highlighted and the page scrolls to keep it in view. While Alt/Option is held, the sentence under the pointer is previewed. Off for replies with code, tables or math, where the spoken words differ too much from the text. A Follow along toggle in the player (on by default) turns it all off.
 - Smarter skipping: −10 / +10 land at the start of a phrase (found from the pauses in the audio) instead of mid-word.
 - Audio starts right away: playback begins as the audio arrives, instead of after the whole clip has downloaded (seeking and download unlock once it has).
 - Autoplay switch in the player: the next reply plays when a clip ends.
@@ -351,7 +351,7 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 
 - Keyboard shortcuts (on Mac, Ctrl instead of Alt): rewind 10s <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd>, play/pause <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd>, forward 10s <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>. They work from any tab, and from any app when set to Global.
 - While a clip loads, the player shows a tip with your actual shortcut keys (or the media keys), drawn as keycaps.
-- Media keys and headset buttons control the player (⏮/⏭ skip 10 seconds).
+- Media keys and headset buttons control the player (⏮/⏭ step by sentence when Follow along has a seek map, otherwise skip ±10 seconds).
 - Privacy: the system's Now Playing shows "ChatGPT Read Aloud" instead of your conversation's title.
 - Reliability: closing the player while a clip is loading now cancels it; long clips no longer show a false "timed out" error; ChatGPT's own Stop closes the player quietly; when read-alouds start close together, the latest one always plays.
 - Audio keeps playing when you switch conversations.

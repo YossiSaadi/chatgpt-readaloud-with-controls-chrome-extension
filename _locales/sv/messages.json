@@ -157,13 +157,17 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "Följ med: markerar meningen som läses, $arg1$+klicka på en mening för att hoppa dit",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "message": "Följ med: markerar meningen som läses och rullar till den, $arg1$+klicka på en mening för att hoppa dit",
+    "description": "Player UI. English: Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it",
     "placeholders": {
       "arg1": {
         "content": "$1"
       }
     }
+  },
+  "pBackToReading": {
+    "message": "Tillbaka till läsningen",
+    "description": "Player UI. English: Back to reading"
   },
   "pFollowUnavailable": {
     "message": "Inte tillgängligt för det här svaret",
@@ -174,8 +178,12 @@
     "description": "Player UI. English: Available once the audio has loaded"
   },
   "pFollowCoach": {
-    "message": "Nytt: meningen som läses upp markeras nu medan du lyssnar.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
+    "message": "Nytt: meningen som läses markeras och sidan rullar med medan du lyssnar.",
+    "description": "Player UI. English: New: the sentence being read is highlighted and the page scrolls to follow it as you listen."
+  },
+  "pFollowPaused": {
+    "message": "Följning pausad",
+    "description": "Player UI. English: Following paused"
   },
   "langTag": {
     "message": "sv",

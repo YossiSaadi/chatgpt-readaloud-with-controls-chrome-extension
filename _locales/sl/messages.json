@@ -157,13 +157,17 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "Sledenje branju: označi poved, ki se bere, $arg1$+kliknite poved za skok nanjo",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "message": "Sledenje branju: označi poved, ki se bere, in se pomakne do nje, $arg1$+kliknite poved za skok nanjo",
+    "description": "Player UI. English: Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it",
     "placeholders": {
       "arg1": {
         "content": "$1"
       }
     }
+  },
+  "pBackToReading": {
+    "message": "Nazaj k branju",
+    "description": "Player UI. English: Back to reading"
   },
   "pFollowUnavailable": {
     "message": "Ni na voljo za ta odgovor",
@@ -174,8 +178,12 @@
     "description": "Player UI. English: Available once the audio has loaded"
   },
   "pFollowCoach": {
-    "message": "Novo: prebrani stavek je zdaj med poslušanjem označen.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
+    "message": "Novo: prebrana poved se označi in stran se pomika z njo med poslušanjem.",
+    "description": "Player UI. English: New: the sentence being read is highlighted and the page scrolls to follow it as you listen."
+  },
+  "pFollowPaused": {
+    "message": "Sledenje zaustavljeno",
+    "description": "Player UI. English: Following paused"
   },
   "langTag": {
     "message": "sl",

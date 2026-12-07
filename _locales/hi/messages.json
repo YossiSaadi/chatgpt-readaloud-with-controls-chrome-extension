@@ -157,13 +157,17 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "साथ-साथ पढ़ें: पढ़ा जा रहा वाक्य हाइलाइट करें, किसी वाक्य पर जाने के लिए $arg1$+क्लिक करें",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "message": "साथ-साथ पढ़ें: पढ़ा जा रहा वाक्य हाइलाइट करता है और उस तक स्क्रॉल करता है, किसी वाक्य पर जाने के लिए $arg1$+क्लिक करें",
+    "description": "Player UI. English: Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it",
     "placeholders": {
       "arg1": {
         "content": "$1"
       }
     }
+  },
+  "pBackToReading": {
+    "message": "पढ़ाई पर वापस जाएँ",
+    "description": "Player UI. English: Back to reading"
   },
   "pFollowUnavailable": {
     "message": "इस उत्तर के लिए उपलब्ध नहीं",
@@ -174,8 +178,12 @@
     "description": "Player UI. English: Available once the audio has loaded"
   },
   "pFollowCoach": {
-    "message": "नया: पढ़ा जा रहा वाक्य अब सुनते समय हाइलाइट होता है।",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
+    "message": "नया: पढ़ा जा रहा वाक्य हाइलाइट होता है और सुनते समय पेज उसके साथ स्क्रॉल करता है।",
+    "description": "Player UI. English: New: the sentence being read is highlighted and the page scrolls to follow it as you listen."
+  },
+  "pFollowPaused": {
+    "message": "फ़ॉलो करना रोका गया",
+    "description": "Player UI. English: Following paused"
   },
   "langTag": {
     "message": "hi",

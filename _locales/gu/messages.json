@@ -157,13 +157,17 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "સાથે વાંચો: વંચાતું વાક્ય હાઇલાઇટ કરે છે, વાક્ય પર જવા માટે $arg1$+ક્લિક કરો",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "message": "સાથે વાંચો: વંચાતું વાક્ય હાઇલાઇટ કરે છે અને તેના સુધી સ્ક્રોલ કરે છે, વાક્ય પર જવા માટે $arg1$+ક્લિક કરો",
+    "description": "Player UI. English: Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it",
     "placeholders": {
       "arg1": {
         "content": "$1"
       }
     }
+  },
+  "pBackToReading": {
+    "message": "વાંચન પર પાછા જાઓ",
+    "description": "Player UI. English: Back to reading"
   },
   "pFollowUnavailable": {
     "message": "આ જવાબ માટે ઉપલબ્ધ નથી",
@@ -174,8 +178,12 @@
     "description": "Player UI. English: Available once the audio has loaded"
   },
   "pFollowCoach": {
-    "message": "નવું: વંચાતું વાક્ય હવે સાંભળતી વખતે હાઇલાઇટ થાય છે.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
+    "message": "નવું: વંચાતું વાક્ય હાઇલાઇટ થાય છે અને તમે સાંભળો ત્યારે પેજ તેની સાથે સ્ક્રોલ થાય છે.",
+    "description": "Player UI. English: New: the sentence being read is highlighted and the page scrolls to follow it as you listen."
+  },
+  "pFollowPaused": {
+    "message": "અનુસરણ થોભાવ્યું",
+    "description": "Player UI. English: Following paused"
   },
   "langTag": {
     "message": "gu",

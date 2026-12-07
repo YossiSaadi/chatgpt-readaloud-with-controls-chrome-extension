@@ -157,13 +157,17 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "Mitlesen: hebt den gerade gelesenen Satz hervor, $arg1$+klicke auf einen Satz, um dorthin zu springen",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "message": "Mitlesen: hebt den gerade gelesenen Satz hervor und scrollt mit, $arg1$+klicke auf einen Satz, um dorthin zu springen",
+    "description": "Player UI. English: Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it",
     "placeholders": {
       "arg1": {
         "content": "$1"
       }
     }
+  },
+  "pBackToReading": {
+    "message": "Zurück zum Lesen",
+    "description": "Player UI. English: Back to reading"
   },
   "pFollowUnavailable": {
     "message": "Für diese Antwort nicht verfügbar",
@@ -174,8 +178,12 @@
     "description": "Player UI. English: Available once the audio has loaded"
   },
   "pFollowCoach": {
-    "message": "Neu: Der vorgelesene Satz wird jetzt beim Zuhören hervorgehoben.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
+    "message": "Neu: Der gerade gelesene Satz wird hervorgehoben und die Seite scrollt beim Zuhören mit.",
+    "description": "Player UI. English: New: the sentence being read is highlighted and the page scrolls to follow it as you listen."
+  },
+  "pFollowPaused": {
+    "message": "Mitlesen pausiert",
+    "description": "Player UI. English: Following paused"
   },
   "langTag": {
     "message": "de",

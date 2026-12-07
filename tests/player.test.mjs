@@ -303,6 +303,16 @@ test('every string key the player uses exists in all 52 locales', () => {
   }
 });
 
+test('the generated Follow coach copy actually mentions scrolling (not overwritten by a stale dict)', () => {
+  // Reads the real generated catalogue, so the jsdom empty-string getMessage
+  // stub can't hide a coach string that never ships (RT round-3 item 1).
+  const en = JSON.parse(
+    readFileSync(new URL('../_locales/en/messages.json', import.meta.url), 'utf8'),
+  );
+  assert.match(en.pFollowCoach.message, /scroll/i, 'the coach mentions the page scrolling/following');
+  assert.ok(en.pFollowPaused.message, 'the "Following paused" live-region string ships');
+});
+
 test('speed and volume are remembered for the next clip', async (t) => {
   const app = await loadPlayer();
   t.after(app.close);
@@ -946,6 +956,19 @@ test('the forced-colors rules come after the base styles so they win', async (t)
   const firstFollowOn = css.indexOf("follow-button[aria-pressed='true']");
   assert.ok(firstFollowOn >= 0 && forcedStart >= 0, 'both rules exist');
   assert.ok(firstFollowOn < forcedStart, 'the base Follow-on rule precedes the forced-colors block');
+});
+
+test('the Back to reading line neither widens the pill nor takes clicks outside the visible chip', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const css = [...app.window.document.querySelectorAll('style')].map((s) => s.textContent).join('\n');
+  // Rule bodies by selector (layout itself needs a real browser: verified in headless Chrome)
+  const rule = (selector) => css.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+  const line = rule('#custom-chatgpt-audio-player .back-to-reading');
+  assert.match(line, /contain:\s*inline-size/, 'the full-width line adds no intrinsic width');
+  assert.match(line, /pointer-events:\s*none/, 'the blank part of the line is not a click or drag target');
+  assert.match(rule('#custom-chatgpt-audio-player .back-to-reading-pill'), /pointer-events:\s*auto/, 'the visible chip is clickable');
+  assert.match(rule('#custom-chatgpt-audio-player .back-to-reading:focus-visible .back-to-reading-pill'), /outline:\s*2px/, 'focus ring on the chip');
 });
 
 test('a mouse close of a keyboard-opened clip restores focus without scrolling', async (t) => {
@@ -1826,7 +1849,7 @@ test('RT-72: the one-time coach mark shows the first time Follow along is availa
   await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
   assert.equal(
     app.$('.tip').textContent,
-    'New: the sentence being read is now highlighted as you listen.',
+    'New: the sentence being read is highlighted and the page scrolls to follow it as you listen.',
     'coach mark shown once',
   );
   // It must actually be on screen, not folded away, to count as shown
@@ -1841,7 +1864,7 @@ test('RT-72: the one-time coach mark shows the first time Follow along is availa
   await app2.loadClip('ra-1', { duration: 4 });
   await app2.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
   const tip = app2.$('.tip');
-  assert.notEqual(tip.textContent, 'New: the sentence being read is now highlighted as you listen.', 'no coach the second time');
+  assert.notEqual(tip.textContent, 'New: the sentence being read is highlighted and the page scrolls to follow it as you listen.', 'no coach the second time');
   assert.match(tip.textContent, /click a sentence to play from there/, 'the seek tip shows as soon as the map is available');
   assert.equal(tip.querySelector('kbd')?.textContent, 'Alt');
 });
@@ -2004,7 +2027,7 @@ test('RT-84: the Follow button keeps a stable aria-label; the note lives in a se
   const follow = app.$('.follow-button');
   assert.equal(follow.dataset.state, 'unavailable');
   // aria-label is the stable base string (no state note appended)
-  assert.equal(follow.getAttribute('aria-label'), 'Follow along: highlight the sentence being read, Alt+click a sentence to jump to it');
+  assert.equal(follow.getAttribute('aria-label'), 'Follow along: highlight and scroll to the sentence being read, Alt+click a sentence to jump to it');
   // the note is in the title and a separate describedby status, not read twice
   assert.match(follow.getAttribute('title'), /Not available for this reply$/);
   const status = app.$('#chatgpt-ra-follow-status');
@@ -2080,7 +2103,558 @@ test('RT-72: the coach mark unfolds a folded player so it is actually seen', asy
   assert.ok(!app.player().classList.contains('mini'), 'the coach unfolds the player');
   assert.equal(
     app.$('.tip').textContent,
-    'New: the sentence being read is now highlighted as you listen.',
+    'New: the sentence being read is highlighted and the page scrolls to follow it as you listen.',
     'coach is shown once the player is visible',
   );
+});
+
+// ---- PR 5 (1.7.0): sentence stepping -----------------------------------------
+
+// Step forward through every sentence start, returning the times (stepping
+// forward is unaffected by the Previous double-press window).
+async function sentenceStarts(app, audio) {
+  const starts = [0];
+  audio.currentTime = 0;
+  for (let i = 0; i < 12; i++) {
+    const before = audio.currentTime;
+    app.mediaSession.handlers.nexttrack();
+    if (audio.currentTime <= before + 0.001) break;
+    starts.push(audio.currentTime);
+  }
+  return starts;
+}
+
+const threeSentenceReply = '<p>Tea began in ancient China. It spread west much later. Traders carried it far and wide.</p>';
+async function stepClip(app) {
+  const { holder, button } = addReply(app, threeSentenceReply);
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration: 9 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[2.7, 3.0], [5.7, 6.0]] });
+  return { audio, holder };
+}
+
+test('media next steps by sentence; next on the last sentence does nothing', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { audio } = await stepClip(app);
+  const starts = await sentenceStarts(app, audio);
+  assert.equal(starts.length, 3, `three sentence starts: ${starts}`);
+  audio.currentTime = starts[2];
+  app.mediaSession.handlers.nexttrack();
+  assert.ok(Math.abs(audio.currentTime - starts[2]) < 0.01, 'no sentence after the last: no-op');
+});
+
+test('media Previous restarts the current sentence; a quick second Previous steps back (double-press)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { audio } = await stepClip(app);
+  const starts = await sentenceStarts(app, audio);
+  // Mid third sentence: a single Previous (no recent press) restarts it
+  audio.currentTime = starts[2] + 0.8;
+  app.mediaSession.handlers.previoustrack();
+  assert.ok(Math.abs(audio.currentTime - starts[2]) < 0.01, `single Previous restarts the current sentence: ${audio.currentTime}`);
+  // A second Previous right away (within the window) steps to the one before
+  app.mediaSession.handlers.previoustrack();
+  assert.ok(Math.abs(audio.currentTime - starts[1]) < 0.01, `double Previous steps back one: ${audio.currentTime} (want ${starts[1]})`);
+});
+
+test('without a seek map, media previous/next fall back to ±10 seconds', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await app.loadClip('ra-1', { duration: 60 }); // no reply/pauses -> no map
+  audio.currentTime = 30;
+  app.mediaSession.handlers.nexttrack();
+  assert.equal(audio.currentTime, 40, 'next falls back to +10 s');
+  app.mediaSession.handlers.previoustrack();
+  assert.equal(audio.currentTime, 30, 'previous falls back to -10 s');
+});
+
+test('stepping keeps working from the cached alignment after the map is dropped', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { holder, button } = addReply(app, threeSentenceReply);
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration: 9 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[2.7, 3.0], [5.7, 6.0]] });
+  const starts = await sentenceStarts(app, audio);
+  // The reply is detached (remount/switch away): the poll drops the live map,
+  // but the cached alignment for this clip remains, so media keys still step.
+  holder.remove();
+  await tick(150);
+  audio.currentTime = 0;
+  app.mediaSession.handlers.nexttrack();
+  assert.ok(Math.abs(audio.currentTime - starts[1]) < 0.01, `stepped by sentence from the cache, not ±10 s: ${audio.currentTime}`);
+});
+
+const shiftKey = (el, key) =>
+  el.dispatchEvent(new el.ownerDocument.defaultView.KeyboardEvent('keydown', { key, shiftKey: true, bubbles: true, cancelable: true }));
+
+test('Shift+→ steps forward by sentence; a plain arrow stays a ±5 s nudge', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { button } = addReply(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration: 4 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+  const bar = app.$('.progress-bar');
+  audio.currentTime = 0;
+  shiftKey(bar, 'ArrowRight');
+  assert.ok(Math.abs(audio.currentTime - 2.25) < 0.01, `Shift+→ steps to the next sentence: ${audio.currentTime}`);
+  audio.currentTime = 1;
+  app.key(bar, 'ArrowRight');
+  assert.equal(audio.currentTime, 4, 'plain → stays a ±5 s nudge (clamped), not a sentence step');
+});
+
+test('Shift+←/→ on the slider falls back to ±10 seconds without a map', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await app.loadClip('ra-1', { duration: 60 });
+  const bar = app.$('.progress-bar');
+  audio.currentTime = 30;
+  shiftKey(bar, 'ArrowRight');
+  assert.equal(audio.currentTime, 40, 'no map: Shift+→ is +10 s');
+  shiftKey(bar, 'ArrowLeft');
+  assert.equal(audio.currentTime, 30, 'no map: Shift+← is -10 s');
+});
+
+// ---- PR 5 (1.7.0): auto-scroll (part of Follow along) ------------------------
+// Usable view in these tests is 0..600 (a composer-free scroller). Band = middle
+// 60% => 120..480; desired top = 192.
+const IN_BAND = { top: 200, bottom: 230, height: 30, left: 10, right: 110, width: 100 };
+const NUDGE = { top: 520, bottom: 550, height: 30, left: 10, right: 110, width: 100 }; // visible, below the band
+const OFFSCREEN = { top: 700, bottom: 740, height: 40, left: 10, right: 110, width: 100 }; // below the viewport
+
+function scrollable(app, html) {
+  const doc = app.window.document;
+  const state = { rect: { ...IN_BAND }, rectFor: null, scrollHeight: 5000, clientHeight: 600, elFromPoint: null };
+  const scroller = doc.createElement('div');
+  scroller.style.overflowY = 'auto';
+  Object.defineProperty(scroller, 'scrollHeight', { configurable: true, get: () => state.scrollHeight });
+  Object.defineProperty(scroller, 'clientHeight', { configurable: true, get: () => state.clientHeight });
+  let topPos = 0;
+  Object.defineProperty(scroller, 'scrollTop', { configurable: true, get: () => topPos, set: (v) => (topPos = v) });
+  scroller.getBoundingClientRect = () => ({ top: 0, bottom: state.clientHeight, left: 0, right: 800, width: 800, height: state.clientHeight });
+  const scrolls = []; // our follow scrollBy calls
+  const scrollTos = []; // cancel scrollTo calls
+  // A real scroll emits a 'scroll' event (synchronously, while our own scroll is
+  // in flight) and a 'scrollend' shortly after; model both so the own-scroll gate
+  // and the in-flight clearing behave like a browser.
+  scroller.scrollBy = (o) => {
+    scrolls.push({ ...o });
+    scroller.dispatchEvent(new app.window.Event('scroll'));
+    queueMicrotask(() => scroller.dispatchEvent(new app.window.Event('scrollend')));
+  };
+  scroller.scrollTo = (o) => {
+    scrollTos.push({ ...o });
+    queueMicrotask(() => scroller.dispatchEvent(new app.window.Event('scrollend')));
+  };
+  const turn = doc.createElement('div');
+  turn.innerHTML = `<div data-dil-message-id="m1">${html}</div><button aria-label="Read aloud">Read aloud</button>`;
+  scroller.appendChild(turn);
+  doc.body.insertBefore(scroller, app.player());
+  app.window.Highlight = class { constructor(range) { this.range = range; } };
+  app.window.CSS = { highlights: new Map() };
+  app.window.Range.prototype.getBoundingClientRect = function () {
+    return state.rectFor ? state.rectFor(this.toString()) : state.rect;
+  };
+  doc.elementFromPoint = () => state.elFromPoint; // null unless a test sets a composer
+  const winScrolls = [];
+  app.window.scrollBy = (o) => winScrolls.push(o);
+  return { scroller, scrolls, scrollTos, winScrolls, state, turn, reply: turn.firstElementChild, button: turn.querySelector('button') };
+}
+
+// Follow a reply, run a poll so the scroller is tracked and a first measure ran.
+async function follow(app, s, rect = IN_BAND) {
+  s.state.rect = { ...rect };
+  s.button.click();
+  const audio = await app.loadClip('ra-1', { duration: 4 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+  audio.currentTime = 0;
+  await tick(150);
+  return audio;
+}
+const dispatchIn = (app, el, type, init = {}) => el.dispatchEvent(new app.window.Event(type, { bubbles: true, ...init }));
+
+test('auto-scroll scrolls the reply into view when the sentence leaves the comfort band', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  await follow(app, s, NUDGE);
+  assert.ok(s.scrolls.length > 0, 'scrolled to follow the sentence');
+  assert.ok(s.scrolls[0].top > 0, `scrolled down toward the sentence: ${s.scrolls[0].top}`);
+  assert.equal(s.scrolls[0].behavior, 'smooth', 'smooth by default (small hop, no reduced motion)');
+});
+
+test('auto-scroll does not scroll while the sentence is inside the comfort band', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  await follow(app, s, IN_BAND);
+  await tick(250);
+  assert.equal(s.scrolls.length, 0, 'in band: no scroll');
+});
+
+test('auto-scroll scrolls the reply’s own container, never the window', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  await follow(app, s, NUDGE);
+  assert.ok(s.scrolls.length > 0, 'scrolled the ancestor container');
+  assert.equal(s.winScrolls.length, 0, 'the window was never scrolled');
+});
+
+test('auto-scroll is instant under reduced motion, smooth otherwise', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  app.window.matchMedia = (q) => ({ matches: /reduce/.test(q), media: q, addEventListener() {}, removeEventListener() {} });
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  await follow(app, s, NUDGE);
+  assert.ok(s.scrolls.length > 0 && s.scrolls[0].behavior === 'instant', 'instant under reduced motion');
+});
+
+test('a far (unreachable) target does not loop: delta clamped, tiny delta skipped (RT fix 2)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  // Pin the scroller at the very bottom; the sentence sits below the viewport.
+  // The scroll is clamped to the remaining range (0) and skipped as < 2 px.
+  s.state.scrollHeight = 1200;
+  s.state.clientHeight = 600;
+  await follow(app, s, IN_BAND);
+  s.scroller.scrollTop = 600; // max = scrollHeight - clientHeight
+  s.state.rect = { ...OFFSCREEN };
+  await tick(250);
+  assert.equal(s.scrolls.length, 0, 'no scroll when the target is already past the scroll range');
+});
+
+test('auto-scroll holds while ChatGPT is generating (stop-generating control)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  const stop = app.window.document.createElement('button');
+  stop.setAttribute('data-testid', 'stop-button');
+  app.window.document.body.appendChild(stop);
+  await follow(app, s, NUDGE);
+  assert.equal(s.scrolls.length, 0, 'no scroll while generating');
+  stop.remove();
+  await tick(200);
+  assert.ok(s.scrolls.length > 0, 'scrolls once generation ends');
+});
+
+test('auto-scroll fails open: holds while the scroller keeps growing even without the stop control (RT fix 6)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  let now = 5_000_000;
+  app.window.Date.now = () => now;
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  await follow(app, s, NUDGE); // establishes the baseline scrollHeight
+  s.scrolls.length = 0;
+  // The reply streams in: scrollHeight grows between polls -> treated as generating
+  s.state.scrollHeight += 400;
+  now += 120;
+  await tick(150);
+  s.state.scrollHeight += 400;
+  now += 120;
+  await tick(150);
+  assert.equal(s.scrolls.length, 0, 'no scroll while the container is still growing');
+  // Growth stops; after the hold window it follows again
+  now += 2000;
+  await tick(150);
+  assert.ok(s.scrolls.length > 0, 'follows again once growth settles');
+});
+
+test('auto-scroll never scrolls while the audio is paused (RT fix 1)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  const audio = await follow(app, s, NUDGE);
+  s.scrolls.length = 0;
+  audio.pause();
+  await tick(250);
+  assert.equal(s.scrolls.length, 0, 'paused: no scroll');
+  audio.play();
+  await tick(200);
+  assert.ok(s.scrolls.length > 0, 'resumes scrolling once playing again');
+});
+
+test('a small user scroll that leaves the sentence on screen suspends, then resumes after ~5 s (nudge)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  let now = 6_000_000;
+  app.window.Date.now = () => now;
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  await follow(app, s, NUDGE);
+  s.scrolls.length = 0;
+  dispatchIn(app, s.reply, 'wheel'); // user nudge (sentence still visible)
+  now += 2000;
+  await tick(150);
+  assert.equal(s.scrolls.length, 0, 'no auto-scroll at +2 s');
+  assert.ok(!app.shown('.back-to-reading'), 'no chip for a nudge that is still on screen');
+  now += 2900; // +4.9 s
+  await tick(150);
+  assert.equal(s.scrolls.length, 0, 'no auto-scroll at +4.9 s');
+  now += 200; // +5.1 s
+  await tick(150);
+  assert.ok(s.scrolls.length > 0, 'resumes just after ~5 s');
+});
+
+test('a user scroll that takes the sentence off screen holds indefinitely and shows the chip', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  let now = 7_000_000;
+  app.window.Date.now = () => now;
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  await follow(app, s, NUDGE);
+  s.state.rect = { ...OFFSCREEN };
+  dispatchIn(app, s.reply, 'wheel');
+  await tick(150); // a poll during the suspension promotes it to a hold (off screen)
+  assert.ok(app.shown('.back-to-reading'), 'the chip is shown while off screen');
+  s.scrolls.length = 0;
+  now += 6000; // well past the 5 s nudge window
+  await tick(150);
+  assert.equal(s.scrolls.length, 0, 'stays put past 5 s (indefinite hold)');
+  assert.ok(app.shown('.back-to-reading'), 'still held, chip still shown');
+  // Clicking the chip brings the reading position back and hides the chip
+  app.$('.back-to-reading').click();
+  assert.ok(s.scrolls.length > 0, 'the chip scrolls back into view');
+  assert.ok(!app.shown('.back-to-reading'), 'the chip hides after resuming');
+});
+
+test('scrolling the sentence back into the band releases the hold on its own', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  let now = 8_500_000;
+  app.window.Date.now = () => now;
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  await follow(app, s, NUDGE);
+  s.state.rect = { ...OFFSCREEN };
+  dispatchIn(app, s.reply, 'wheel'); // suspends; a poll during it forms the hold
+  await tick(150);
+  assert.ok(app.shown('.back-to-reading'), 'held + chip while off screen');
+  // The user brings it back into the band; the suspension has also lapsed.
+  now += 6000;
+  s.state.rect = { ...IN_BAND };
+  await tick(150);
+  assert.ok(!app.shown('.back-to-reading'), 'chip gone once back in the band');
+  // Proof the hold is actually released: the sentence drifts out of band again
+  // (playback continues, no new user scroll) and following resumes on its own.
+  s.scrolls.length = 0;
+  s.state.rect = { ...NUDGE };
+  await tick(200);
+  assert.ok(s.scrolls.length > 0, 'following resumed after the hold was released');
+});
+
+test('our own scroll (its scroll event fires while in flight) does not suspend (RT fix 4/7)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  // follow() performs a scroll whose scroll event fires synchronously while our
+  // own scroll is in flight — it must be ignored (not treated as a user scroll).
+  await follow(app, s, NUDGE);
+  // If that self-scroll had suspended us, the next poll (now off screen) would
+  // hold and show the chip; instead we should keep following.
+  s.state.rect = { ...OFFSCREEN };
+  s.scrolls.length = 0;
+  await tick(150);
+  assert.ok(!app.shown('.back-to-reading'), 'our own scroll did not suspend');
+  assert.ok(s.scrolls.length > 0, 'still following (scrolls toward the off-screen sentence)');
+});
+
+test('a scrollbar-drag scroll event (not ours) suspends and holds when off screen', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  await follow(app, s, IN_BAND); // in band: no follow scroll, so nothing is in flight
+  s.state.rect = { ...OFFSCREEN };
+  s.scroller.dispatchEvent(new app.window.Event('scroll')); // a user scrollbar drag
+  await tick(150);
+  assert.ok(app.shown('.back-to-reading'), 'the scroll-event path suspended, then held off screen');
+});
+
+test('scroll keys suspend from the page but not from the player, composer or sidebar (RT fix 7)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const doc = app.window.document;
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  // The composer lives inside the scroller (as on ChatGPT), so only the editable
+  // guard — not the scroller-scope guard — can keep its keys from suspending.
+  const composer = doc.createElement('div');
+  composer.setAttribute('contenteditable', 'true');
+  s.scroller.appendChild(composer);
+  const sidebar = doc.createElement('div'); // a different scroll region
+  sidebar.style.overflowY = 'auto';
+  Object.defineProperty(sidebar, 'scrollHeight', { value: 2000 });
+  Object.defineProperty(sidebar, 'clientHeight', { value: 100 });
+  doc.body.appendChild(sidebar);
+  await follow(app, s, NUDGE);
+  s.state.rect = { ...OFFSCREEN };
+  const down = (el) => el.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+  // keys in the composer / player / sidebar are ignored -> following continues (no hold/chip)
+  down(composer);
+  down(app.$('.play-pause-button'));
+  down(sidebar);
+  await tick(150);
+  assert.ok(!app.shown('.back-to-reading'), 'keys in composer/player/sidebar do not suspend');
+  // a page-level scroll key suspends -> off screen -> hold + chip
+  down(doc.body);
+  await tick(150);
+  assert.ok(app.shown('.back-to-reading'), 'a page scroll key suspends');
+});
+
+test('a touch inside the scroller suspends following', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  await follow(app, s, NUDGE);
+  s.state.rect = { ...OFFSCREEN };
+  dispatchIn(app, s.reply, 'touchstart');
+  await tick(150);
+  assert.ok(app.shown('.back-to-reading'), 'touch in the scroller suspended, then held off screen');
+});
+
+test('a pointer held down outside the player holds following until released (RT fix 3)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  await follow(app, s, IN_BAND);
+  s.scrolls.length = 0;
+  s.reply.dispatchEvent(new app.window.MouseEvent('pointerdown', { bubbles: true, button: 0 })); // primary, outside the player
+  s.state.rect = { ...NUDGE };
+  await tick(250);
+  assert.equal(s.scrolls.length, 0, 'no scroll while a pointer is held down (drag)');
+  s.reply.dispatchEvent(new app.window.MouseEvent('pointerup', { bubbles: true, button: 0 }));
+  await tick(200);
+  assert.ok(s.scrolls.length > 0, 'follows again once the pointer is released');
+});
+
+test('a live selection in the scroller holds following; a stale one does not (RT fix 2 follow-up)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  let now = 9_000_000;
+  app.window.Date.now = () => now;
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  await follow(app, s, IN_BAND);
+  s.scrolls.length = 0;
+  const node = s.reply.querySelector('p').firstChild;
+  app.window.getSelection = () => ({ isCollapsed: false, rangeCount: 1, anchorNode: node });
+  app.window.document.dispatchEvent(new app.window.Event('selectionchange')); // live now
+  s.state.rect = { ...NUDGE };
+  await tick(250);
+  assert.equal(s.scrolls.length, 0, 'a live selection holds following');
+  now += 3000; // the selection is now stale (> ~2 s since it changed)
+  await tick(200);
+  assert.ok(s.scrolls.length > 0, 'a stale selection no longer blocks — following resumes');
+});
+
+test('the Back to reading chip resumes even with a selection present', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  await follow(app, s, NUDGE);
+  s.state.rect = { ...OFFSCREEN };
+  dispatchIn(app, s.reply, 'wheel');
+  await tick(150);
+  assert.ok(app.shown('.back-to-reading'), 'held + chip');
+  // A live selection is present (would otherwise hold following)
+  const node = s.reply.querySelector('p').firstChild;
+  app.window.getSelection = () => ({ isCollapsed: false, rangeCount: 1, anchorNode: node });
+  app.window.document.dispatchEvent(new app.window.Event('selectionchange'));
+  s.scrolls.length = 0;
+  app.$('.back-to-reading').click();
+  assert.ok(s.scrolls.length > 0, 'the chip scrolls back despite the selection');
+  assert.ok(!app.shown('.back-to-reading'), 'chip hidden after resuming');
+});
+
+test('the chip replaces the tip line (one compact pill) and hands focus back when hidden', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  await follow(app, s, NUDGE);
+  s.state.rect = { ...OFFSCREEN };
+  dispatchIn(app, s.reply, 'wheel');
+  await tick(150);
+  assert.ok(app.shown('.back-to-reading'), 'chip shown');
+  assert.ok(app.player().classList.contains('ra-chip'), 'the player is in chip mode (tip line hidden via CSS)');
+  app.$('.back-to-reading').focus();
+  app.$('.back-to-reading').click();
+  assert.equal(app.window.document.activeElement, app.$('.play-pause-button'), 'focus handed back into the player, not lost to the page');
+  assert.ok(!app.player().classList.contains('ra-chip'), 'chip mode cleared after resuming');
+});
+
+test('the comfort band is inset by a sticky composer overlapping the scroller (RT fix 10)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  // A sticky composer covers the bottom 100px: usable view becomes 0..500.
+  const composer = app.window.document.createElement('div');
+  composer.style.position = 'sticky';
+  composer.getBoundingClientRect = () => ({ top: 500, bottom: 600, left: 0, right: 800, width: 800, height: 100 });
+  s.state.elFromPoint = composer;
+  // A sentence at 450..470 is inside the FULL-view band (120..480) but below the
+  // composer-inset band (100..400), so it must still be followed.
+  await follow(app, s, { top: 450, bottom: 470, height: 20, left: 10, right: 110, width: 100 });
+  assert.ok(s.scrolls.length > 0, 'scrolls because the composer-inset band excludes the sentence');
+});
+
+test('the chip unfolds for one tip interval, then the pill folds; hover unfolds and shows it again (owner 2026-12-07)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  let now = 10_000_000;
+  app.window.Date.now = () => now;
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  await follow(app, s, NUDGE);
+  s.state.rect = { ...OFFSCREEN };
+  dispatchIn(app, s.reply, 'wheel');
+  await tick(150);
+  assert.ok(app.shown('.back-to-reading') && !app.player().classList.contains('mini'), 'chip shown, pill unfolded when it appears');
+  // Past the tip interval, the pill folds as usual (the chip is hidden by .mini)
+  now += 6500;
+  await tick(1700); // let the idle-collapse timer fire
+  assert.ok(app.player().classList.contains('mini'), 'the pill folds after the tip interval');
+  // Hovering unfolds it and shows the chip again
+  app.player().dispatchEvent(new app.window.Event('pointerenter'));
+  await tick();
+  assert.ok(!app.player().classList.contains('mini'), 'hover unfolds the pill');
+  assert.ok(app.shown('.back-to-reading'), 'the chip is shown again when unfolded');
+});
+
+test('the live region announces "Following paused" when the chip appears, and restores the status when it hides', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  await follow(app, s, NUDGE);
+  s.state.rect = { ...OFFSCREEN };
+  dispatchIn(app, s.reply, 'wheel');
+  await tick(150);
+  assert.equal(app.$('#chatgpt-ra-playback-status').textContent, 'Following paused', 'announced on the chip');
+  app.$('.back-to-reading').click();
+  assert.match(app.$('#chatgpt-ra-playback-status').textContent, /playing|paused/i, 'normal status restored when the chip hides');
+});
+
+test('the Back to reading chip sits after play/pause in the tab order, not after Close', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  const chip = app.$('.back-to-reading');
+  const play = app.$('.play-ring');
+  const close = app.$('.close-button');
+  // DOM order governs the tab order: play/pause group, then the chip, then the rest
+  assert.ok(play.compareDocumentPosition(chip) & app.window.Node.DOCUMENT_POSITION_FOLLOWING, 'chip comes after play/pause');
+  assert.ok(chip.compareDocumentPosition(close) & app.window.Node.DOCUMENT_POSITION_FOLLOWING, 'chip comes before Close');
+});
+
+test('a missed pointer release does not wedge following off (pointermove with no buttons clears it)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  await follow(app, s, IN_BAND);
+  s.scrolls.length = 0;
+  s.reply.dispatchEvent(new app.window.MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+  s.state.rect = { ...NUDGE };
+  await tick(200);
+  assert.equal(s.scrolls.length, 0, 'held while the button is down');
+  // The pointerup was missed; a move with no buttons down clears the stuck flag
+  s.reply.dispatchEvent(new app.window.MouseEvent('pointermove', { bubbles: true, buttons: 0 }));
+  await tick(200);
+  assert.ok(s.scrolls.length > 0, 'following resumes after the flag is cleared');
 });

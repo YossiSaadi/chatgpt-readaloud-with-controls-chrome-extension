@@ -157,13 +157,17 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "Meelezen: markeert de zin die wordt voorgelezen, $arg1$+klik op een zin om erheen te springen",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "message": "Meelezen: markeert de zin die wordt voorgelezen en scrolt ernaartoe, $arg1$+klik op een zin om erheen te springen",
+    "description": "Player UI. English: Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it",
     "placeholders": {
       "arg1": {
         "content": "$1"
       }
     }
+  },
+  "pBackToReading": {
+    "message": "Terug naar het lezen",
+    "description": "Player UI. English: Back to reading"
   },
   "pFollowUnavailable": {
     "message": "Niet beschikbaar voor dit antwoord",
@@ -174,8 +178,12 @@
     "description": "Player UI. English: Available once the audio has loaded"
   },
   "pFollowCoach": {
-    "message": "Nieuw: de voorgelezen zin wordt nu tijdens het luisteren gemarkeerd.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
+    "message": "Nieuw: de voorgelezen zin wordt gemarkeerd en de pagina scrolt mee terwijl je luistert.",
+    "description": "Player UI. English: New: the sentence being read is highlighted and the page scrolls to follow it as you listen."
+  },
+  "pFollowPaused": {
+    "message": "Meelezen gepauzeerd",
+    "description": "Player UI. English: Following paused"
   },
   "langTag": {
     "message": "nl",

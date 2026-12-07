@@ -157,13 +157,17 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "跟读：高亮正在朗读的句子，$arg1$+点击句子即可跳转到该处",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "message": "跟读：高亮正在朗读的句子并滚动到该处，$arg1$+点击句子即可跳转到该处",
+    "description": "Player UI. English: Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it",
     "placeholders": {
       "arg1": {
         "content": "$1"
       }
     }
+  },
+  "pBackToReading": {
+    "message": "回到朗读位置",
+    "description": "Player UI. English: Back to reading"
   },
   "pFollowUnavailable": {
     "message": "此回复不可用",
@@ -174,8 +178,12 @@
     "description": "Player UI. English: Available once the audio has loaded"
   },
   "pFollowCoach": {
-    "message": "新功能：正在朗读的句子现在会随播放高亮显示。",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
+    "message": "新功能：高亮正在朗读的句子，收听时页面会随之滚动跟随。",
+    "description": "Player UI. English: New: the sentence being read is highlighted and the page scrolls to follow it as you listen."
+  },
+  "pFollowPaused": {
+    "message": "已暂停跟随滚动",
+    "description": "Player UI. English: Following paused"
   },
   "langTag": {
     "message": "zh-CN",
