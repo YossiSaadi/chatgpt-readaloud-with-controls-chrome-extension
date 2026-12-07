@@ -660,6 +660,10 @@ class ChatGPTReadAloudController {
   // A scroll that took the sentence off screen holds following indefinitely
   // until the chip, the sentence re-entering the band, or a new clip (owner 2026-12-07).
   private autoScrollHeld = false;
+  // The user scrolled while this clip had no sentence map yet (still
+  // downloading): when the map arrives, an off-screen sentence starts held
+  // instead of jumping the page back (owner 2026-12-07 hold rule)
+  private scrolledBeforeMap = false;
   // Our own scroll is animating: scroll events during it are ours, not the user's.
   private autoScrolling = false;
   private autoScrollEndTimer: number | null = null;
@@ -1072,6 +1076,7 @@ class ChatGPTReadAloudController {
   private resetAutoScroll(): void {
     this.autoScrollSuspendedUntil = 0;
     this.autoScrollHeld = false;
+    this.scrolledBeforeMap = false;
     this.currentScroller = null;
     this.scrollPointerDown = false;
     this.lastScrollHeight = 0;
@@ -1752,7 +1757,11 @@ class ChatGPTReadAloudController {
       return !!scroller && !!node && scroller.contains(node) && !this.inPlayer(node);
     };
     const pointerScroll = (e: Event): void => {
-      if (inScroller(e.target)) this.onUserScrollIntent();
+      const target = e.target as Node | null;
+      // Before the map exists there is no tracked scroller yet: any wheel/touch
+      // on the page (not the player, not an editable) counts
+      const early = !this.currentScroller && !this.inPlayer(target) && !isEditableTarget(target);
+      if (inScroller(e.target) || early) this.onUserScrollIntent();
     };
     window.addEventListener('wheel', pointerScroll, opts);
     window.addEventListener('touchstart', pointerScroll, opts);
@@ -1828,7 +1837,11 @@ class ChatGPTReadAloudController {
   // and start the nudge suspension. The poll promotes it to an indefinite hold
   // if the sentence has gone off screen (owner 2026-12-07).
   private onUserScrollIntent(): void {
-    if (!this.seekMap || !loadPrefs().followAlong) return;
+    if (!loadPrefs().followAlong) return;
+    if (!this.seekMap) {
+      if (this.audioPlayer) this.scrolledBeforeMap = true;
+      return;
+    }
     this.cancelAutoScroll();
     this.autoScrollSuspendedUntil = Date.now() + AUTOSCROLL_SUSPEND_MS;
   }
@@ -2007,6 +2020,13 @@ class ChatGPTReadAloudController {
     const range = this.rangeFor(map, map.sentences[index]);
     const placement = range ? this.sentencePlacement(range, map.root) : null;
     if (!placement) return this.setBackToReading(false);
+
+    // 0. The user scrolled away before the map existed: start held if the
+    //    sentence is off screen, so the map arriving never jumps the page
+    if (this.scrolledBeforeMap) {
+      this.scrolledBeforeMap = false;
+      if (!placement.visible) this.autoScrollHeld = true;
+    }
 
     // 1. Indefinite hold: released only by the band, the chip, or a new clip.
     //    The chip shows only while the sentence is off screen (RT fix 5).
