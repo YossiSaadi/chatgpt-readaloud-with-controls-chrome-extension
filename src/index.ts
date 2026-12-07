@@ -96,22 +96,31 @@ const PHRASE_LEAD_IN_S = 0.05;
 // When stepping forward, ignore a sentence this close to the current position
 // (we are effectively already in it), so "next" always moves on
 const SENTENCE_STEP_EPSILON_S = 0.25;
-// "Previous" within this long of the current sentence's start goes to the
-// sentence before it (like a media player's double-press to the previous track)
-const PREVIOUS_SENTENCE_WINDOW_S = 1.5;
+// A second media/Shift Previous within this long of the previous one (wall
+// clock) goes to the sentence before, like a media player's double-press;
+// otherwise Previous restarts the current sentence
+const PREVIOUS_SENTENCE_WINDOW_MS = 1500;
 
 // ---- Auto-scroll (part of Follow along) ----
 // Keep the spoken sentence inside the middle band of the scroll viewport; scroll
 // only when it leaves that band, to where its top sits in the upper third
-const AUTOSCROLL_BAND = 0.6; // middle 60% of the viewport is the comfort zone
+const AUTOSCROLL_BAND = 0.6; // middle 60% of the usable viewport is the comfort zone
 const AUTOSCROLL_TARGET = 0.32; // bring the sentence top to ~⅓ down the viewport
-// A user scroll (wheel/touch/keyboard/scrollbar) suspends auto-scroll this long,
-// then it quietly resumes and catches the sentence back up
+// A small user scroll that leaves the sentence on screen (a "nudge") suspends
+// auto-scroll this long, then it quietly resumes. A scroll that takes the
+// sentence off screen HOLDS indefinitely instead (owner 2026-12-07): it resumes
+// only via the chip, the sentence being scrolled back into the band, or a new clip.
 const AUTOSCROLL_SUSPEND_MS = 5000;
-// After our own (possibly smooth) scroll, ignore the scroll events it emits for
-// this long and don't start another auto-scroll, so we neither mistake our own
-// scroll for the user's nor fight an in-flight smooth animation
-const AUTOSCROLL_SETTLE_MS = 900;
+// A scroll delta smaller than this is treated as already there: no scroll call,
+// no in-flight marking (stops the unreachable-target loop near the page ends)
+const AUTOSCROLL_MIN_DELTA_PX = 2;
+// Chrome 111–113 have no scrollend event; clear the in-flight flag after at most
+// this (scaled by distance) so a missed scrollend can't wedge auto-scroll off
+const AUTOSCROLL_SCROLLEND_FALLBACK_MS = 1200;
+// While the scroll container keeps growing (a reply is streaming in), hold
+// auto-scroll even if the stop-generating control can't be found (fail open)
+const AUTOSCROLL_GROWTH_HOLD_MS = 1500;
+const AUTOSCROLL_GROWTH_PX = 8;
 
 // Phrase starts from the interceptor's pause list (numbers only; anything
 // else, e.g. from a page script posting to us, is ignored)
@@ -642,12 +651,29 @@ class ChatGPTReadAloudController {
   private tipTimer: ReturnType<typeof setInterval> | null = null;
   private pollIntervalId: number | null = null;
   // Auto-scroll (part of Follow along): keep the spoken sentence in view by
-  // scrolling ChatGPT's own scroll container. Paused until this time after any
-  // user-initiated scroll (RT auto-scroll). 0 means not suspended.
+  // scrolling ChatGPT's own scroll container.
+  // A small nudge suspends following until this time (0 = not suspended).
   private autoScrollSuspendedUntil = 0;
-  // When we last scrolled the page ourselves, to tell our own scroll events
-  // from the user's and to let an in-flight smooth scroll settle
-  private lastProgrammaticScrollAt = 0;
+  // A scroll that took the sentence off screen holds following indefinitely
+  // until the chip, the sentence re-entering the band, or a new clip (owner 2026-12-07).
+  private autoScrollHeld = false;
+  // Our own scroll is animating: scroll events during it are ours, not the user's.
+  private autoScrolling = false;
+  private autoScrollEndTimer: number | null = null;
+  // The conversation scroll container we are currently following inside.
+  private currentScroller: Element | null = null;
+  // A pointer button is down outside the player (scrollbar drag / selection drag):
+  // hold following until it is released.
+  private scrollPointerDown = false;
+  // The scroller's scrollHeight last poll, and when it last grew — a
+  // selector-independent "still generating" signal (RT fail-open).
+  private lastScrollHeight = 0;
+  private scrollHeightGrewAt = 0;
+  // Wall-clock time of the last media/Shift Previous press, for the double-press
+  // "go to the sentence before" window.
+  private lastPreviousPressAt = 0;
+  // Re-measure placement only when the sentence changed or the page moved.
+  private autoScrollEndListener: { scroller: Element; onEnd: () => void } | null = null;
 
   constructor() {
     debugLog('[ChatGPT Read Aloud Controller]: Initializing extension');
@@ -944,7 +970,7 @@ class ChatGPTReadAloudController {
       this.scheduleCollapse();
       return false;
     }
-    this.writeTip(tip, [], t('pFollowCoach', 'New: the sentence being read is now highlighted as you listen.'));
+    this.writeTip(tip, [], t('pFollowCoach', 'New: the sentence being read is highlighted and the page follows along as you listen.'));
     this.holdTip = true;
     this.tipHoldUntil = Date.now() + TIP_INTERVAL_MS; // keep it unfolded one interval
     this.scheduleCollapse();
@@ -1013,7 +1039,7 @@ class ChatGPTReadAloudController {
     if (signature === this.followButtonState) return; // unchanged: don't churn the DOM
     this.followButtonState = signature;
     button.dataset.state = state;
-    const base = t('pFollow', 'Follow along: highlight the sentence being read, $1+click a sentence to jump to it', [
+    const base = t('pFollow', 'Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it', [
       isMacPlatform() ? 'Option' : 'Alt',
     ]);
     button.setAttribute('aria-label', base);
@@ -1031,10 +1057,23 @@ class ChatGPTReadAloudController {
       this.seekMap = null;
       this.seekMapWanted = null;
       this.clearSentenceHighlight();
-      this.autoScrollSuspendedUntil = 0;
-      this.setBackToReading(false);
+      this.resetAutoScroll();
     }
     this.refreshFollowButton();
+  }
+
+  // Clear all auto-scroll state (a new clip, Follow off, or Stop): no hold, no
+  // suspension, no in-flight scroll, no chip.
+  private resetAutoScroll(): void {
+    this.autoScrollSuspendedUntil = 0;
+    this.autoScrollHeld = false;
+    this.currentScroller = null;
+    this.scrollPointerDown = false;
+    this.lastScrollHeight = 0;
+    this.scrollHeightGrewAt = 0;
+    this.lastPreviousPressAt = 0;
+    this.clearAutoScrollInFlight();
+    this.setBackToReading(false);
   }
 
   // Remember the last page button clicked (capture phase, before ChatGPT acts),
@@ -1696,47 +1735,83 @@ class ChatGPTReadAloudController {
 
   // ---- Auto-scroll: keep the spoken sentence in view (part of Follow along) ----
 
-  // Register the user-scroll signals that suspend auto-scroll. These are input
-  // events (wheel, touch, scroll keys, and a scrollbar-drag fallback via the
-  // scroll event), unambiguously the user's — our own programmatic scrolls emit
-  // none of them, and the scroll fallback is gated on lastProgrammaticScrollAt —
-  // so we never mistake our own scroll for the user's. All passive, capture, and
-  // never call preventDefault: ChatGPT's own scrolling is untouched.
+  // User-scroll signals that pause auto-scroll. All passive, capture, and never
+  // preventDefault — ChatGPT's own scrolling is untouched. Scoped to the tracked
+  // conversation scroller (RT fix 7) so scrolling the sidebar, the composer or
+  // our own pill never counts.
   private setupAutoScroll(): void {
-    const onIntent = (): void => this.onUserScrollIntent();
     const opts = { capture: true, passive: true } as const;
-    window.addEventListener('wheel', onIntent, opts);
-    window.addEventListener('touchstart', onIntent, opts);
-    window.addEventListener('touchmove', onIntent, opts);
-    // Scroll keys, but only when the page (not our player, not an editable) has
-    // focus — otherwise the player's own arrow keys would suspend following.
+    const inScroller = (target: EventTarget | null): boolean => {
+      const scroller = this.currentScroller;
+      const node = target as Node | null;
+      return !!scroller && !!node && scroller.contains(node) && !this.inPlayer(node);
+    };
+    const pointerScroll = (e: Event): void => {
+      if (inScroller(e.target)) this.onUserScrollIntent();
+    };
+    window.addEventListener('wheel', pointerScroll, opts);
+    window.addEventListener('touchstart', pointerScroll, opts);
+    window.addEventListener('touchmove', pointerScroll, opts);
+    // Scroll keys: only when focus is on the page (not the player, not an
+    // editable such as the composer, not another scroll region like the sidebar).
     document.addEventListener(
       'keydown',
       (event) => {
         const scrollKeys = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Spacebar'];
-        if (!scrollKeys.includes(event.key)) return;
-        const target = event.target as Element | null;
-        if (target?.closest?.('#custom-chatgpt-audio-player') || isEditableTarget(target)) return;
-        onIntent();
+        if (!scrollKeys.includes((event as KeyboardEvent).key)) return;
+        const target = event.target as Node | null;
+        if (this.inPlayer(target) || isEditableTarget(target)) return;
+        const active = (target as Element | null) ?? document.activeElement;
+        const scroller = this.currentScroller;
+        if (
+          active &&
+          scroller &&
+          active !== document.body &&
+          active !== document.documentElement &&
+          !scroller.contains(active)
+        ) {
+          return; // the keys would scroll some other region (e.g. the sidebar)
+        }
+        this.onUserScrollIntent();
       },
       opts,
     );
-    // Scrollbar drag (and momentum) produce scroll events but no wheel/touch/key.
-    // Treat a scroll that isn't the tail of our own programmatic scroll as the
-    // user's.
+    // Scrollbar drag / momentum: a scroll on the tracked scroller that is not our
+    // own in-flight animation (RT fix 4 & 7).
     document.addEventListener(
       'scroll',
-      () => {
-        if (Date.now() - this.lastProgrammaticScrollAt < AUTOSCROLL_SETTLE_MS) return;
-        onIntent();
+      (e) => {
+        if (this.autoScrolling) return; // our own scroll, not the user's
+        if (e.target === this.currentScroller || e.target === document) this.onUserScrollIntent();
       },
       opts,
     );
+    // A pointer button held down outside the player (scrollbar drag, text
+    // selection drag): hold following until it is released (RT fix 3).
+    window.addEventListener(
+      'pointerdown',
+      (e) => {
+        if (!this.inPlayer(e.target as Node | null)) this.scrollPointerDown = true;
+      },
+      opts,
+    );
+    const pointerUp = (): void => {
+      this.scrollPointerDown = false;
+    };
+    window.addEventListener('pointerup', pointerUp, opts);
+    window.addEventListener('pointercancel', pointerUp, opts);
   }
 
+  private inPlayer(node: Node | null): boolean {
+    return !!node && !!this.playerUI && (this.playerUI === node || this.playerUI.contains(node));
+  }
+
+  // The user scrolled: cancel any in-flight auto-scroll so we never fight them,
+  // and start the nudge suspension. The poll promotes it to an indefinite hold
+  // if the sentence has gone off screen (owner 2026-12-07).
   private onUserScrollIntent(): void {
-    // Only meaningful while a reply is actually being followed
     if (!this.seekMap || !loadPrefs().followAlong) return;
+    this.cancelAutoScroll();
     this.autoScrollSuspendedUntil = Date.now() + AUTOSCROLL_SUSPEND_MS;
   }
 
@@ -1744,18 +1819,27 @@ class ChatGPTReadAloudController {
     return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
   }
 
-  // ChatGPT is generating a reply: it drives its own scroll-to-bottom, so we
-  // must not fight it. Detected by its "stop generating" control, the most
-  // robust signal available without touching ChatGPT's internals.
-  private isChatGptGenerating(): boolean {
-    return !!document.querySelector(
-      '[data-testid="stop-button"], button[aria-label="Stop generating"], button[aria-label="Stop streaming"]',
-    );
+  // ChatGPT is generating: its own scroll-to-bottom owns the page, so we hold.
+  // The stop-generating control is the primary signal; if it is ever renamed we
+  // still fail open while the scroll container keeps growing (RT fix 6).
+  private isChatGptGenerating(scroller: Element): boolean {
+    if (
+      document.querySelector(
+        '[data-testid="stop-button"], button[aria-label="Stop generating"], button[aria-label="Stop streaming"]',
+      )
+    ) {
+      return true;
+    }
+    const h = scroller.scrollHeight;
+    if (this.lastScrollHeight && h > this.lastScrollHeight + AUTOSCROLL_GROWTH_PX) {
+      this.scrollHeightGrewAt = Date.now();
+    }
+    this.lastScrollHeight = h;
+    return this.scrollHeightGrewAt > 0 && Date.now() - this.scrollHeightGrewAt < AUTOSCROLL_GROWTH_HOLD_MS;
   }
 
-  // The nearest scrollable ancestor of the reply (ChatGPT's own scroll
-  // container), or the document scroller when there is none. Never assumes the
-  // window.
+  // The reply's nearest scrollable ancestor (ChatGPT's own scroll container), or
+  // null when there is none. We never scroll the window (RT low).
   private scrollContainerFor(element: Element): Element | null {
     for (let node = element.parentElement; node; node = node.parentElement) {
       if (node === document.body || node === document.documentElement) break;
@@ -1767,82 +1851,201 @@ class ChatGPTReadAloudController {
         return node;
       }
     }
-    return document.scrollingElement ?? document.documentElement;
+    return null;
   }
 
-  // Where the spoken sentence sits relative to its scroll container's comfort
-  // band, and how far to scroll to bring it to the target line. Null when there
-  // is nothing to measure (the sentence isn't laid out).
+  // The scroller's visible area minus the overlays that cover it: our own pill
+  // (fixed near the top) and ChatGPT's sticky composer at the bottom (RT fix 10).
+  private usableView(scroller: Element): { top: number; bottom: number } {
+    const r = scroller.getBoundingClientRect();
+    let top = r.top;
+    let bottom = r.bottom;
+    const cx = r.left + r.width / 2;
+    const pill = this.playerUI;
+    if (pill && pill.classList.contains('visible')) {
+      const p = pill.getBoundingClientRect();
+      const overlapsX = p.left < r.right && p.right > r.left;
+      if (overlapsX && p.bottom > top && p.top <= top + Math.max(40, p.height)) top = Math.max(top, p.bottom);
+    }
+    const bottomSticky = this.stickyOverlayAt(cx, bottom - 2, scroller);
+    if (bottomSticky) {
+      const s = bottomSticky.getBoundingClientRect();
+      if (s.top > top && s.top < bottom) bottom = s.top;
+    }
+    return { top, bottom };
+  }
+
+  // A sticky/fixed overlay (e.g. the composer) at a point, searched up to the
+  // scroller. Null when the point lands on ordinary (scrolling) content.
+  private stickyOverlayAt(x: number, y: number, scroller: Element): Element | null {
+    const hit = document.elementFromPoint(x, y);
+    for (let n: Element | null = hit; n && n !== scroller; n = n.parentElement) {
+      const pos = getComputedStyle(n).position;
+      if (pos === 'sticky' || pos === 'fixed') return n;
+    }
+    return null;
+  }
+
+  // Where the spoken sentence sits relative to the scroller's usable area, and
+  // how far (clamped to the scroll range, RT fix 2) to bring it to the target
+  // line. Null when there is no scroller or the sentence isn't laid out.
   private sentencePlacement(
     range: Range,
     root: Element,
-  ): { scroller: Element; isDoc: boolean; delta: number; inBand: boolean } | null {
+  ): { scroller: Element; delta: number; inBand: boolean; visible: boolean } | null {
     const scroller = this.scrollContainerFor(root);
     if (!scroller) return null;
     const rect = range.getBoundingClientRect();
     if (rect.height === 0 && rect.top === 0 && rect.bottom === 0) return null; // not rendered
-    const isDoc =
-      scroller === document.scrollingElement ||
-      scroller === document.documentElement ||
-      scroller === document.body;
-    const view = isDoc
-      ? { top: 0, bottom: window.innerHeight }
-      : (() => {
-          const r = scroller.getBoundingClientRect();
-          return { top: r.top, bottom: r.bottom };
-        })();
+    const view = this.usableView(scroller);
     const viewHeight = view.bottom - view.top;
     if (viewHeight <= 0) return null;
     const margin = (viewHeight * (1 - AUTOSCROLL_BAND)) / 2;
     const bandTop = view.top + margin;
     const bandBottom = view.bottom - margin;
     const desiredTop = view.top + viewHeight * AUTOSCROLL_TARGET;
-    // A sentence taller than the band (or straddling the target line) counts as
-    // in view, so we don't scroll it forever.
     const inBand =
       (rect.top >= bandTop && rect.bottom <= bandBottom) ||
       (rect.top <= desiredTop && rect.bottom >= desiredTop);
-    return { scroller, isDoc, delta: rect.top - desiredTop, inBand };
+    const visible = rect.bottom > view.top && rect.top < view.bottom;
+    const max = scroller.scrollHeight - scroller.clientHeight;
+    const cur = scroller.scrollTop;
+    const delta = Math.max(-cur, Math.min(max - cur, rect.top - desiredTop));
+    return { scroller, delta, inBand, visible };
   }
 
-  private performAutoScroll(placement: { scroller: Element; isDoc: boolean; delta: number }): void {
-    const behavior: ScrollBehavior = this.reducedMotion() ? 'auto' : 'smooth';
-    this.lastProgrammaticScrollAt = Date.now();
-    if (placement.isDoc) window.scrollBy?.({ top: placement.delta, behavior });
-    else placement.scroller.scrollBy?.({ top: placement.delta, behavior });
+  private performAutoScroll(scroller: Element, delta: number): void {
+    if (Math.abs(delta) < AUTOSCROLL_MIN_DELTA_PX) return; // already there (RT fix 2)
+    const viewH = scroller.clientHeight || 1;
+    // A big hop jumps instantly; a nearby one glides. Reduced motion is instant.
+    const instant = this.reducedMotion() || Math.abs(delta) > viewH;
+    this.beginAutoScroll(scroller, Math.abs(delta), instant);
+    scroller.scrollBy?.({ top: delta, behavior: instant ? 'auto' : 'smooth' });
   }
 
-  // Run every poll (after the highlight updates): follow the spoken sentence,
-  // unless a user scroll is suspending us or ChatGPT is generating, and keep the
-  // "Back to reading" chip in step.
+  // Mark our own scroll in flight until scrollend (or a distance-sized timeout,
+  // for Chrome 111-113 which lack scrollend) so a user scroll during it is still
+  // recognised and we don't start another over it (RT fix 4).
+  private beginAutoScroll(scroller: Element, distance: number, instant: boolean): void {
+    this.clearAutoScrollInFlight();
+    this.autoScrolling = true;
+    const onEnd = (): void => this.clearAutoScrollInFlight();
+    scroller.addEventListener('scrollend', onEnd, { once: true });
+    this.autoScrollEndListener = { scroller, onEnd };
+    const ms = instant ? 60 : Math.min(AUTOSCROLL_SCROLLEND_FALLBACK_MS, Math.max(250, distance * 2));
+    this.autoScrollEndTimer = window.setTimeout(onEnd, ms);
+  }
+
+  private clearAutoScrollInFlight(): void {
+    this.autoScrolling = false;
+    if (this.autoScrollEndTimer !== null) {
+      clearTimeout(this.autoScrollEndTimer);
+      this.autoScrollEndTimer = null;
+    }
+    if (this.autoScrollEndListener) {
+      this.autoScrollEndListener.scroller.removeEventListener('scrollend', this.autoScrollEndListener.onEnd);
+      this.autoScrollEndListener = null;
+    }
+  }
+
+  // Stop an in-flight smooth scroll where it is, so the user takes over cleanly.
+  private cancelAutoScroll(): void {
+    if (this.autoScrolling && this.currentScroller) {
+      (this.currentScroller as HTMLElement).scrollTo?.({ top: this.currentScroller.scrollTop, behavior: 'auto' });
+    }
+    this.clearAutoScrollInFlight();
+  }
+
+  // Run every poll (after the highlight updates): follow the spoken sentence
+  // unless held/suspended/blocked/generating, and keep the chip in step.
   private updateAutoScroll(): void {
     const map = this.seekMap;
     const audio = this.audioPlayer;
-    // No map / Follow along off / reply not on this page: nothing to follow
-    if (!map || !audio || !loadPrefs().followAlong || !map.root.isConnected) {
+    // Cheapest gates first (RT low: poll cost)
+    if (!map || !audio || !loadPrefs().followAlong || !map.root.isConnected || document.hidden) {
+      this.currentScroller = null;
+      this.autoScrollHeld = false;
       return this.setBackToReading(false);
     }
+    const scroller = this.scrollContainerFor(map.root);
+    this.currentScroller = scroller; // for the scoped intent listeners
+    if (!scroller) return this.setBackToReading(false);
+
+    const chipShown = this.backToReadingShown();
+    // Cheap idle gate: nothing to do while paused/ended and nothing is on hold
+    // or suspended (RT low: poll cost). No measuring, no stop-button query.
+    if (
+      (audio.paused || audio.ended) &&
+      !this.autoScrollHeld &&
+      !chipShown &&
+      Date.now() >= this.autoScrollSuspendedUntil
+    ) {
+      return;
+    }
     const index = this.highlighted >= 0 ? this.highlighted : 0;
+
     const range = this.rangeFor(map, map.sentences[index]);
     const placement = range ? this.sentencePlacement(range, map.root) : null;
     if (!placement) return this.setBackToReading(false);
-    // Never scroll while ChatGPT is generating — it owns the scroll then
-    if (this.isChatGptGenerating()) return this.setBackToReading(false);
-    if (Date.now() < this.autoScrollSuspendedUntil) {
-      // Suspended by a user scroll: offer the chip when the sentence is away
-      return this.setBackToReading(!placement.inBand);
+
+    // 1. Indefinite hold: released only by the band, the chip, or a new clip.
+    //    The chip shows only while the sentence is off screen (RT fix 5).
+    if (this.autoScrollHeld) {
+      if (placement.inBand) this.autoScrollHeld = false;
+      else return this.setBackToReading(!placement.visible);
     }
+
+    const suspended = Date.now() < this.autoScrollSuspendedUntil;
+    const blocked = audio.paused || audio.ended || this.scrollPointerDown || this.selectionInScroller(scroller);
+    // 2. Suspended or blocked: do not follow. A sentence that has gone off screen
+    //    becomes an indefinite hold so we never jump it back on our own
+    //    (owner 2026-12-07).
+    if (suspended || blocked) {
+      if (!placement.visible) {
+        this.autoScrollHeld = true;
+        return this.setBackToReading(true);
+      }
+      return this.setBackToReading(false); // a nudge that is still visible: no chip, no scroll
+    }
+
+    // Steady and in band: nothing to do — and we never query the stop-generating
+    // control here, only when we are about to scroll (RT low).
+    if (placement.inBand) return this.setBackToReading(false);
+
+    // 3. About to scroll: hold instead if ChatGPT is generating (its own
+    //    scroll-to-bottom owns the page). A sentence pushed off screen becomes an
+    //    indefinite hold, so generation ending never jumps it back (RT fix 1/6).
+    if (this.isChatGptGenerating(scroller)) {
+      if (!placement.visible) {
+        this.autoScrollHeld = true;
+        return this.setBackToReading(true);
+      }
+      return this.setBackToReading(false);
+    }
+
     this.setBackToReading(false);
-    // Let an in-flight smooth scroll settle before starting another
-    if (Date.now() - this.lastProgrammaticScrollAt < AUTOSCROLL_SETTLE_MS) return;
-    if (!placement.inBand) this.performAutoScroll(placement);
+    if (this.autoScrolling) return; // our own scroll is animating
+    this.performAutoScroll(scroller, placement.delta);
   }
 
-  // The user clicked "Back to reading": end the suspension and jump the reading
-  // position back into view, then hide the chip. Never moves focus off the page
-  // (focus stays within the player).
+  private backToReadingShown(): boolean {
+    const chip = this.playerUI?.querySelector('.back-to-reading') as HTMLElement | null;
+    return !!chip && chip.style.display !== 'none';
+  }
+
+  private selectionInScroller(scroller: Element): boolean {
+    const sel = window.getSelection?.();
+    if (!sel || sel.isCollapsed || sel.rangeCount === 0) return false;
+    const node = sel.anchorNode;
+    return !!node && scroller.contains(node) && !this.inPlayer(node);
+  }
+
+  // The user clicked "Back to reading": release the hold/suspension and bring the
+  // reading position back into view, then hide the chip. Never moves focus off
+  // the page (focus stays within the player).
   private resumeReading(): void {
     this.autoScrollSuspendedUntil = 0;
+    this.autoScrollHeld = false;
     const map = this.seekMap;
     const audio = this.audioPlayer;
     if (map && audio && map.root.isConnected) {
@@ -1850,14 +2053,14 @@ class ChatGPTReadAloudController {
       const index = this.highlighted >= 0 ? this.highlighted : 0;
       const range = this.rangeFor(map, map.sentences[index]);
       const placement = range ? this.sentencePlacement(range, map.root) : null;
-      if (placement && !placement.inBand) this.performAutoScroll(placement);
+      if (placement && !placement.inBand) this.performAutoScroll(placement.scroller, placement.delta);
     }
     this.setBackToReading(false);
   }
 
   private setBackToReading(show: boolean): void {
     const chip = this.playerUI?.querySelector('.back-to-reading') as HTMLElement | null;
-    if (!chip) return;
+    if (!chip || !this.playerUI) return;
     const visible = chip.style.display !== 'none';
     // Keep the pill unfolded while the chip is relevant, so it stays clickable
     // even past the idle fold (collapseIfIdle also refuses to fold then).
@@ -1866,10 +2069,13 @@ class ChatGPTReadAloudController {
     if (!show && document.activeElement === chip) {
       // Hiding the chip the user is on would drop focus to the page body; keep
       // it in the player instead (never steal focus from ChatGPT).
-      (this.playerUI?.querySelector('.play-pause-button') as HTMLElement | null)?.focus({ preventScroll: true });
+      (this.playerUI.querySelector('.play-pause-button') as HTMLElement | null)?.focus({ preventScroll: true });
     }
     chip.style.display = show ? 'flex' : 'none';
-    if (!show) this.scheduleCollapse(); // let the pill fold again once it's gone
+    // Show it in place of the tip line, so the pill stays one compact row set (RT fix 5)
+    this.playerUI.classList.toggle('ra-chip', show);
+    if (show) this.announce(t('pBackToReading', 'Back to reading')); // live region, once per appearance
+    else this.scheduleCollapse(); // let the pill fold again once it's gone
   }
 
   private handleAudioError(errorMessage: string): void {
@@ -1910,7 +2116,7 @@ class ChatGPTReadAloudController {
     // The accessible name starts with the visible label (WCAG 2.5.3)
     const autoplayName = `${esc(t('pAutoplay', 'Autoplay'))}: ${continuousLabel}`;
     const followLabel = esc(
-      t('pFollow', 'Follow along: highlight the sentence being read, $1+click a sentence to jump to it', [
+      t('pFollow', 'Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it', [
         isMacPlatform() ? 'Option' : 'Alt',
       ]),
     );
@@ -3112,22 +3318,31 @@ class ChatGPTReadAloudController {
         justify-content: center;
         gap: 6px;
         width: fit-content;
-        margin: 4px auto 2px;
-        padding: 4px 12px;
-        border: none;
+        min-height: 24px; /* comfortable tap/click target (RT low) */
+        box-sizing: border-box;
+        margin: 2px auto;
+        padding: 3px 12px;
+        /* Same palette as the Autoplay "on" chip: mint on a soft green tint over
+           the dark glass, ≥4.5:1 (RT low). A border adds affordance. */
+        border: 1px solid rgba(16, 163, 127, 0.55);
         border-radius: 999px;
-        background: rgba(16, 163, 127, 0.92);
-        color: #ffffff;
+        background: rgba(16, 163, 127, 0.22);
+        color: #b6f5dd;
         font-size: 12px;
         font-weight: 600;
-        line-height: 1.2;
+        line-height: 1.3;
         cursor: pointer;
       }
       #custom-chatgpt-audio-player .back-to-reading:hover {
-        background: rgba(16, 163, 127, 1);
+        background: rgba(16, 163, 127, 0.34);
       }
       #custom-chatgpt-audio-player .back-to-reading svg {
         flex: none;
+      }
+      /* The chip stands in for the tip line, so the pill never grows a row (RT
+         fix 5). !important overrides the inline display the loading state sets. */
+      #custom-chatgpt-audio-player.ra-chip .loading-indicator {
+        display: none !important;
       }
 
       /* Alt/Option held: the sentence a click would play */
@@ -3858,8 +4073,7 @@ class ChatGPTReadAloudController {
     this.autoAdvancing = false;
     this.seekMap = null;
     this.seekMapWanted = null;
-    this.autoScrollSuspendedUntil = 0;
-    this.setBackToReading(false);
+    this.resetAutoScroll();
 
     if (this.audioPlayer) {
       this.audioPlayer.pause();
@@ -3907,9 +4121,8 @@ class ChatGPTReadAloudController {
     this.seekMapAnnounced = false;
     this.followButtonState = '';
     this.tipHoldUntil = 0;
-    this.autoScrollSuspendedUntil = 0;
     this.clearSentenceHighlight();
-    this.setBackToReading(false);
+    this.resetAutoScroll();
     debugLog('[ChatGPT Read Aloud Controller]: Resetting to initial state');
     
     // Stop any existing audio
@@ -4278,36 +4491,45 @@ class ChatGPTReadAloudController {
     if (status) status.textContent = text;
   }
 
-  // Previous/next by sentence when a seek map is available, otherwise the
+  // The current clip's sentence alignment: the live map, or the cached alignment
+  // if the map was dropped (a remount/off-page), so media keys keep stepping by
+  // sentence consistently (RT low). sentenceCache is reset per clip.
+  private currentSentences(): Sentence[] | null {
+    return this.seekMap?.sentences ?? this.sentenceCache?.sentences ?? null;
+  }
+
+  // Previous/next by sentence when an alignment is available, otherwise the
   // existing ±10 s skip (owner decision B). Used by media prev/next and
   // Shift+←/→ on the progress slider.
   private stepOrSkip(direction: -1 | 1): void {
-    if (this.seekMap) this.stepSentence(direction);
+    if (this.currentSentences()) this.stepSentence(direction);
     else if (direction < 0) this.skipBackward();
     else this.skipForward();
   }
 
-  // Jump to the previous/next sentence start (the map's times already carry the
-  // phrase lead-in). "Previous" within PREVIOUS_SENTENCE_WINDOW_S of the current
-  // sentence's start goes to the one before it. No next sentence (or no map):
-  // nothing happens.
+  // Jump to the previous/next sentence start (the times already carry the phrase
+  // lead-in). A second Previous within PREVIOUS_SENTENCE_WINDOW_MS (wall clock)
+  // of the last one goes to the sentence before; otherwise Previous restarts the
+  // current sentence (RT fix 8). No next sentence (or no alignment): nothing.
   private stepSentence(direction: -1 | 1): void {
-    const map = this.seekMap;
+    const sentences = this.currentSentences();
     const audio = this.audioPlayer;
-    if (!map || !audio || !map.sentences.length) return;
+    if (!sentences || !sentences.length || !audio) return;
     const now = audio.currentTime;
     let target: number;
     if (direction > 0) {
-      const next = map.sentences.find((s) => s.time > now + SENTENCE_STEP_EPSILON_S);
+      const next = sentences.find((s) => s.time > now + SENTENCE_STEP_EPSILON_S);
       if (!next) return; // already in the last sentence
       target = next.time;
     } else {
       let current = 0;
-      map.sentences.forEach((sentence, i) => {
+      sentences.forEach((sentence, i) => {
         if (sentence.time <= now + 0.05) current = i;
       });
-      const nearStart = now - map.sentences[current].time <= PREVIOUS_SENTENCE_WINDOW_S;
-      target = map.sentences[nearStart && current > 0 ? current - 1 : current].time;
+      const wall = Date.now();
+      const doublePress = wall - this.lastPreviousPressAt <= PREVIOUS_SENTENCE_WINDOW_MS;
+      this.lastPreviousPressAt = wall;
+      target = sentences[doublePress && current > 0 ? current - 1 : current].time;
     }
     audio.currentTime = target;
     this.currentState.currentTime = target;

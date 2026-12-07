@@ -157,13 +157,17 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "കൂടെ വായിക്കുക: വായിക്കുന്ന വാക്യം ഹൈലൈറ്റ് ചെയ്യുന്നു, വാക്യത്തിലേക്ക് പോകാൻ $arg1$+ക്ലിക്ക് ചെയ്യുക",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "message": "കൂടെ വായിക്കുക: വായിക്കുന്ന വാക്യം ഹൈലൈറ്റ് ചെയ്ത് അതിലേക്ക് സ്ക്രോൾ ചെയ്യുന്നു, വാക്യത്തിലേക്ക് പോകാൻ $arg1$+ക്ലിക്ക് ചെയ്യുക",
+    "description": "Player UI. English: Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it",
     "placeholders": {
       "arg1": {
         "content": "$1"
       }
     }
+  },
+  "pFollowCoach": {
+    "message": "പുതിയത്: വായിക്കുന്ന വാക്യം ഇപ്പോൾ കേൾക്കുമ്പോൾ ഹൈലൈറ്റ് ചെയ്യുന്നു.",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "pBackToReading": {
     "message": "വായനയിലേക്ക് മടങ്ങുക",
@@ -176,10 +180,6 @@
   "pFollowNotLoaded": {
     "message": "ഓഡിയോ ലോഡ് ആയ ശേഷം ലഭ്യം",
     "description": "Player UI. English: Available once the audio has loaded"
-  },
-  "pFollowCoach": {
-    "message": "പുതിയത്: വായിക്കുന്ന വാക്യം ഇപ്പോൾ കേൾക്കുമ്പോൾ ഹൈലൈറ്റ് ചെയ്യുന്നു.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "langTag": {
     "message": "ml",

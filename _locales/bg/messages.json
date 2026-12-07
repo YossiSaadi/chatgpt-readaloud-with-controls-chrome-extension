@@ -157,13 +157,17 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "Следване: маркира изречението, което се чете; $arg1$+щракнете върху изречение, за да отидете на него",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "message": "Следване: маркира четеното изречение и превърта до него; $arg1$+щракнете върху изречение, за да отидете на него",
+    "description": "Player UI. English: Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it",
     "placeholders": {
       "arg1": {
         "content": "$1"
       }
     }
+  },
+  "pFollowCoach": {
+    "message": "Ново: изречението, което се чете, вече се откроява, докато слушате.",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "pBackToReading": {
     "message": "Обратно към четенето",
@@ -176,10 +180,6 @@
   "pFollowNotLoaded": {
     "message": "Налично след зареждане на звука",
     "description": "Player UI. English: Available once the audio has loaded"
-  },
-  "pFollowCoach": {
-    "message": "Ново: изречението, което се чете, вече се откроява, докато слушате.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "langTag": {
     "message": "bg",

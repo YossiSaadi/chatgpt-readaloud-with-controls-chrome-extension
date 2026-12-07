@@ -157,13 +157,17 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "Praćenje čitanja: ističe rečenicu koja se čita, $arg1$+kliknite rečenicu za skok na nju",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "message": "Praćenje čitanja: ističe rečenicu koja se čita i pomiče se do nje, $arg1$+kliknite rečenicu za skok na nju",
+    "description": "Player UI. English: Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it",
     "placeholders": {
       "arg1": {
         "content": "$1"
       }
     }
+  },
+  "pFollowCoach": {
+    "message": "Novo: rečenica koja se čita sada se ističe dok slušate.",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "pBackToReading": {
     "message": "Natrag na čitanje",
@@ -176,10 +180,6 @@
   "pFollowNotLoaded": {
     "message": "Dostupno kada se zvuk učita",
     "description": "Player UI. English: Available once the audio has loaded"
-  },
-  "pFollowCoach": {
-    "message": "Novo: rečenica koja se čita sada se ističe dok slušate.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "langTag": {
     "message": "hr",

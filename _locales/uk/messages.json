@@ -157,13 +157,17 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "Стежити за читанням: підсвічує речення, що читається, $arg1$+клацніть речення, щоб перейти до нього",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "message": "Стежити за читанням: підсвічує речення, що читається, і прокручує до нього, $arg1$+клацніть речення, щоб перейти до нього",
+    "description": "Player UI. English: Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it",
     "placeholders": {
       "arg1": {
         "content": "$1"
       }
     }
+  },
+  "pFollowCoach": {
+    "message": "Нове: речення, яке читається, тепер підсвічується під час прослуховування.",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "pBackToReading": {
     "message": "Повернутися до читання",
@@ -176,10 +180,6 @@
   "pFollowNotLoaded": {
     "message": "Доступно після завантаження аудіо",
     "description": "Player UI. English: Available once the audio has loaded"
-  },
-  "pFollowCoach": {
-    "message": "Нове: речення, яке читається, тепер підсвічується під час прослуховування.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "langTag": {
     "message": "uk",

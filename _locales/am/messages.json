@@ -157,13 +157,17 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "ተከታተል፦ እየተነበበ ያለውን ዓረፍተ ነገር ያደምቃል፣ ወደ ዓረፍተ ነገር ለመዝለል $arg1$+ጠቅ ያድርጉ",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "message": "ተከታተል፦ እየተነበበ ያለውን ዓረፍተ ነገር ያደምቃል እና ገጹ አብሮ ይከተላል፣ ወደ ዓረፍተ ነገር ለመዝለል $arg1$+ጠቅ ያድርጉ",
+    "description": "Player UI. English: Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it",
     "placeholders": {
       "arg1": {
         "content": "$1"
       }
     }
+  },
+  "pFollowCoach": {
+    "message": "አዲስ፦ እየተነበበ ያለው ዓረፍተ ነገር አሁን ሲያዳምጡ ይደመቃል።",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "pBackToReading": {
     "message": "ወደ ንባብ ተመለስ",
@@ -176,10 +180,6 @@
   "pFollowNotLoaded": {
     "message": "ድምፁ ከተጫነ በኋላ ይገኛል",
     "description": "Player UI. English: Available once the audio has loaded"
-  },
-  "pFollowCoach": {
-    "message": "አዲስ፦ እየተነበበ ያለው ዓረፍተ ነገር አሁን ሲያዳምጡ ይደመቃል።",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "langTag": {
     "message": "am",

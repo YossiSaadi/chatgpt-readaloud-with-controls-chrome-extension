@@ -157,13 +157,17 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "Jälgi lugemist: tõstab esile loetava lause, $arg1$+klõpsa lausel, et sellele hüpata",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "message": "Jälgi lugemist: tõstab esile loetava lause ja kerib selleni, $arg1$+klõpsa lausel, et sellele hüpata",
+    "description": "Player UI. English: Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it",
     "placeholders": {
       "arg1": {
         "content": "$1"
       }
     }
+  },
+  "pFollowCoach": {
+    "message": "Uus: etteloetav lause tõstetakse nüüd kuulamise ajal esile.",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "pBackToReading": {
     "message": "Tagasi lugemise juurde",
@@ -176,10 +180,6 @@
   "pFollowNotLoaded": {
     "message": "Saadaval, kui heli on laaditud",
     "description": "Player UI. English: Available once the audio has loaded"
-  },
-  "pFollowCoach": {
-    "message": "Uus: etteloetav lause tõstetakse nüüd kuulamise ajal esile.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "langTag": {
     "message": "et",

@@ -157,13 +157,17 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "อ่านตาม: ไฮไลต์ประโยคที่กำลังอ่าน, $arg1$+คลิกประโยคเพื่อข้ามไปตรงนั้น",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "message": "อ่านตาม: ไฮไลต์ประโยคที่กำลังอ่านและเลื่อนไปที่ประโยคนั้น, $arg1$+คลิกประโยคเพื่อข้ามไปตรงนั้น",
+    "description": "Player UI. English: Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it",
     "placeholders": {
       "arg1": {
         "content": "$1"
       }
     }
+  },
+  "pFollowCoach": {
+    "message": "ใหม่: ประโยคที่กำลังอ่านจะถูกไฮไลต์ขณะที่คุณฟัง",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "pBackToReading": {
     "message": "กลับไปที่การอ่าน",
@@ -176,10 +180,6 @@
   "pFollowNotLoaded": {
     "message": "พร้อมใช้งานเมื่อโหลดเสียงเสร็จ",
     "description": "Player UI. English: Available once the audio has loaded"
-  },
-  "pFollowCoach": {
-    "message": "ใหม่: ประโยคที่กำลังอ่านจะถูกไฮไลต์ขณะที่คุณฟัง",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "langTag": {
     "message": "th",

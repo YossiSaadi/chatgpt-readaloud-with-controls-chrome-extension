@@ -157,13 +157,17 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "ಜೊತೆಗೆ ಓದಿ: ಓದಲಾಗುತ್ತಿರುವ ವಾಕ್ಯವನ್ನು ಹೈಲೈಟ್ ಮಾಡುತ್ತದೆ, ವಾಕ್ಯಕ್ಕೆ ಹೋಗಲು $arg1$+ಕ್ಲಿಕ್ ಮಾಡಿ",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "message": "ಜೊತೆಗೆ ಓದಿ: ಓದಲಾಗುತ್ತಿರುವ ವಾಕ್ಯವನ್ನು ಹೈಲೈಟ್ ಮಾಡಿ ಅದಕ್ಕೆ ಸ್ಕ್ರಾಲ್ ಮಾಡುತ್ತದೆ, ವಾಕ್ಯಕ್ಕೆ ಹೋಗಲು $arg1$+ಕ್ಲಿಕ್ ಮಾಡಿ",
+    "description": "Player UI. English: Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it",
     "placeholders": {
       "arg1": {
         "content": "$1"
       }
     }
+  },
+  "pFollowCoach": {
+    "message": "ಹೊಸದು: ಓದುತ್ತಿರುವ ವಾಕ್ಯವನ್ನು ಈಗ ಕೇಳುವಾಗ ಹೈಲೈಟ್ ಮಾಡಲಾಗುತ್ತದೆ.",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "pBackToReading": {
     "message": "ಓದುವಿಕೆಗೆ ಹಿಂತಿರುಗಿ",
@@ -176,10 +180,6 @@
   "pFollowNotLoaded": {
     "message": "ಆಡಿಯೋ ಲೋಡ್ ಆದ ನಂತರ ಲಭ್ಯ",
     "description": "Player UI. English: Available once the audio has loaded"
-  },
-  "pFollowCoach": {
-    "message": "ಹೊಸದು: ಓದುತ್ತಿರುವ ವಾಕ್ಯವನ್ನು ಈಗ ಕೇಳುವಾಗ ಹೈಲೈಟ್ ಮಾಡಲಾಗುತ್ತದೆ.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "langTag": {
     "message": "kn",

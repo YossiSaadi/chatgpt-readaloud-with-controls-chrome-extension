@@ -157,13 +157,17 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "వెంట చదవండి: చదువుతున్న వాక్యాన్ని హైలైట్ చేస్తుంది, వాక్యానికి వెళ్లడానికి $arg1$+క్లిక్ చేయండి",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "message": "వెంట చదవండి: చదువుతున్న వాక్యాన్ని హైలైట్ చేసి దానికి స్క్రోల్ చేస్తుంది, వాక్యానికి వెళ్లడానికి $arg1$+క్లిక్ చేయండి",
+    "description": "Player UI. English: Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it",
     "placeholders": {
       "arg1": {
         "content": "$1"
       }
     }
+  },
+  "pFollowCoach": {
+    "message": "కొత్తది: చదువుతున్న వాక్యం ఇప్పుడు వినేటప్పుడు హైలైట్ అవుతుంది.",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "pBackToReading": {
     "message": "చదువుతున్న చోటికి తిరిగి వెళ్లు",
@@ -176,10 +180,6 @@
   "pFollowNotLoaded": {
     "message": "ఆడియో లోడ్ అయ్యాక అందుబాటులో ఉంటుంది",
     "description": "Player UI. English: Available once the audio has loaded"
-  },
-  "pFollowCoach": {
-    "message": "కొత్తది: చదువుతున్న వాక్యం ఇప్పుడు వినేటప్పుడు హైలైట్ అవుతుంది.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "langTag": {
     "message": "te",

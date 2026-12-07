@@ -157,13 +157,17 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "Seguir la lectura: resalta la frase que se lee, $arg1$+haz clic en una frase para saltar a ella",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "message": "Seguir la lectura: resalta la frase que se lee y se desplaza hasta ella, $arg1$+haz clic en una frase para saltar a ella",
+    "description": "Player UI. English: Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it",
     "placeholders": {
       "arg1": {
         "content": "$1"
       }
     }
+  },
+  "pFollowCoach": {
+    "message": "Nuevo: la frase que se lee ahora se resalta mientras escuchas.",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "pBackToReading": {
     "message": "Volver a la lectura",
@@ -176,10 +180,6 @@
   "pFollowNotLoaded": {
     "message": "Disponible cuando el audio haya cargado",
     "description": "Player UI. English: Available once the audio has loaded"
-  },
-  "pFollowCoach": {
-    "message": "Nuevo: la frase que se lee ahora se resalta mientras escuchas.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "langTag": {
     "message": "es",

@@ -157,13 +157,17 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "المتابعة: تمييز الجملة التي تُقرأ، و$arg1$+انقر على جملة للانتقال إليها",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "message": "المتابعة: تمييز الجملة التي تُقرأ والتمرير إليها، و$arg1$+انقر على جملة للانتقال إليها",
+    "description": "Player UI. English: Follow along: highlight and scroll to the sentence being read, $1+click a sentence to jump to it",
     "placeholders": {
       "arg1": {
         "content": "$1"
       }
     }
+  },
+  "pFollowCoach": {
+    "message": "جديد: يتم الآن تمييز الجملة التي تُقرأ أثناء الاستماع.",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "pBackToReading": {
     "message": "العودة إلى القراءة",
@@ -176,10 +180,6 @@
   "pFollowNotLoaded": {
     "message": "متاح بعد اكتمال تحميل الصوت",
     "description": "Player UI. English: Available once the audio has loaded"
-  },
-  "pFollowCoach": {
-    "message": "جديد: يتم الآن تمييز الجملة التي تُقرأ أثناء الاستماع.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
   },
   "langTag": {
     "message": "ar",
