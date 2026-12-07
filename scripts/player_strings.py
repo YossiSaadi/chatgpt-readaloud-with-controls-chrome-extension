@@ -31,7 +31,6 @@ PLAYER = {
         "pAutoplay": "Autoplay",
         "pSeekTip": "+ click a sentence to play from there",
         "pFollow": "Follow along: highlight and scroll to the sentence being read, Alt+click a sentence to jump to it",
-        "pFollowCoach": "New: the sentence being read is highlighted and the page follows along as you listen.",
         "pBackToReading": "Back to reading",
     },
     "am": {
@@ -65,7 +64,6 @@ PLAYER = {
         "pAutoplay": "ራስ-አጫውት",
         "pSeekTip": "+ ከዚያ ለማጫወት ዓረፍተ ነገርን ጠቅ ያድርጉ",
         "pFollow": "ተከታተል፦ እየተነበበ ያለውን ዓረፍተ ነገር ያደምቃል እና ገጹ አብሮ ይከተላል፣ ወደ ዓረፍተ ነገር ለመዝለል Alt+ጠቅ ያድርጉ",
-        "pFollowCoach": "አዲስ፦ እየተነበበ ያለው ዓረፍተ ነገር ይደምቃል እና በሚያዳምጡበት ጊዜ ገጹ አብሮ ይከተላል።",
         "pBackToReading": "ወደ ንባብ ተመለስ",
     },
     "ar": {
@@ -99,7 +97,6 @@ PLAYER = {
         "pAutoplay": "تشغيل تلقائي",
         "pSeekTip": "+ انقر على جملة للتشغيل من عندها",
         "pFollow": "المتابعة: تمييز الجملة التي تُقرأ والتمرير إليها، وAlt+انقر على جملة للانتقال إليها",
-        "pFollowCoach": "جديد: تُميَّز الجملة التي تُقرأ وتتبعها الصفحة أثناء الاستماع.",
         "pBackToReading": "العودة إلى القراءة",
     },
     "bg": {
@@ -133,7 +130,6 @@ PLAYER = {
         "pAutoplay": "Автопускане",
         "pSeekTip": "+ щракнете върху изречение, за да пуснете оттам",
         "pFollow": "Следване: маркира четеното изречение и превърта до него; Alt+щракнете върху изречение, за да отидете на него",
-        "pFollowCoach": "Ново: четеното изречение се маркира и страницата го следва, докато слушате.",
         "pBackToReading": "Обратно към четенето",
     },
     "bn": {
@@ -167,7 +163,6 @@ PLAYER = {
         "pAutoplay": "অটোপ্লে",
         "pSeekTip": "+ সেখান থেকে চালাতে একটি বাক্যে ক্লিক করুন",
         "pFollow": "সঙ্গে পড়ুন: যে বাক্যটি পড়া হচ্ছে তা হাইলাইট করে ও সেখানে স্ক্রল করে, কোনো বাক্যে যেতে Alt+ক্লিক করুন",
-        "pFollowCoach": "নতুন: যে বাক্যটি পড়া হচ্ছে তা হাইলাইট হয় এবং আপনি শোনার সময় পৃষ্ঠা সঙ্গে স্ক্রল করে।",
         "pBackToReading": "পড়ায় ফিরে যান",
     },
     "ca": {
@@ -201,7 +196,6 @@ PLAYER = {
         "pAutoplay": "Autoreproducció",
         "pSeekTip": "+ fes clic en una frase per escoltar des d'allà",
         "pFollow": "Segueix la lectura: ressalta la frase que es llegeix i s'hi desplaça; Alt+fes clic en una frase per saltar-hi",
-        "pFollowCoach": "Novetat: la frase que es llegeix es ressalta i la pàgina la segueix mentre escoltes.",
         "pBackToReading": "Torna a la lectura",
     },
     "cs": {
@@ -235,7 +229,6 @@ PLAYER = {
         "pAutoplay": "Autopřehrávání",
         "pSeekTip": "+ klikněte na větu a přehrávání začne od ní",
         "pFollow": "Sledovat čtení: zvýrazní čtenou větu a posouvá k ní, Alt+klikněte na větu a přeskočíte na ni",
-        "pFollowCoach": "Novinka: čtená věta se zvýrazní a stránka ji sleduje, když posloucháte.",
         "pBackToReading": "Zpět ke čtení",
     },
     "da": {
@@ -269,7 +262,6 @@ PLAYER = {
         "pAutoplay": "Autoafspil",
         "pSeekTip": "+ klik på en sætning for at afspille derfra",
         "pFollow": "Følg med: fremhæver sætningen, der læses op, og ruller til den, Alt+klik på en sætning for at springe til den",
-        "pFollowCoach": "Nyt: sætningen, der læses op, fremhæves, og siden følger med, mens du lytter.",
         "pBackToReading": "Tilbage til læsningen",
     },
     "de": {
@@ -303,7 +295,6 @@ PLAYER = {
         "pAutoplay": "Autoplay",
         "pSeekTip": "+ klicke auf einen Satz, um ab dort abzuspielen",
         "pFollow": "Mitlesen: hebt den gerade gelesenen Satz hervor und scrollt mit, Alt+klicke auf einen Satz, um dorthin zu springen",
-        "pFollowCoach": "Neu: Der gerade gelesene Satz wird hervorgehoben und die Seite scrollt beim Zuhören mit.",
         "pBackToReading": "Zurück zum Lesen",
     },
     "el": {
@@ -337,7 +328,6 @@ PLAYER = {
         "pAutoplay": "Αυτόματη αναπαραγωγή",
         "pSeekTip": "+ κάντε κλικ σε μια πρόταση για έναρξη από εκεί",
         "pFollow": "Παρακολούθηση: επισημαίνει την πρόταση που διαβάζεται και κυλά σε αυτήν, Alt+κάντε κλικ σε μια πρόταση για μετάβαση εκεί",
-        "pFollowCoach": "Νέο: η πρόταση που διαβάζεται επισημαίνεται και η σελίδα την ακολουθεί καθώς ακούτε.",
         "pBackToReading": "Επιστροφή στην ανάγνωση",
     },
     "es": {
@@ -371,7 +361,6 @@ PLAYER = {
         "pAutoplay": "Autorreproducción",
         "pSeekTip": "+ haz clic en una frase para oír desde ahí",
         "pFollow": "Seguir la lectura: resalta la frase que se lee y se desplaza hasta ella, Alt+haz clic en una frase para saltar a ella",
-        "pFollowCoach": "Nuevo: la frase que se lee se resalta y la página la sigue mientras escuchas.",
         "pBackToReading": "Volver a la lectura",
     },
     "et": {
@@ -405,7 +394,6 @@ PLAYER = {
         "pAutoplay": "Automaatesitus",
         "pSeekTip": "+ klõpsa lausel, et sealt edasi esitada",
         "pFollow": "Jälgi lugemist: tõstab esile loetava lause ja kerib selleni, Alt+klõpsa lausel, et sellele hüpata",
-        "pFollowCoach": "Uus: loetav lause tõstetakse esile ja leht kerib kaasa, kui kuulate.",
         "pBackToReading": "Tagasi lugemise juurde",
     },
     "fa": {
@@ -439,7 +427,6 @@ PLAYER = {
         "pAutoplay": "پخش خودکار",
         "pSeekTip": "+ روی یک جمله کلیک کنید تا از همان‌جا پخش شود",
         "pFollow": "دنبال کردن: جمله‌ای که خوانده می‌شود برجسته و صفحه به آن پیمایش می‌شود، Alt+روی یک جمله کلیک کنید تا به آن بروید",
-        "pFollowCoach": "جدید: جمله‌ای که خوانده می‌شود برجسته می‌شود و صفحه هنگام گوش دادن همراه آن حرکت می‌کند.",
         "pBackToReading": "بازگشت به خواندن",
     },
     "fi": {
@@ -473,7 +460,6 @@ PLAYER = {
         "pAutoplay": "Automaattitoisto",
         "pSeekTip": "+ napsauta lausetta toistaaksesi siitä",
         "pFollow": "Seuraa lukua: korostaa luettavan lauseen ja vierittää siihen, Alt+napsauta lausetta siirtyäksesi siihen",
-        "pFollowCoach": "Uutta: luettava lause korostetaan ja sivu seuraa mukana, kun kuuntelet.",
         "pBackToReading": "Takaisin lukemiseen",
     },
     "fil": {
@@ -507,7 +493,6 @@ PLAYER = {
         "pAutoplay": "Autoplay",
         "pSeekTip": "+ i-click ang pangungusap para i-play mula roon",
         "pFollow": "Sumabay: ini-highlight ang pangungusap na binabasa at ini-scroll ito, Alt+i-click ang pangungusap para tumalon doon",
-        "pFollowCoach": "Bago: naha-highlight ang pangungusap na binabasa at sinusundan ito ng pahina habang nakikinig ka.",
         "pBackToReading": "Bumalik sa binabasa",
     },
     "fr": {
@@ -541,7 +526,6 @@ PLAYER = {
         "pAutoplay": "Lecture auto",
         "pSeekTip": "+ cliquez sur une phrase pour lire depuis là",
         "pFollow": "Suivre la lecture : surligne la phrase lue et défile jusqu'à elle, Alt+cliquez sur une phrase pour y aller",
-        "pFollowCoach": "Nouveau : la phrase lue est surlignée et la page défile avec elle pendant l'écoute.",
         "pBackToReading": "Revenir à la lecture",
     },
     "gu": {
@@ -575,7 +559,6 @@ PLAYER = {
         "pAutoplay": "ઑટોપ્લે",
         "pSeekTip": "+ ત્યાંથી ચલાવવા માટે વાક્ય પર ક્લિક કરો",
         "pFollow": "સાથે વાંચો: વંચાતું વાક્ય હાઇલાઇટ કરે છે અને તેના સુધી સ્ક્રોલ કરે છે, વાક્ય પર જવા માટે Alt+ક્લિક કરો",
-        "pFollowCoach": "નવું: વંચાતું વાક્ય હાઇલાઇટ થાય છે અને તમે સાંભળો ત્યારે પેજ તેની સાથે સ્ક્રોલ થાય છે.",
         "pBackToReading": "વાંચન પર પાછા જાઓ",
     },
     "he": {
@@ -609,7 +592,6 @@ PLAYER = {
         "pAutoplay": "ניגון אוטומטי",
         "pSeekTip": "+ יש ללחוץ על משפט כדי לנגן ממנו",
         "pFollow": "מעקב אחר הקריאה: הדגשת המשפט המוקרא וגלילה אליו, Alt+לחיצה על משפט מעבירה אליו",
-        "pFollowCoach": "חדש: המשפט המוקרא מודגש והדף עוקב אחריו תוך כדי ההאזנה.",
         "pBackToReading": "חזרה לקריאה",
     },
     "hi": {
@@ -643,7 +625,6 @@ PLAYER = {
         "pAutoplay": "ऑटोप्ले",
         "pSeekTip": "+ वहाँ से चलाने के लिए किसी वाक्य पर क्लिक करें",
         "pFollow": "साथ-साथ पढ़ें: पढ़ा जा रहा वाक्य हाइलाइट करता है और उस तक स्क्रॉल करता है, किसी वाक्य पर जाने के लिए Alt+क्लिक करें",
-        "pFollowCoach": "नया: पढ़ा जा रहा वाक्य हाइलाइट होता है और सुनते समय पेज उसके साथ चलता है।",
         "pBackToReading": "पढ़ाई पर वापस जाएँ",
     },
     "hr": {
@@ -677,7 +658,6 @@ PLAYER = {
         "pAutoplay": "Autoreprodukcija",
         "pSeekTip": "+ kliknite rečenicu za reprodukciju od nje",
         "pFollow": "Praćenje čitanja: ističe rečenicu koja se čita i pomiče se do nje, Alt+kliknite rečenicu za skok na nju",
-        "pFollowCoach": "Novo: rečenica koja se čita ističe se i stranica je prati dok slušate.",
         "pBackToReading": "Natrag na čitanje",
     },
     "hu": {
@@ -711,7 +691,6 @@ PLAYER = {
         "pAutoplay": "Automatikus lejátszás",
         "pSeekTip": "+ kattintson egy mondatra a lejátszáshoz onnan",
         "pFollow": "Követés: kiemeli a felolvasott mondatot és odagörget, Alt+kattintson egy mondatra az odaugráshoz",
-        "pFollowCoach": "Új: a felolvasott mondat kiemelődik, és az oldal követi, miközben hallgatod.",
         "pBackToReading": "Vissza az olvasáshoz",
     },
     "id": {
@@ -745,7 +724,6 @@ PLAYER = {
         "pAutoplay": "Putar otomatis",
         "pSeekTip": "+ klik kalimat untuk memutar dari sana",
         "pFollow": "Ikuti bacaan: menyorot kalimat yang sedang dibaca dan menggulir ke sana, Alt+klik kalimat untuk melompat ke sana",
-        "pFollowCoach": "Baru: kalimat yang sedang dibaca disorot dan halaman mengikutinya saat Anda mendengarkan.",
         "pBackToReading": "Kembali ke bacaan",
     },
     "it": {
@@ -779,7 +757,6 @@ PLAYER = {
         "pAutoplay": "Autoplay",
         "pSeekTip": "+ fai clic su una frase per riprodurre da lì",
         "pFollow": "Segui la lettura: evidenzia la frase letta e scorre fino a essa, Alt+fai clic su una frase per saltarci",
-        "pFollowCoach": "Novità: la frase letta viene evidenziata e la pagina la segue mentre ascolti.",
         "pBackToReading": "Torna alla lettura",
     },
     "ja": {
@@ -813,7 +790,6 @@ PLAYER = {
         "pAutoplay": "自動再生",
         "pSeekTip": "+ 文をクリックするとそこから再生",
         "pFollow": "読み上げ追従：読み上げ中の文をハイライトしてスクロール、Alt+文をクリックでそこへ移動",
-        "pFollowCoach": "新機能：読み上げ中の文がハイライトされ、聞いている間ページが追従します。",
         "pBackToReading": "読み上げ位置に戻る",
     },
     "kn": {
@@ -847,7 +823,6 @@ PLAYER = {
         "pAutoplay": "ಸ್ವಯಂಪ್ಲೇ",
         "pSeekTip": "+ ಅಲ್ಲಿಂದ ಪ್ಲೇ ಮಾಡಲು ವಾಕ್ಯವನ್ನು ಕ್ಲಿಕ್ ಮಾಡಿ",
         "pFollow": "ಜೊತೆಗೆ ಓದಿ: ಓದಲಾಗುತ್ತಿರುವ ವಾಕ್ಯವನ್ನು ಹೈಲೈಟ್ ಮಾಡಿ ಅದಕ್ಕೆ ಸ್ಕ್ರಾಲ್ ಮಾಡುತ್ತದೆ, ವಾಕ್ಯಕ್ಕೆ ಹೋಗಲು Alt+ಕ್ಲಿಕ್ ಮಾಡಿ",
-        "pFollowCoach": "ಹೊಸದು: ಓದಲಾಗುತ್ತಿರುವ ವಾಕ್ಯ ಹೈಲೈಟ್ ಆಗುತ್ತದೆ ಮತ್ತು ನೀವು ಕೇಳುವಾಗ ಪುಟ ಅದನ್ನು ಅನುಸರಿಸುತ್ತದೆ.",
         "pBackToReading": "ಓದುವಿಕೆಗೆ ಹಿಂತಿರುಗಿ",
     },
     "ko": {
@@ -881,7 +856,6 @@ PLAYER = {
         "pAutoplay": "자동재생",
         "pSeekTip": "+ 문장을 클릭하면 그 위치부터 재생",
         "pFollow": "따라 읽기: 읽고 있는 문장을 강조하고 그 위치로 스크롤, Alt+문장을 클릭하면 그 위치로 이동",
-        "pFollowCoach": "새 기능: 읽고 있는 문장이 강조되고 듣는 동안 페이지가 따라 이동합니다.",
         "pBackToReading": "읽던 곳으로 돌아가기",
     },
     "lt": {
@@ -915,7 +889,6 @@ PLAYER = {
         "pAutoplay": "Automatinis leidimas",
         "pSeekTip": "+ spustelėkite sakinį, kad leistumėte nuo jo",
         "pFollow": "Sekti skaitymą: paryškina skaitomą sakinį ir slenka iki jo, Alt+spustelėkite sakinį, kad peršoktumėte į jį",
-        "pFollowCoach": "Nauja: skaitomas sakinys paryškinamas, o puslapis seka jį klausantis.",
         "pBackToReading": "Grįžti prie skaitymo",
     },
     "lv": {
@@ -949,7 +922,6 @@ PLAYER = {
         "pAutoplay": "Autoatskaņošana",
         "pSeekTip": "+ noklikšķiniet uz teikuma, lai atskaņotu no tā",
         "pFollow": "Sekot lasījumam: izceļ lasīto teikumu un ritina līdz tam, Alt+noklikšķiniet uz teikuma, lai pārietu uz to",
-        "pFollowCoach": "Jauns: lasītais teikums tiek izcelts, un lapa tam seko, kamēr klausāties.",
         "pBackToReading": "Atpakaļ pie lasīšanas",
     },
     "ml": {
@@ -983,7 +955,6 @@ PLAYER = {
         "pAutoplay": "ഓട്ടോപ്ലേ",
         "pSeekTip": "+ അവിടെനിന്ന് പ്ലേ ചെയ്യാൻ വാക്യത്തിൽ ക്ലിക്ക് ചെയ്യുക",
         "pFollow": "കൂടെ വായിക്കുക: വായിക്കുന്ന വാക്യം ഹൈലൈറ്റ് ചെയ്ത് അതിലേക്ക് സ്ക്രോൾ ചെയ്യുന്നു, വാക്യത്തിലേക്ക് പോകാൻ Alt+ക്ലിക്ക് ചെയ്യുക",
-        "pFollowCoach": "പുതിയത്: വായിക്കുന്ന വാക്യം ഹൈലൈറ്റ് ചെയ്യപ്പെടുന്നു, നിങ്ങൾ കേൾക്കുമ്പോൾ പേജ് അതിനൊപ്പം സ്ക്രോൾ ചെയ്യുന്നു.",
         "pBackToReading": "വായനയിലേക്ക് മടങ്ങുക",
     },
     "mr": {
@@ -1017,7 +988,6 @@ PLAYER = {
         "pAutoplay": "ऑटोप्ले",
         "pSeekTip": "+ तिथून प्ले करण्यासाठी वाक्यावर क्लिक करा",
         "pFollow": "सोबत वाचा: वाचले जाणारे वाक्य हायलाइट करते आणि तिथवर स्क्रोल करते, वाक्यावर जाण्यासाठी Alt+क्लिक करा",
-        "pFollowCoach": "नवीन: वाचले जाणारे वाक्य हायलाइट होते आणि तुम्ही ऐकताना पेज त्यासोबत सरकते.",
         "pBackToReading": "वाचनाकडे परत जा",
     },
     "ms": {
@@ -1051,7 +1021,6 @@ PLAYER = {
         "pAutoplay": "Automain",
         "pSeekTip": "+ klik ayat untuk main dari situ",
         "pFollow": "Ikut bacaan: menyerlahkan ayat yang sedang dibaca dan menatal kepadanya, Alt+klik ayat untuk melompat ke situ",
-        "pFollowCoach": "Baharu: ayat yang sedang dibaca diserlahkan dan halaman mengikutinya semasa anda mendengar.",
         "pBackToReading": "Kembali ke bacaan",
     },
     "nl": {
@@ -1085,7 +1054,6 @@ PLAYER = {
         "pAutoplay": "Autoplay",
         "pSeekTip": "+ klik op een zin om vanaf daar af te spelen",
         "pFollow": "Meelezen: markeert de zin die wordt voorgelezen en scrolt ernaartoe, Alt+klik op een zin om erheen te springen",
-        "pFollowCoach": "Nieuw: de voorgelezen zin wordt gemarkeerd en de pagina scrolt mee terwijl je luistert.",
         "pBackToReading": "Terug naar het lezen",
     },
     "no": {
@@ -1119,7 +1087,6 @@ PLAYER = {
         "pAutoplay": "Autoavspilling",
         "pSeekTip": "+ klikk på en setning for å spille av derfra",
         "pFollow": "Følg med: uthever setningen som leses og ruller til den, Alt+klikk på en setning for å hoppe dit",
-        "pFollowCoach": "Nytt: setningen som leses, blir uthevet, og siden følger med mens du lytter.",
         "pBackToReading": "Tilbake til lesingen",
     },
     "pl": {
@@ -1153,7 +1120,6 @@ PLAYER = {
         "pAutoplay": "Autoodtwarzanie",
         "pSeekTip": "+ kliknij zdanie, aby odtwarzać od niego",
         "pFollow": "Śledzenie: wyróżnia czytane zdanie i przewija do niego, Alt+kliknij zdanie, aby do niego przejść",
-        "pFollowCoach": "Nowość: czytane zdanie jest wyróżniane, a strona podąża za nim podczas słuchania.",
         "pBackToReading": "Powrót do czytania",
     },
     "pt_BR": {
@@ -1187,7 +1153,6 @@ PLAYER = {
         "pAutoplay": "Reprodução automática",
         "pSeekTip": "+ clique em uma frase para tocar a partir dela",
         "pFollow": "Acompanhar: destaca a frase sendo lida e rola até ela, Alt+clique em uma frase para ir até ela",
-        "pFollowCoach": "Novo: a frase sendo lida é destacada e a página a acompanha enquanto você ouve.",
         "pBackToReading": "Voltar à leitura",
     },
     "pt_PT": {
@@ -1221,7 +1186,6 @@ PLAYER = {
         "pAutoplay": "Reprodução automática",
         "pSeekTip": "+ clique numa frase para ouvir a partir dela",
         "pFollow": "Acompanhar: destaca a frase a ser lida e desloca-se até ela, Alt+clique numa frase para saltar para ela",
-        "pFollowCoach": "Novo: a frase a ser lida é destacada e a página acompanha-a enquanto ouve.",
         "pBackToReading": "Voltar à leitura",
     },
     "ro": {
@@ -1255,7 +1219,6 @@ PLAYER = {
         "pAutoplay": "Redare automată",
         "pSeekTip": "+ dă clic pe o propoziție ca să redai de acolo",
         "pFollow": "Urmărește lectura: evidențiază propoziția citită și derulează la ea, Alt+dă clic pe o propoziție ca să sari la ea",
-        "pFollowCoach": "Nou: propoziția citită este evidențiată, iar pagina o urmărește în timp ce asculți.",
         "pBackToReading": "Înapoi la citire",
     },
     "ru": {
@@ -1289,7 +1252,6 @@ PLAYER = {
         "pAutoplay": "Автовоспроизведение",
         "pSeekTip": "+ щёлкните по предложению, чтобы слушать с него",
         "pFollow": "Следить за чтением: подсвечивает читаемое предложение и прокручивает к нему, Alt+щёлкните по предложению, чтобы перейти к нему",
-        "pFollowCoach": "Новое: читаемое предложение подсвечивается, а страница следует за ним, пока вы слушаете.",
         "pBackToReading": "Вернуться к чтению",
     },
     "sk": {
@@ -1323,7 +1285,6 @@ PLAYER = {
         "pAutoplay": "Autoprehrávanie",
         "pSeekTip": "+ kliknite na vetu a prehrávanie začne od nej",
         "pFollow": "Sledovať čítanie: zvýrazní čítanú vetu a posúva sa k nej, Alt+kliknite na vetu a preskočíte na ňu",
-        "pFollowCoach": "Novinka: čítaná veta sa zvýrazní a stránka ju sleduje, keď počúvate.",
         "pBackToReading": "Späť k čítaniu",
     },
     "sl": {
@@ -1357,7 +1318,6 @@ PLAYER = {
         "pAutoplay": "Samodejno predvajanje",
         "pSeekTip": "+ kliknite poved za predvajanje od tam",
         "pFollow": "Sledenje branju: označi poved, ki se bere, in se pomakne do nje, Alt+kliknite poved za skok nanjo",
-        "pFollowCoach": "Novo: prebrana poved se označi in stran ji sledi med poslušanjem.",
         "pBackToReading": "Nazaj k branju",
     },
     "sr": {
@@ -1391,7 +1351,6 @@ PLAYER = {
         "pAutoplay": "Аутоматско пуштање",
         "pSeekTip": "+ кликните на реченицу за пуштање од ње",
         "pFollow": "Праћење читања: истиче реченицу која се чита и помера се до ње, Alt+кликните на реченицу за скок на њу",
-        "pFollowCoach": "Ново: реченица која се чита се истиче и страница је прати док слушате.",
         "pBackToReading": "Назад на читање",
     },
     "sv": {
@@ -1425,7 +1384,6 @@ PLAYER = {
         "pAutoplay": "Autouppspelning",
         "pSeekTip": "+ klicka på en mening för att spela därifrån",
         "pFollow": "Följ med: markerar meningen som läses och rullar till den, Alt+klicka på en mening för att hoppa dit",
-        "pFollowCoach": "Nytt: meningen som läses markeras och sidan följer med medan du lyssnar.",
         "pBackToReading": "Tillbaka till läsningen",
     },
     "sw": {
@@ -1459,7 +1417,6 @@ PLAYER = {
         "pAutoplay": "Cheza kiotomatiki",
         "pSeekTip": "+ bofya sentensi ili kucheza kuanzia hapo",
         "pFollow": "Fuatilia: huangazia sentensi inayosomwa na kusogeza hadi kwayo, Alt+bofya sentensi ili kuruka hapo",
-        "pFollowCoach": "Mpya: sentensi inayosomwa huangaziwa na ukurasa huifuata unaposikiliza.",
         "pBackToReading": "Rudi kwenye usomaji",
     },
     "ta": {
@@ -1493,7 +1450,6 @@ PLAYER = {
         "pAutoplay": "தானாக இயக்கு",
         "pSeekTip": "+ அங்கிருந்து இயக்க வாக்கியத்தைக் கிளிக் செய்யவும்",
         "pFollow": "உடன் படிக்க: படிக்கப்படும் வாக்கியத்தைத் தனிப்படுத்தி அதற்கு ஸ்க்ரோல் செய்யும், வாக்கியத்துக்குச் செல்ல Alt+கிளிக் செய்யவும்",
-        "pFollowCoach": "புதியது: படிக்கப்படும் வாக்கியம் தனிப்படுத்தப்படும், நீங்கள் கேட்கும்போது பக்கம் அதைப் பின்தொடரும்.",
         "pBackToReading": "வாசிப்புக்குத் திரும்பு",
     },
     "te": {
@@ -1527,7 +1483,6 @@ PLAYER = {
         "pAutoplay": "ఆటోప్లే",
         "pSeekTip": "+ అక్కడి నుండి ప్లే చేయడానికి వాక్యాన్ని క్లిక్ చేయండి",
         "pFollow": "వెంట చదవండి: చదువుతున్న వాక్యాన్ని హైలైట్ చేసి దానికి స్క్రోల్ చేస్తుంది, వాక్యానికి వెళ్లడానికి Alt+క్లిక్ చేయండి",
-        "pFollowCoach": "కొత్తది: చదువుతున్న వాక్యం హైలైట్ అవుతుంది, మీరు వింటున్నప్పుడు పేజీ దాన్ని అనుసరిస్తుంది.",
         "pBackToReading": "చదువుతున్న చోటికి తిరిగి వెళ్లు",
     },
     "th": {
@@ -1561,7 +1516,6 @@ PLAYER = {
         "pAutoplay": "เล่นอัตโนมัติ",
         "pSeekTip": "+ คลิกประโยคเพื่อเล่นจากตรงนั้น",
         "pFollow": "อ่านตาม: ไฮไลต์ประโยคที่กำลังอ่านและเลื่อนไปที่ประโยคนั้น, Alt+คลิกประโยคเพื่อข้ามไปตรงนั้น",
-        "pFollowCoach": "ใหม่: ประโยคที่กำลังอ่านจะถูกไฮไลต์และหน้าเพจจะเลื่อนตามขณะที่คุณฟัง",
         "pBackToReading": "กลับไปที่การอ่าน",
     },
     "tr": {
@@ -1595,7 +1549,6 @@ PLAYER = {
         "pAutoplay": "Otomatik oynatma",
         "pSeekTip": "+ oradan oynatmak için bir cümleye tıklayın",
         "pFollow": "Takip et: okunan cümleyi vurgular ve ona kaydırır, bir cümleye gitmek için Alt+tıklayın",
-        "pFollowCoach": "Yeni: okunan cümle vurgulanır ve siz dinlerken sayfa onu takip eder.",
         "pBackToReading": "Okumaya dön",
     },
     "uk": {
@@ -1629,7 +1582,6 @@ PLAYER = {
         "pAutoplay": "Автовідтворення",
         "pSeekTip": "+ клацніть речення, щоб слухати з нього",
         "pFollow": "Стежити за читанням: підсвічує речення, що читається, і прокручує до нього, Alt+клацніть речення, щоб перейти до нього",
-        "pFollowCoach": "Нове: речення, що читається, підсвічується, а сторінка стежить за ним під час прослуховування.",
         "pBackToReading": "Повернутися до читання",
     },
     "vi": {
@@ -1663,7 +1615,6 @@ PLAYER = {
         "pAutoplay": "Tự động phát",
         "pSeekTip": "+ nhấp vào một câu để phát từ đó",
         "pFollow": "Đọc theo: tô sáng câu đang đọc và cuộn đến câu đó, Alt+nhấp vào một câu để chuyển đến đó",
-        "pFollowCoach": "Mới: câu đang đọc được tô sáng và trang cuộn theo khi bạn nghe.",
         "pBackToReading": "Quay lại chỗ đang đọc",
     },
     "zh_CN": {
@@ -1697,7 +1648,6 @@ PLAYER = {
         "pAutoplay": "自动播放",
         "pSeekTip": "+ 点击句子即可从该处播放",
         "pFollow": "跟读：高亮正在朗读的句子并滚动到该处，Alt+点击句子即可跳转到该处",
-        "pFollowCoach": "新功能：高亮正在朗读的句子，收听时页面会随之滚动。",
         "pBackToReading": "回到朗读位置",
     },
     "zh_TW": {
@@ -1731,7 +1681,6 @@ PLAYER = {
         "pAutoplay": "自動播放",
         "pSeekTip": "+ 點擊句子即可從該處播放",
         "pFollow": "跟讀：醒目標示正在朗讀的句子並捲動到該處，Alt+點擊句子即可跳至該處",
-        "pFollowCoach": "新功能：醒目標示正在朗讀的句子，聆聽時頁面會隨之捲動。",
         "pBackToReading": "回到朗讀位置",
     },
 }
@@ -1855,57 +1804,111 @@ _FOLLOW_NOTLOADED = {
 
 # One-time coach mark, first time Follow along is available (RT-72)
 _FOLLOW_COACH = {
-    "en": "New: the sentence being read is now highlighted as you listen.",
-    "am": "አዲስ፦ እየተነበበ ያለው ዓረፍተ ነገር አሁን ሲያዳምጡ ይደመቃል።",
-    "ar": "جديد: يتم الآن تمييز الجملة التي تُقرأ أثناء الاستماع.",
-    "bg": "Ново: изречението, което се чете, вече се откроява, докато слушате.",
-    "bn": "নতুন: যে বাক্যটি পড়া হচ্ছে তা এখন শোনার সময় হাইলাইট হয়।",
-    "ca": "Novetat: la frase que es llegeix ara es ressalta mentre escoltes.",
-    "cs": "Novinka: čtená věta se nyní při poslechu zvýrazňuje.",
-    "da": "Nyt: den sætning, der læses op, fremhæves nu, mens du lytter.",
-    "de": "Neu: Der vorgelesene Satz wird jetzt beim Zuhören hervorgehoben.",
-    "el": "Νέο: η πρόταση που διαβάζεται επισημαίνεται τώρα καθώς ακούτε.",
-    "es": "Nuevo: la frase que se lee ahora se resalta mientras escuchas.",
-    "et": "Uus: etteloetav lause tõstetakse nüüd kuulamise ajal esile.",
-    "fa": "جدید: جمله‌ای که خوانده می‌شود اکنون هنگام شنیدن برجسته می‌شود.",
-    "fi": "Uutta: luettava lause korostetaan nyt kuunnellessasi.",
-    "fil": "Bago: naha-highlight na ngayon ang pangungusap na binabasa habang nakikinig ka.",
-    "fr": "Nouveau : la phrase lue est désormais mise en surbrillance pendant l'écoute.",
-    "gu": "નવું: વંચાતું વાક્ય હવે સાંભળતી વખતે હાઇલાઇટ થાય છે.",
-    "he": "חדש: המשפט שמוקרא מודגש עכשיו תוך כדי ההאזנה.",
-    "hi": "नया: पढ़ा जा रहा वाक्य अब सुनते समय हाइलाइट होता है।",
-    "hr": "Novo: rečenica koja se čita sada se ističe dok slušate.",
-    "hu": "Új: a felolvasott mondat mostantól hallgatás közben kiemelve jelenik meg.",
-    "id": "Baru: kalimat yang dibacakan kini disorot saat Anda mendengarkan.",
-    "it": "Novità: la frase letta viene ora evidenziata mentre ascolti.",
-    "ja": "新機能：読み上げ中の文が再生に合わせてハイライトされます。",
-    "kn": "ಹೊಸದು: ಓದುತ್ತಿರುವ ವಾಕ್ಯವನ್ನು ಈಗ ಕೇಳುವಾಗ ಹೈಲೈಟ್ ಮಾಡಲಾಗುತ್ತದೆ.",
-    "ko": "새 기능: 읽고 있는 문장이 이제 들으면서 강조 표시됩니다.",
-    "lt": "Nauja: skaitomas sakinys dabar paryškinamas klausantis.",
-    "lv": "Jauns: lasītais teikums tagad tiek izcelts klausīšanās laikā.",
-    "ml": "പുതിയത്: വായിക്കുന്ന വാക്യം ഇപ്പോൾ കേൾക്കുമ്പോൾ ഹൈലൈറ്റ് ചെയ്യുന്നു.",
-    "mr": "नवीन: वाचले जाणारे वाक्य आता ऐकताना हायलाइट होते.",
-    "ms": "Baharu: ayat yang dibacakan kini diserlahkan semasa anda mendengar.",
-    "nl": "Nieuw: de voorgelezen zin wordt nu tijdens het luisteren gemarkeerd.",
-    "no": "Nytt: setningen som leses opp, fremheves nå mens du lytter.",
-    "pl": "Nowość: czytane zdanie jest teraz podświetlane podczas słuchania.",
-    "pt_BR": "Novo: a frase que está sendo lida agora fica destacada enquanto você ouve.",
-    "pt_PT": "Novo: a frase que está a ser lida fica agora destacada enquanto ouve.",
-    "ro": "Nou: propoziția citită este acum evidențiată în timp ce asculți.",
-    "ru": "Новое: читаемое предложение теперь подсвечивается во время прослушивания.",
-    "sk": "Novinka: čítaná veta sa teraz pri počúvaní zvýrazňuje.",
-    "sl": "Novo: prebrani stavek je zdaj med poslušanjem označen.",
-    "sr": "Ново: реченица која се чита сада се истиче док слушате.",
-    "sv": "Nytt: meningen som läses upp markeras nu medan du lyssnar.",
-    "sw": "Mpya: sentensi inayosomwa sasa inaangaziwa unaposikiliza.",
-    "ta": "புதியது: படிக்கப்படும் வாக்கியம் இப்போது கேட்கும்போது தனிப்படுத்தப்படுகிறது.",
-    "te": "కొత్తది: చదువుతున్న వాక్యం ఇప్పుడు వినేటప్పుడు హైలైట్ అవుతుంది.",
-    "th": "ใหม่: ประโยคที่กำลังอ่านจะถูกไฮไลต์ขณะที่คุณฟัง",
-    "tr": "Yeni: okunan cümle artık siz dinlerken vurgulanıyor.",
-    "uk": "Нове: речення, яке читається, тепер підсвічується під час прослуховування.",
-    "vi": "Mới: câu đang được đọc giờ đây được tô sáng khi bạn nghe.",
-    "zh_CN": "新功能：正在朗读的句子现在会随播放高亮显示。",
-    "zh_TW": "新功能：正在朗讀的句子現在會隨播放醒目標示。",
+    "en": "New: the sentence being read is highlighted and the page scrolls to follow it as you listen.",
+    "am": "አዲስ፦ እየተነበበ ያለው ዓረፍተ ነገር ይደምቃል እና በሚያዳምጡበት ጊዜ ገጹ አብሮ ይከተላል።",
+    "ar": "جديد: تُميَّز الجملة التي تُقرأ وتتبعها الصفحة بالتمرير أثناء الاستماع.",
+    "bg": "Ново: четеното изречение се маркира и страницата превърта след него, докато слушате.",
+    "bn": "নতুন: যে বাক্যটি পড়া হচ্ছে তা হাইলাইট হয় এবং আপনি শোনার সময় পৃষ্ঠা তার সঙ্গে স্ক্রল করে।",
+    "ca": "Novetat: la frase que es llegeix es ressalta i la pàgina s'hi desplaça mentre escoltes.",
+    "cs": "Novinka: čtená věta se zvýrazní a stránka se k ní posouvá, když posloucháte.",
+    "da": "Nyt: sætningen, der læses op, fremhæves, og siden ruller med, mens du lytter.",
+    "de": "Neu: Der gerade gelesene Satz wird hervorgehoben und die Seite scrollt beim Zuhören mit.",
+    "el": "Νέο: η πρόταση που διαβάζεται επισημαίνεται και η σελίδα κυλά μαζί της καθώς ακούτε.",
+    "es": "Nuevo: la frase que se lee se resalta y la página se desplaza con ella mientras escuchas.",
+    "et": "Uus: loetav lause tõstetakse esile ja leht kerib kaasa, kui kuulate.",
+    "fa": "جدید: جمله‌ای که خوانده می‌شود برجسته می‌شود و صفحه هنگام گوش دادن همراه آن پیمایش می‌کند.",
+    "fi": "Uutta: luettava lause korostetaan ja sivu vierittää mukana, kun kuuntelet.",
+    "fil": "Bago: naha-highlight ang pangungusap na binabasa at nagsa-scroll ang pahina kasabay nito habang nakikinig ka.",
+    "fr": "Nouveau : la phrase lue est surlignée et la page défile avec elle pendant l'écoute.",
+    "gu": "નવું: વંચાતું વાક્ય હાઇલાઇટ થાય છે અને તમે સાંભળો ત્યારે પેજ તેની સાથે સ્ક્રોલ થાય છે.",
+    "he": "חדש: המשפט המוקרא מודגש והדף נגלל אחריו תוך כדי ההאזנה.",
+    "hi": "नया: पढ़ा जा रहा वाक्य हाइलाइट होता है और सुनते समय पेज उसके साथ स्क्रॉल करता है।",
+    "hr": "Novo: rečenica koja se čita ističe se i stranica se pomiče za njom dok slušate.",
+    "hu": "Új: a felolvasott mondat kiemelődik, és az oldal vele együtt görget, miközben hallgatod.",
+    "id": "Baru: kalimat yang sedang dibaca disorot dan halaman menggulir mengikutinya saat Anda mendengarkan.",
+    "it": "Novità: la frase letta viene evidenziata e la pagina scorre con essa mentre ascolti.",
+    "ja": "新機能：読み上げ中の文がハイライトされ、聞いている間ページが追従してスクロールします。",
+    "kn": "ಹೊಸದು: ಓದಲಾಗುತ್ತಿರುವ ವಾಕ್ಯ ಹೈಲೈಟ್ ಆಗುತ್ತದೆ ಮತ್ತು ನೀವು ಕೇಳುವಾಗ ಪುಟ ಅದರೊಂದಿಗೆ ಸ್ಕ್ರಾಲ್ ಆಗುತ್ತದೆ.",
+    "ko": "새 기능: 읽고 있는 문장이 강조되고 듣는 동안 페이지가 따라 스크롤됩니다.",
+    "lt": "Nauja: skaitomas sakinys paryškinamas, o puslapis slenka kartu klausantis.",
+    "lv": "Jauns: lasītais teikums tiek izcelts, un lapa ritina tam līdzi, kamēr klausāties.",
+    "ml": "പുതിയത്: വായിക്കുന്ന വാക്യം ഹൈലൈറ്റ് ചെയ്യപ്പെടുന്നു, നിങ്ങൾ കേൾക്കുമ്പോൾ പേജ് അതിനൊപ്പം സ്ക്രോൾ ചെയ്യുന്നു.",
+    "mr": "नवीन: वाचले जाणारे वाक्य हायलाइट होते आणि तुम्ही ऐकताना पेज त्यासोबत स्क्रोल होते.",
+    "ms": "Baharu: ayat yang sedang dibaca diserlahkan dan halaman menatal bersamanya semasa anda mendengar.",
+    "nl": "Nieuw: de voorgelezen zin wordt gemarkeerd en de pagina scrolt mee terwijl je luistert.",
+    "no": "Nytt: setningen som leses, blir uthevet, og siden ruller med mens du lytter.",
+    "pl": "Nowość: czytane zdanie jest wyróżniane, a strona przewija się za nim podczas słuchania.",
+    "pt_BR": "Novo: a frase sendo lida é destacada e a página rola junto enquanto você ouve.",
+    "pt_PT": "Novo: a frase a ser lida é destacada e a página desloca-se com ela enquanto ouve.",
+    "ro": "Nou: propoziția citită este evidențiată, iar pagina derulează odată cu ea în timp ce asculți.",
+    "ru": "Новое: читаемое предложение подсвечивается, а страница прокручивается за ним, пока вы слушаете.",
+    "sk": "Novinka: čítaná veta sa zvýrazní a stránka sa posúva s ňou, keď počúvate.",
+    "sl": "Novo: prebrana poved se označi in stran se pomika z njo med poslušanjem.",
+    "sr": "Ново: реченица која се чита се истиче и страница се помера за њом док слушате.",
+    "sv": "Nytt: meningen som läses markeras och sidan rullar med medan du lyssnar.",
+    "sw": "Mpya: sentensi inayosomwa huangaziwa na ukurasa husogea pamoja nayo unaposikiliza.",
+    "ta": "புதியது: படிக்கப்படும் வாக்கியம் தனிப்படுத்தப்படும், நீங்கள் கேட்கும்போது பக்கம் அதனுடன் ஸ்க்ரோல் ஆகும்.",
+    "te": "కొత్తది: చదువుతున్న వాక్యం హైలైట్ అవుతుంది, మీరు వింటున్నప్పుడు పేజీ దానితో పాటు స్క్రోల్ అవుతుంది.",
+    "th": "ใหม่: ประโยคที่กำลังอ่านจะถูกไฮไลต์และหน้าเพจจะเลื่อนตามขณะที่คุณฟัง",
+    "tr": "Yeni: okunan cümle vurgulanır ve siz dinlerken sayfa onunla birlikte kaydırılır.",
+    "uk": "Нове: речення, що читається, підсвічується, а сторінка прокручується за ним під час прослуховування.",
+    "vi": "Mới: câu đang đọc được tô sáng và trang cuộn theo khi bạn nghe.",
+    "zh_CN": "新功能：高亮正在朗读的句子，收听时页面会随之滚动跟随。",
+    "zh_TW": "新功能：醒目標示正在朗讀的句子，聆聽時頁面會隨之捲動跟隨。",
+}
+
+_FOLLOW_PAUSED = {
+    "en": "Following paused",
+    "am": "ተከታተል ለአሁን ቆሟል",
+    "ar": "تم إيقاف المتابعة مؤقتًا",
+    "bg": "Следването е на пауза",
+    "bn": "অনুসরণ থামানো হয়েছে",
+    "ca": "Seguiment en pausa",
+    "cs": "Sledování pozastaveno",
+    "da": "Følg med sat på pause",
+    "de": "Mitlesen pausiert",
+    "el": "Η παρακολούθηση σε παύση",
+    "es": "Seguimiento en pausa",
+    "et": "Jälgimine peatatud",
+    "fa": "دنبال کردن متوقف شد",
+    "fi": "Seuraaminen keskeytetty",
+    "fil": "Naka-pause ang pagsunod",
+    "fr": "Suivi en pause",
+    "gu": "અનુસરણ થોભાવ્યું",
+    "he": "המעקב מושהה",
+    "hi": "फ़ॉलो करना रोका गया",
+    "hr": "Praćenje pauzirano",
+    "hu": "Követés szüneteltetve",
+    "id": "Mengikuti dijeda",
+    "it": "Scorrimento in pausa",
+    "ja": "追従を一時停止しました",
+    "kn": "ಅನುಸರಣೆ ವಿರಾಮಗೊಂಡಿದೆ",
+    "ko": "따라가기 일시정지됨",
+    "lt": "Sekimas pristabdytas",
+    "lv": "Sekošana apturēta",
+    "ml": "പിന്തുടരൽ താൽക്കാലികമായി നിർത്തി",
+    "mr": "अनुसरण थांबवले",
+    "ms": "Ikutan dijeda",
+    "nl": "Meelezen gepauzeerd",
+    "no": "Følging satt på pause",
+    "pl": "Śledzenie wstrzymane",
+    "pt_BR": "Acompanhamento pausado",
+    "pt_PT": "Acompanhamento em pausa",
+    "ro": "Urmărire în pauză",
+    "ru": "Слежение приостановлено",
+    "sk": "Sledovanie pozastavené",
+    "sl": "Sledenje zaustavljeno",
+    "sr": "Праћење паузирано",
+    "sv": "Följning pausad",
+    "sw": "Kufuatilia kumesimamishwa",
+    "ta": "பின்தொடர்தல் இடைநிறுத்தப்பட்டது",
+    "te": "అనుసరణ పాజ్ చేయబడింది",
+    "th": "หยุดการเลื่อนตามชั่วคราว",
+    "tr": "Takip duraklatıldı",
+    "uk": "Стеження призупинено",
+    "vi": "Đã tạm dừng cuộn theo",
+    "zh_CN": "已暂停跟随滚动",
+    "zh_TW": "已暫停跟隨捲動",
 }
 
 # Autoplay wording replaces "continuous listening" (RT-95)
@@ -1972,6 +1975,7 @@ for _lang, _strings in PLAYER.items():
     _strings["pFollowUnavailable"] = _FOLLOW_UNAVAILABLE[_lang]
     _strings["pFollowNotLoaded"] = _FOLLOW_NOTLOADED[_lang]
     _strings["pFollowCoach"] = _FOLLOW_COACH[_lang]
+    _strings["pFollowPaused"] = _FOLLOW_PAUSED[_lang]
     # BCP-47 tag of this locale, so the player's lang matches the strings
     # actually shown rather than the browser UI language (RT-92 follow-up)
     _strings["langTag"] = _lang.replace("_", "-")
@@ -1981,4 +1985,5 @@ for _lang, _strings in PLAYER.items():
 assert set(_FOLLOW_UNAVAILABLE) == set(PLAYER), sorted(set(_FOLLOW_UNAVAILABLE) ^ set(PLAYER))
 assert set(_FOLLOW_NOTLOADED) == set(PLAYER)
 assert set(_FOLLOW_COACH) == set(PLAYER)
+assert set(_FOLLOW_PAUSED) == set(PLAYER)
 assert set(_CONTINUOUS_STOPPED) == set(PLAYER)

@@ -165,10 +165,6 @@
       }
     }
   },
-  "pFollowCoach": {
-    "message": "Jauns: lasītais teikums tagad tiek izcelts klausīšanās laikā.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
-  },
   "pBackToReading": {
     "message": "Atpakaļ pie lasīšanas",
     "description": "Player UI. English: Back to reading"
@@ -180,6 +176,14 @@
   "pFollowNotLoaded": {
     "message": "Pieejams, kad audio ir ielādēts",
     "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "Jauns: lasītais teikums tiek izcelts, un lapa ritina tam līdzi, kamēr klausāties.",
+    "description": "Player UI. English: New: the sentence being read is highlighted and the page scrolls to follow it as you listen."
+  },
+  "pFollowPaused": {
+    "message": "Sekošana apturēta",
+    "description": "Player UI. English: Following paused"
   },
   "langTag": {
     "message": "lv",

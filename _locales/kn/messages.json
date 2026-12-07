@@ -165,10 +165,6 @@
       }
     }
   },
-  "pFollowCoach": {
-    "message": "ಹೊಸದು: ಓದುತ್ತಿರುವ ವಾಕ್ಯವನ್ನು ಈಗ ಕೇಳುವಾಗ ಹೈಲೈಟ್ ಮಾಡಲಾಗುತ್ತದೆ.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
-  },
   "pBackToReading": {
     "message": "ಓದುವಿಕೆಗೆ ಹಿಂತಿರುಗಿ",
     "description": "Player UI. English: Back to reading"
@@ -180,6 +176,14 @@
   "pFollowNotLoaded": {
     "message": "ಆಡಿಯೋ ಲೋಡ್ ಆದ ನಂತರ ಲಭ್ಯ",
     "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "ಹೊಸದು: ಓದಲಾಗುತ್ತಿರುವ ವಾಕ್ಯ ಹೈಲೈಟ್ ಆಗುತ್ತದೆ ಮತ್ತು ನೀವು ಕೇಳುವಾಗ ಪುಟ ಅದರೊಂದಿಗೆ ಸ್ಕ್ರಾಲ್ ಆಗುತ್ತದೆ.",
+    "description": "Player UI. English: New: the sentence being read is highlighted and the page scrolls to follow it as you listen."
+  },
+  "pFollowPaused": {
+    "message": "ಅನುಸರಣೆ ವಿರಾಮಗೊಂಡಿದೆ",
+    "description": "Player UI. English: Following paused"
   },
   "langTag": {
     "message": "kn",

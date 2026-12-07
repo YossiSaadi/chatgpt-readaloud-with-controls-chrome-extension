@@ -165,10 +165,6 @@
       }
     }
   },
-  "pFollowCoach": {
-    "message": "Nuevo: la frase que se lee ahora se resalta mientras escuchas.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
-  },
   "pBackToReading": {
     "message": "Volver a la lectura",
     "description": "Player UI. English: Back to reading"
@@ -180,6 +176,14 @@
   "pFollowNotLoaded": {
     "message": "Disponible cuando el audio haya cargado",
     "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "Nuevo: la frase que se lee se resalta y la página se desplaza con ella mientras escuchas.",
+    "description": "Player UI. English: New: the sentence being read is highlighted and the page scrolls to follow it as you listen."
+  },
+  "pFollowPaused": {
+    "message": "Seguimiento en pausa",
+    "description": "Player UI. English: Following paused"
   },
   "langTag": {
     "message": "es",

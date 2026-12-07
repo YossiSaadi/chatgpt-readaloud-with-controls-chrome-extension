@@ -165,10 +165,6 @@
       }
     }
   },
-  "pFollowCoach": {
-    "message": "नया: पढ़ा जा रहा वाक्य अब सुनते समय हाइलाइट होता है।",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
-  },
   "pBackToReading": {
     "message": "पढ़ाई पर वापस जाएँ",
     "description": "Player UI. English: Back to reading"
@@ -180,6 +176,14 @@
   "pFollowNotLoaded": {
     "message": "ऑडियो लोड होने के बाद उपलब्ध",
     "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "नया: पढ़ा जा रहा वाक्य हाइलाइट होता है और सुनते समय पेज उसके साथ स्क्रॉल करता है।",
+    "description": "Player UI. English: New: the sentence being read is highlighted and the page scrolls to follow it as you listen."
+  },
+  "pFollowPaused": {
+    "message": "फ़ॉलो करना रोका गया",
+    "description": "Player UI. English: Following paused"
   },
   "langTag": {
     "message": "hi",

@@ -165,10 +165,6 @@
       }
     }
   },
-  "pFollowCoach": {
-    "message": "പുതിയത്: വായിക്കുന്ന വാക്യം ഇപ്പോൾ കേൾക്കുമ്പോൾ ഹൈലൈറ്റ് ചെയ്യുന്നു.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
-  },
   "pBackToReading": {
     "message": "വായനയിലേക്ക് മടങ്ങുക",
     "description": "Player UI. English: Back to reading"
@@ -180,6 +176,14 @@
   "pFollowNotLoaded": {
     "message": "ഓഡിയോ ലോഡ് ആയ ശേഷം ലഭ്യം",
     "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "പുതിയത്: വായിക്കുന്ന വാക്യം ഹൈലൈറ്റ് ചെയ്യപ്പെടുന്നു, നിങ്ങൾ കേൾക്കുമ്പോൾ പേജ് അതിനൊപ്പം സ്ക്രോൾ ചെയ്യുന്നു.",
+    "description": "Player UI. English: New: the sentence being read is highlighted and the page scrolls to follow it as you listen."
+  },
+  "pFollowPaused": {
+    "message": "പിന്തുടരൽ താൽക്കാലികമായി നിർത്തി",
+    "description": "Player UI. English: Following paused"
   },
   "langTag": {
     "message": "ml",

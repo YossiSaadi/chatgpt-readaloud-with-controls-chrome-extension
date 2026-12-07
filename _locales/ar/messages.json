@@ -165,10 +165,6 @@
       }
     }
   },
-  "pFollowCoach": {
-    "message": "جديد: يتم الآن تمييز الجملة التي تُقرأ أثناء الاستماع.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
-  },
   "pBackToReading": {
     "message": "العودة إلى القراءة",
     "description": "Player UI. English: Back to reading"
@@ -180,6 +176,14 @@
   "pFollowNotLoaded": {
     "message": "متاح بعد اكتمال تحميل الصوت",
     "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "جديد: تُميَّز الجملة التي تُقرأ وتتبعها الصفحة بالتمرير أثناء الاستماع.",
+    "description": "Player UI. English: New: the sentence being read is highlighted and the page scrolls to follow it as you listen."
+  },
+  "pFollowPaused": {
+    "message": "تم إيقاف المتابعة مؤقتًا",
+    "description": "Player UI. English: Following paused"
   },
   "langTag": {
     "message": "ar",

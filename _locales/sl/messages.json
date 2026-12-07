@@ -165,10 +165,6 @@
       }
     }
   },
-  "pFollowCoach": {
-    "message": "Novo: prebrani stavek je zdaj med poslušanjem označen.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
-  },
   "pBackToReading": {
     "message": "Nazaj k branju",
     "description": "Player UI. English: Back to reading"
@@ -180,6 +176,14 @@
   "pFollowNotLoaded": {
     "message": "Na voljo, ko se zvok naloži",
     "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "Novo: prebrana poved se označi in stran se pomika z njo med poslušanjem.",
+    "description": "Player UI. English: New: the sentence being read is highlighted and the page scrolls to follow it as you listen."
+  },
+  "pFollowPaused": {
+    "message": "Sledenje zaustavljeno",
+    "description": "Player UI. English: Following paused"
   },
   "langTag": {
     "message": "sl",

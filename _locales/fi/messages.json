@@ -165,10 +165,6 @@
       }
     }
   },
-  "pFollowCoach": {
-    "message": "Uutta: luettava lause korostetaan nyt kuunnellessasi.",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
-  },
   "pBackToReading": {
     "message": "Takaisin lukemiseen",
     "description": "Player UI. English: Back to reading"
@@ -180,6 +176,14 @@
   "pFollowNotLoaded": {
     "message": "Käytettävissä, kun ääni on ladattu",
     "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "Uutta: luettava lause korostetaan ja sivu vierittää mukana, kun kuuntelet.",
+    "description": "Player UI. English: New: the sentence being read is highlighted and the page scrolls to follow it as you listen."
+  },
+  "pFollowPaused": {
+    "message": "Seuraaminen keskeytetty",
+    "description": "Player UI. English: Following paused"
   },
   "langTag": {
     "message": "fi",

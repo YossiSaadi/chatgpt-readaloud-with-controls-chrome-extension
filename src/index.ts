@@ -121,6 +121,9 @@ const AUTOSCROLL_SCROLLEND_FALLBACK_MS = 1200;
 // auto-scroll even if the stop-generating control can't be found (fail open)
 const AUTOSCROLL_GROWTH_HOLD_MS = 1500;
 const AUTOSCROLL_GROWTH_PX = 8;
+// A selection holds following only while it is live — pointer down, or changed
+// this recently. A selection left on the page long ago must not block forever.
+const AUTOSCROLL_SELECTION_HOLD_MS = 2000;
 
 // Phrase starts from the interceptor's pause list (numbers only; anything
 // else, e.g. from a page script posting to us, is ignored)
@@ -665,6 +668,8 @@ class ChatGPTReadAloudController {
   // A pointer button is down outside the player (scrollbar drag / selection drag):
   // hold following until it is released.
   private scrollPointerDown = false;
+  // When the text selection last changed, so a stale selection stops holding.
+  private lastSelectionChangeAt = 0;
   // The scroller's scrollHeight last poll, and when it last grew — a
   // selector-independent "still generating" signal (RT fail-open).
   private lastScrollHeight = 0;
@@ -970,7 +975,7 @@ class ChatGPTReadAloudController {
       this.scheduleCollapse();
       return false;
     }
-    this.writeTip(tip, [], t('pFollowCoach', 'New: the sentence being read is highlighted and the page follows along as you listen.'));
+    this.writeTip(tip, [], t('pFollowCoach', 'New: the sentence being read is highlighted and the page scrolls to follow it as you listen.'));
     this.holdTip = true;
     this.tipHoldUntil = Date.now() + TIP_INTERVAL_MS; // keep it unfolded one interval
     this.scheduleCollapse();
@@ -1786,12 +1791,13 @@ class ChatGPTReadAloudController {
       },
       opts,
     );
-    // A pointer button held down outside the player (scrollbar drag, text
-    // selection drag): hold following until it is released (RT fix 3).
+    // A primary pointer button held down outside the player (scrollbar drag,
+    // text-selection drag): hold following until it is released (RT fix 3). Only
+    // the primary button, and cleared defensively so the flag can't get stuck.
     window.addEventListener(
       'pointerdown',
       (e) => {
-        if (!this.inPlayer(e.target as Node | null)) this.scrollPointerDown = true;
+        if ((e as PointerEvent).button === 0 && !this.inPlayer(e.target as Node | null)) this.scrollPointerDown = true;
       },
       opts,
     );
@@ -1800,6 +1806,18 @@ class ChatGPTReadAloudController {
     };
     window.addEventListener('pointerup', pointerUp, opts);
     window.addEventListener('pointercancel', pointerUp, opts);
+    window.addEventListener('contextmenu', pointerUp, opts);
+    window.addEventListener('blur', pointerUp, opts);
+    document.addEventListener('selectionchange', () => (this.lastSelectionChangeAt = Date.now()), opts);
+    // A pointermove with no buttons down means the release was missed (e.g. it
+    // happened off-window): clear the stuck flag.
+    window.addEventListener(
+      'pointermove',
+      (e) => {
+        if ((e as PointerEvent).buttons === 0) this.scrollPointerDown = false;
+      },
+      opts,
+    );
   }
 
   private inPlayer(node: Node | null): boolean {
@@ -1920,7 +1938,9 @@ class ChatGPTReadAloudController {
     // A big hop jumps instantly; a nearby one glides. Reduced motion is instant.
     const instant = this.reducedMotion() || Math.abs(delta) > viewH;
     this.beginAutoScroll(scroller, Math.abs(delta), instant);
-    scroller.scrollBy?.({ top: delta, behavior: instant ? 'auto' : 'smooth' });
+    // 'instant' (not 'auto') so page CSS scroll-behavior:smooth can't animate our
+    // jump past the in-flight flag (RT fix 3).
+    scroller.scrollBy?.({ top: delta, behavior: instant ? 'instant' : 'smooth' });
   }
 
   // Mark our own scroll in flight until scrollend (or a distance-sized timeout,
@@ -1951,7 +1971,7 @@ class ChatGPTReadAloudController {
   // Stop an in-flight smooth scroll where it is, so the user takes over cleanly.
   private cancelAutoScroll(): void {
     if (this.autoScrolling && this.currentScroller) {
-      (this.currentScroller as HTMLElement).scrollTo?.({ top: this.currentScroller.scrollTop, behavior: 'auto' });
+      (this.currentScroller as HTMLElement).scrollTo?.({ top: this.currentScroller.scrollTop, behavior: 'instant' });
     }
     this.clearAutoScrollInFlight();
   }
@@ -2033,7 +2053,11 @@ class ChatGPTReadAloudController {
     return !!chip && chip.style.display !== 'none';
   }
 
+  // An active text selection in the scroller holds following — but only while it
+  // is live: the pointer is down, or the selection changed in the last ~2 s. A
+  // selection left on the page long ago must not switch following off forever.
   private selectionInScroller(scroller: Element): boolean {
+    if (!this.scrollPointerDown && Date.now() - this.lastSelectionChangeAt > AUTOSCROLL_SELECTION_HOLD_MS) return false;
     const sel = window.getSelection?.();
     if (!sel || sel.isCollapsed || sel.rangeCount === 0) return false;
     const node = sel.anchorNode;
@@ -2062,10 +2086,7 @@ class ChatGPTReadAloudController {
     const chip = this.playerUI?.querySelector('.back-to-reading') as HTMLElement | null;
     if (!chip || !this.playerUI) return;
     const visible = chip.style.display !== 'none';
-    // Keep the pill unfolded while the chip is relevant, so it stays clickable
-    // even past the idle fold (collapseIfIdle also refuses to fold then).
-    if (show) this.expand();
-    if (visible === show) return;
+    if (visible === show) return; // only act on a change
     if (!show && document.activeElement === chip) {
       // Hiding the chip the user is on would drop focus to the page body; keep
       // it in the player instead (never steal focus from ChatGPT).
@@ -2074,8 +2095,27 @@ class ChatGPTReadAloudController {
     chip.style.display = show ? 'flex' : 'none';
     // Show it in place of the tip line, so the pill stays one compact row set (RT fix 5)
     this.playerUI.classList.toggle('ra-chip', show);
-    if (show) this.announce(t('pBackToReading', 'Back to reading')); // live region, once per appearance
-    else this.scheduleCollapse(); // let the pill fold again once it's gone
+    if (show) {
+      // Unfold so the chip is seen, but only for one tip interval — then let the
+      // pill fold as usual (owner 2026-12-07). Hovering/focusing unfolds it and
+      // shows the chip again (it stays display:flex; .mini hides it when folded).
+      this.expand();
+      this.tipHoldUntil = Date.now() + TIP_INTERVAL_MS;
+      this.scheduleCollapse();
+      this.announce(t('pFollowPaused', 'Following paused')); // live region, once
+    } else {
+      this.scheduleCollapse();
+      this.announcePlaybackStatus(); // restore the normal status
+    }
+  }
+
+  // Re-announce the player's current playback state into the live region, used
+  // when the chip's "Following paused" message is cleared.
+  private announcePlaybackStatus(): void {
+    if (!this.audioPlayer) return this.announce('');
+    this.announce(
+      this.audioPlayer.paused ? t('pPaused', 'Audio is paused') : t('pPlaying', 'Audio is playing'),
+    );
   }
 
   private handleAudioError(errorMessage: string): void {
@@ -2140,6 +2180,15 @@ class ChatGPTReadAloudController {
               </svg>
               </button>
             </span>
+            <!-- "Back to reading" chip: right after play/pause in the tab order
+                 (RT low), on its own line below the row via flex-wrap. Hidden
+                 unless auto-scroll is paused with the sentence off screen. -->
+            <button class="back-to-reading" type="button" style="display: none;" aria-label="${backToReading}" title="${backToReading}">
+              <span class="back-to-reading-pill">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>
+                <span class="back-to-reading-label">${backToReading}</span>
+              </span>
+            </button>
             <div class="main-controls collapsible" role="group" aria-label="${esc(t('pControls', 'Playback controls'))}">
               <button class="skip-button skip-backward" aria-label="${rewind}" title="${rewind}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5"/><path d="M4.5 4v4h4"/><text x="12.2" y="15.3" font-size="6.6" text-anchor="middle" fill="currentColor" stroke="none" font-weight="700">10</text></svg></button>
               <button class="skip-button skip-forward" aria-label="${forward}" title="${forward}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.5 4v4h-4"/><text x="11.8" y="15.3" font-size="6.6" text-anchor="middle" fill="currentColor" stroke="none" font-weight="700">10</text></svg></button>
@@ -2205,10 +2254,6 @@ class ChatGPTReadAloudController {
             </button>
             <button class="close-button" aria-label="${esc(t('pClose', 'Close player and stop playback'))}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
           </div>
-          <button class="back-to-reading" type="button" style="display: none;" aria-label="${backToReading}" title="${backToReading}">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>
-            <span class="back-to-reading-label">${backToReading}</span>
-          </button>
           <div class="error-message" role="alert" style="display: none;" aria-live="assertive">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="color: #ef4444;" aria-hidden="true">
               <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>
@@ -3307,20 +3352,38 @@ class ChatGPTReadAloudController {
         border-bottom: 2px dashed currentColor;
       }
 
-      /* "Back to reading" chip: shown (inline-flex, set inline) only while
-         auto-scroll is suspended and the spoken sentence is out of view. It
-         lives in the player's own pill — never over ChatGPT — and jumps the
-         reading position back when clicked. */
+      /* "Back to reading" chip: shown only while auto-scroll is paused with the
+         spoken sentence off screen. It sits right after play/pause in the tab
+         order, and on its own line below the row (flex-wrap). The button itself
+         is a transparent full-width line; the visible chip is the inner pill. It
+         lives in the player's own pill — never over ChatGPT. */
+      #custom-chatgpt-audio-player.ra-chip:not(.mini) .player-row {
+        flex-wrap: wrap;
+      }
       #custom-chatgpt-audio-player .back-to-reading {
-        position: relative;
-        z-index: 1;
+        order: 1; /* after the row's controls -> onto the wrapped second line */
+        flex: 0 0 100%;
+        display: none; /* set to flex inline when shown */
+        align-items: center;
+        justify-content: center;
+        margin: 4px 0 2px;
+        padding: 0;
+        border: none;
+        background: none;
+        cursor: pointer;
+      }
+      /* Folded (mini): the chip hides with the rest of the second line; it
+         reappears when the pill unfolds on hover/focus (owner 2026-12-07). */
+      #custom-chatgpt-audio-player.mini .back-to-reading {
+        display: none !important;
+      }
+      #custom-chatgpt-audio-player .back-to-reading-pill {
+        display: inline-flex;
         align-items: center;
         justify-content: center;
         gap: 6px;
-        width: fit-content;
         min-height: 24px; /* comfortable tap/click target (RT low) */
         box-sizing: border-box;
-        margin: 2px auto;
         padding: 3px 12px;
         /* Same palette as the Autoplay "on" chip: mint on a soft green tint over
            the dark glass, ≥4.5:1 (RT low). A border adds affordance. */
@@ -3331,9 +3394,8 @@ class ChatGPTReadAloudController {
         font-size: 12px;
         font-weight: 600;
         line-height: 1.3;
-        cursor: pointer;
       }
-      #custom-chatgpt-audio-player .back-to-reading:hover {
+      #custom-chatgpt-audio-player .back-to-reading:hover .back-to-reading-pill {
         background: rgba(16, 163, 127, 0.34);
       }
       #custom-chatgpt-audio-player .back-to-reading svg {
@@ -3378,7 +3440,7 @@ class ChatGPTReadAloudController {
            still read as a filled control the OS would otherwise flatten */
         #custom-chatgpt-audio-player .continuous-button[aria-pressed='true'],
         #custom-chatgpt-audio-player .follow-button[aria-pressed='true'],
-        #custom-chatgpt-audio-player .back-to-reading {
+        #custom-chatgpt-audio-player .back-to-reading-pill {
           forced-color-adjust: none;
           background: SelectedItem;
           color: SelectedItemText;
@@ -4009,9 +4071,6 @@ class ChatGPTReadAloudController {
       this.scheduleCollapse();
       return;
     }
-    // Hold open while the "Back to reading" chip is offered, so it stays clickable
-    const chip = ui.querySelector('.back-to-reading') as HTMLElement | null;
-    if (chip && chip.style.display !== 'none') return;
     // Never fold while a keyboard user is on a real control — folding would
     // make it (or the next control) inert and unreachable (RT-65). The play
     // button is excluded: it stays visible when folded, and our open-focus

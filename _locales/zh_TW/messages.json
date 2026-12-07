@@ -165,10 +165,6 @@
       }
     }
   },
-  "pFollowCoach": {
-    "message": "新功能：正在朗讀的句子現在會隨播放醒目標示。",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
-  },
   "pBackToReading": {
     "message": "回到朗讀位置",
     "description": "Player UI. English: Back to reading"
@@ -180,6 +176,14 @@
   "pFollowNotLoaded": {
     "message": "音訊載入後即可使用",
     "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "新功能：醒目標示正在朗讀的句子，聆聽時頁面會隨之捲動跟隨。",
+    "description": "Player UI. English: New: the sentence being read is highlighted and the page scrolls to follow it as you listen."
+  },
+  "pFollowPaused": {
+    "message": "已暫停跟隨捲動",
+    "description": "Player UI. English: Following paused"
   },
   "langTag": {
     "message": "zh-TW",

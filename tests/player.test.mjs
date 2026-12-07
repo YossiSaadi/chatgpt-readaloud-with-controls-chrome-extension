@@ -303,6 +303,16 @@ test('every string key the player uses exists in all 52 locales', () => {
   }
 });
 
+test('the generated Follow coach copy actually mentions scrolling (not overwritten by a stale dict)', () => {
+  // Reads the real generated catalogue, so the jsdom empty-string getMessage
+  // stub can't hide a coach string that never ships (RT round-3 item 1).
+  const en = JSON.parse(
+    readFileSync(new URL('../_locales/en/messages.json', import.meta.url), 'utf8'),
+  );
+  assert.match(en.pFollowCoach.message, /scroll/i, 'the coach mentions the page scrolling/following');
+  assert.ok(en.pFollowPaused.message, 'the "Following paused" live-region string ships');
+});
+
 test('speed and volume are remembered for the next clip', async (t) => {
   const app = await loadPlayer();
   t.after(app.close);
@@ -1826,7 +1836,7 @@ test('RT-72: the one-time coach mark shows the first time Follow along is availa
   await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
   assert.equal(
     app.$('.tip').textContent,
-    'New: the sentence being read is highlighted and the page follows along as you listen.',
+    'New: the sentence being read is highlighted and the page scrolls to follow it as you listen.',
     'coach mark shown once',
   );
   // It must actually be on screen, not folded away, to count as shown
@@ -1841,7 +1851,7 @@ test('RT-72: the one-time coach mark shows the first time Follow along is availa
   await app2.loadClip('ra-1', { duration: 4 });
   await app2.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
   const tip = app2.$('.tip');
-  assert.notEqual(tip.textContent, 'New: the sentence being read is highlighted and the page follows along as you listen.', 'no coach the second time');
+  assert.notEqual(tip.textContent, 'New: the sentence being read is highlighted and the page scrolls to follow it as you listen.', 'no coach the second time');
   assert.match(tip.textContent, /click a sentence to play from there/, 'the seek tip shows as soon as the map is available');
   assert.equal(tip.querySelector('kbd')?.textContent, 'Alt');
 });
@@ -2080,7 +2090,7 @@ test('RT-72: the coach mark unfolds a folded player so it is actually seen', asy
   assert.ok(!app.player().classList.contains('mini'), 'the coach unfolds the player');
   assert.equal(
     app.$('.tip').textContent,
-    'New: the sentence being read is highlighted and the page follows along as you listen.',
+    'New: the sentence being read is highlighted and the page scrolls to follow it as you listen.',
     'coach is shown once the player is visible',
   );
 });
@@ -2286,7 +2296,7 @@ test('auto-scroll is instant under reduced motion, smooth otherwise', async (t) 
   app.window.matchMedia = (q) => ({ matches: /reduce/.test(q), media: q, addEventListener() {}, removeEventListener() {} });
   const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
   await follow(app, s, NUDGE);
-  assert.ok(s.scrolls.length > 0 && s.scrolls[0].behavior === 'auto', 'instant under reduced motion');
+  assert.ok(s.scrolls.length > 0 && s.scrolls[0].behavior === 'instant', 'instant under reduced motion');
 });
 
 test('a far (unreachable) target does not loop: delta clamped, tiny delta skipped (RT fix 2)', async (t) => {
@@ -2495,30 +2505,51 @@ test('a pointer held down outside the player holds following until released (RT 
   const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
   await follow(app, s, IN_BAND);
   s.scrolls.length = 0;
-  s.reply.dispatchEvent(new app.window.Event('pointerdown', { bubbles: true })); // outside the player
+  s.reply.dispatchEvent(new app.window.MouseEvent('pointerdown', { bubbles: true, button: 0 })); // primary, outside the player
   s.state.rect = { ...NUDGE };
   await tick(250);
   assert.equal(s.scrolls.length, 0, 'no scroll while a pointer is held down (drag)');
-  s.reply.dispatchEvent(new app.window.Event('pointerup', { bubbles: true }));
+  s.reply.dispatchEvent(new app.window.MouseEvent('pointerup', { bubbles: true, button: 0 }));
   await tick(200);
   assert.ok(s.scrolls.length > 0, 'follows again once the pointer is released');
 });
 
-test('a text selection inside the scroller holds following (RT fix 3)', async (t) => {
+test('a live selection in the scroller holds following; a stale one does not (RT fix 2 follow-up)', async (t) => {
   const app = await loadPlayer();
   t.after(app.close);
+  let now = 9_000_000;
+  app.window.Date.now = () => now;
   const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
-  const audio = await follow(app, s, IN_BAND);
+  await follow(app, s, IN_BAND);
   s.scrolls.length = 0;
   const node = s.reply.querySelector('p').firstChild;
   app.window.getSelection = () => ({ isCollapsed: false, rangeCount: 1, anchorNode: node });
+  app.window.document.dispatchEvent(new app.window.Event('selectionchange')); // live now
   s.state.rect = { ...NUDGE };
   await tick(250);
-  assert.equal(s.scrolls.length, 0, 'no scroll while selecting text in the reply');
-  app.window.getSelection = () => ({ isCollapsed: true, rangeCount: 0, anchorNode: null });
-  void audio;
+  assert.equal(s.scrolls.length, 0, 'a live selection holds following');
+  now += 3000; // the selection is now stale (> ~2 s since it changed)
   await tick(200);
-  assert.ok(s.scrolls.length > 0, 'follows again once the selection is cleared');
+  assert.ok(s.scrolls.length > 0, 'a stale selection no longer blocks — following resumes');
+});
+
+test('the Back to reading chip resumes even with a selection present', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  await follow(app, s, NUDGE);
+  s.state.rect = { ...OFFSCREEN };
+  dispatchIn(app, s.reply, 'wheel');
+  await tick(150);
+  assert.ok(app.shown('.back-to-reading'), 'held + chip');
+  // A live selection is present (would otherwise hold following)
+  const node = s.reply.querySelector('p').firstChild;
+  app.window.getSelection = () => ({ isCollapsed: false, rangeCount: 1, anchorNode: node });
+  app.window.document.dispatchEvent(new app.window.Event('selectionchange'));
+  s.scrolls.length = 0;
+  app.$('.back-to-reading').click();
+  assert.ok(s.scrolls.length > 0, 'the chip scrolls back despite the selection');
+  assert.ok(!app.shown('.back-to-reading'), 'chip hidden after resuming');
 });
 
 test('the chip replaces the tip line (one compact pill) and hands focus back when hidden', async (t) => {
@@ -2550,4 +2581,67 @@ test('the comfort band is inset by a sticky composer overlapping the scroller (R
   // composer-inset band (100..400), so it must still be followed.
   await follow(app, s, { top: 450, bottom: 470, height: 20, left: 10, right: 110, width: 100 });
   assert.ok(s.scrolls.length > 0, 'scrolls because the composer-inset band excludes the sentence');
+});
+
+test('the chip unfolds for one tip interval, then the pill folds; hover unfolds and shows it again (owner 2026-12-07)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  let now = 10_000_000;
+  app.window.Date.now = () => now;
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  await follow(app, s, NUDGE);
+  s.state.rect = { ...OFFSCREEN };
+  dispatchIn(app, s.reply, 'wheel');
+  await tick(150);
+  assert.ok(app.shown('.back-to-reading') && !app.player().classList.contains('mini'), 'chip shown, pill unfolded when it appears');
+  // Past the tip interval, the pill folds as usual (the chip is hidden by .mini)
+  now += 6500;
+  await tick(1700); // let the idle-collapse timer fire
+  assert.ok(app.player().classList.contains('mini'), 'the pill folds after the tip interval');
+  // Hovering unfolds it and shows the chip again
+  app.player().dispatchEvent(new app.window.Event('pointerenter'));
+  await tick();
+  assert.ok(!app.player().classList.contains('mini'), 'hover unfolds the pill');
+  assert.ok(app.shown('.back-to-reading'), 'the chip is shown again when unfolded');
+});
+
+test('the live region announces "Following paused" when the chip appears, and restores the status when it hides', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  await follow(app, s, NUDGE);
+  s.state.rect = { ...OFFSCREEN };
+  dispatchIn(app, s.reply, 'wheel');
+  await tick(150);
+  assert.equal(app.$('#chatgpt-ra-playback-status').textContent, 'Following paused', 'announced on the chip');
+  app.$('.back-to-reading').click();
+  assert.match(app.$('#chatgpt-ra-playback-status').textContent, /playing|paused/i, 'normal status restored when the chip hides');
+});
+
+test('the Back to reading chip sits after play/pause in the tab order, not after Close', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  const chip = app.$('.back-to-reading');
+  const play = app.$('.play-ring');
+  const close = app.$('.close-button');
+  // DOM order governs the tab order: play/pause group, then the chip, then the rest
+  assert.ok(play.compareDocumentPosition(chip) & app.window.Node.DOCUMENT_POSITION_FOLLOWING, 'chip comes after play/pause');
+  assert.ok(chip.compareDocumentPosition(close) & app.window.Node.DOCUMENT_POSITION_FOLLOWING, 'chip comes before Close');
+});
+
+test('a missed pointer release does not wedge following off (pointermove with no buttons clears it)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  await follow(app, s, IN_BAND);
+  s.scrolls.length = 0;
+  s.reply.dispatchEvent(new app.window.MouseEvent('pointerdown', { bubbles: true, button: 0 }));
+  s.state.rect = { ...NUDGE };
+  await tick(200);
+  assert.equal(s.scrolls.length, 0, 'held while the button is down');
+  // The pointerup was missed; a move with no buttons down clears the stuck flag
+  s.reply.dispatchEvent(new app.window.MouseEvent('pointermove', { bubbles: true, buttons: 0 }));
+  await tick(200);
+  assert.ok(s.scrolls.length > 0, 'following resumes after the flag is cleared');
 });

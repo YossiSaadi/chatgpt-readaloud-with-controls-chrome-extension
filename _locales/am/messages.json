@@ -165,10 +165,6 @@
       }
     }
   },
-  "pFollowCoach": {
-    "message": "አዲስ፦ እየተነበበ ያለው ዓረፍተ ነገር አሁን ሲያዳምጡ ይደመቃል።",
-    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
-  },
   "pBackToReading": {
     "message": "ወደ ንባብ ተመለስ",
     "description": "Player UI. English: Back to reading"
@@ -180,6 +176,14 @@
   "pFollowNotLoaded": {
     "message": "ድምፁ ከተጫነ በኋላ ይገኛል",
     "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "አዲስ፦ እየተነበበ ያለው ዓረፍተ ነገር ይደምቃል እና በሚያዳምጡበት ጊዜ ገጹ አብሮ ይከተላል።",
+    "description": "Player UI. English: New: the sentence being read is highlighted and the page scrolls to follow it as you listen."
+  },
+  "pFollowPaused": {
+    "message": "ተከታተል ለአሁን ቆሟል",
+    "description": "Player UI. English: Following paused"
   },
   "langTag": {
     "message": "am",
