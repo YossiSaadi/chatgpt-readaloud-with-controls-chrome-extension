@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "చదువుతున్న చోటికి తిరిగి వెళ్లు",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "ఈ ప్రత్యుత్తరానికి అందుబాటులో లేదు",
     "description": "Player UI. English: Not available for this reply"

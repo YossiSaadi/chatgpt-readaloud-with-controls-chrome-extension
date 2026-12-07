@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "بازگشت به خواندن",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "برای این پاسخ در دسترس نیست",
     "description": "Player UI. English: Not available for this reply"

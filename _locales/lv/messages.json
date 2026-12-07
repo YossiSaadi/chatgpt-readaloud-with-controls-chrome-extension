@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "Atpakaļ pie lasīšanas",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "Šai atbildei nav pieejams",
     "description": "Player UI. English: Not available for this reply"

@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "વાંચન પર પાછા જાઓ",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "આ જવાબ માટે ઉપલબ્ધ નથી",
     "description": "Player UI. English: Not available for this reply"

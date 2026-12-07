@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "Bumalik sa binabasa",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "Hindi available para sa sagot na ito",
     "description": "Player UI. English: Not available for this reply"

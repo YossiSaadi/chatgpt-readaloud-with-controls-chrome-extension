@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "Tilbage til læsningen",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "Ikke tilgængelig for dette svar",
     "description": "Player UI. English: Not available for this reply"

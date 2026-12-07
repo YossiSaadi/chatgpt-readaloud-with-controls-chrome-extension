@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "Nazaj k branju",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "Ni na voljo za ta odgovor",
     "description": "Player UI. English: Not available for this reply"

@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "읽던 곳으로 돌아가기",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "이 답변에는 사용할 수 없음",
     "description": "Player UI. English: Not available for this reply"

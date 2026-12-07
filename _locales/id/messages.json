@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "Kembali ke bacaan",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "Tidak tersedia untuk balasan ini",
     "description": "Player UI. English: Not available for this reply"

@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "வாசிப்புக்குத் திரும்பு",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "இந்தப் பதிலுக்குக் கிடைக்கவில்லை",
     "description": "Player UI. English: Not available for this reply"

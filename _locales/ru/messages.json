@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "Вернуться к чтению",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "Недоступно для этого ответа",
     "description": "Player UI. English: Not available for this reply"

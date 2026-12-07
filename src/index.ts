@@ -92,6 +92,27 @@ const SNAP_WINDOW_S = 3;
 // Start a moment before the voice resumes, so the first sound isn't clipped
 const PHRASE_LEAD_IN_S = 0.05;
 
+// ---- Sentence stepping (media prev/next, Shift+arrows on the slider) ----
+// When stepping forward, ignore a sentence this close to the current position
+// (we are effectively already in it), so "next" always moves on
+const SENTENCE_STEP_EPSILON_S = 0.25;
+// "Previous" within this long of the current sentence's start goes to the
+// sentence before it (like a media player's double-press to the previous track)
+const PREVIOUS_SENTENCE_WINDOW_S = 1.5;
+
+// ---- Auto-scroll (part of Follow along) ----
+// Keep the spoken sentence inside the middle band of the scroll viewport; scroll
+// only when it leaves that band, to where its top sits in the upper third
+const AUTOSCROLL_BAND = 0.6; // middle 60% of the viewport is the comfort zone
+const AUTOSCROLL_TARGET = 0.32; // bring the sentence top to ~⅓ down the viewport
+// A user scroll (wheel/touch/keyboard/scrollbar) suspends auto-scroll this long,
+// then it quietly resumes and catches the sentence back up
+const AUTOSCROLL_SUSPEND_MS = 5000;
+// After our own (possibly smooth) scroll, ignore the scroll events it emits for
+// this long and don't start another auto-scroll, so we neither mistake our own
+// scroll for the user's nor fight an in-flight smooth animation
+const AUTOSCROLL_SETTLE_MS = 900;
+
 // Phrase starts from the interceptor's pause list (numbers only; anything
 // else, e.g. from a page script posting to us, is ignored)
 function pausePairs(pauses: unknown): number[][] {
@@ -191,18 +212,19 @@ function speechWeight(text: string): number {
 // spoken quite unlike how they read, like runs of digits.
 const URL_PATTERN = /(?:https?:\/\/|www\.)\S+|\b[\w-]+(?:\.[\w-]+)+\/\S*/gi;
 
-// Whether a reply is too number/URL-heavy to align by text (RT-91). The one
-// category the live experiment found does not line up with the audio; the
-// code/table/math exclusion is separate. Measures the share of the reply's
-// spoken weight that comes from digits or URLs and refuses past SEEK_SYMBOLIC_MAX.
-function textSeekRefused(text: string): boolean {
+// The share of a reply's spoken weight that comes from digits or URLs (RT-91).
+// This is the one category the live experiment found does not line up with the
+// audio; the code/table/math exclusion is separate. buildSeekMap refuses a
+// reply whose share is over SEEK_SYMBOLIC_MAX and logs the measured share
+// (PR 5 leftover C5).
+function textSeekShare(text: string): number {
   const total = speechWeight(text);
-  if (total <= 0) return false;
+  if (total <= 0) return 0;
   let digit = 0;
   for (const char of text) if (/\p{Nd}/u.test(char)) digit += 2;
   let url = 0;
   for (const match of text.matchAll(URL_PATTERN)) url += speechWeight(match[0]);
-  return (digit + url) / total > SEEK_SYMBOLIC_MAX;
+  return (digit + url) / total;
 }
 
 interface TextSpan {
@@ -234,9 +256,12 @@ interface SeekMap {
 // than this share digits-plus-URLs; ordinary prose with the odd year or figure
 // stays far below it.
 const SEEK_SYMBOLIC_MAX = 0.3;
-// How many poll cycles to wait for a remounted reply's text to settle before
-// building the map from whatever is there (RT-73/#6)
-const SEEK_REBUILD_RETRIES = 10;
+// A remounted reply's text can be seen mid-render. Retry while it settles: the
+// first SEEK_REBUILD_QUICK attempts run every poll (~1 s), then about once a
+// second up to SEEK_REBUILD_RETRIES in all (~10 s), before building the map
+// from whatever text is there (RT-73/#6, PR 5 leftover C3).
+const SEEK_REBUILD_QUICK = 10;
+const SEEK_REBUILD_RETRIES = 20;
 // After the audio loads, how long the Follow button stays "loading" waiting for
 // PAUSES before falling back to "unavailable" (RT-84)
 const PAUSES_WAIT_MS = 3000;
@@ -578,8 +603,11 @@ class ChatGPTReadAloudController {
   // "don't bother retrying" (no clip, Follow along off, or structurally no map).
   private seekMapWanted: (MessageId & { page: string }) | null = null;
   private lastSeekMapAttempt = 0;
-  // Bounded retries while a remounted reply's text is still settling (RT-73/#6)
+  // Bounded retries while a remounted reply's text is still settling (RT-73/#6).
+  // The last DOM text seen while waiting, so we can build as soon as it stops
+  // changing between polls instead of waiting out the whole budget (C3).
   private seekMapRetries = 0;
+  private seekMapSettleText: string | null = null;
   // The last timed sentences, keyed by the actual inputs (message id, duration,
   // the pause array by identity, and the text), so repeated markLoaded /
   // Follow-along toggles don't rerun the alignment DP (RT-91)
@@ -613,6 +641,13 @@ class ChatGPTReadAloudController {
   private holdTip = false;
   private tipTimer: ReturnType<typeof setInterval> | null = null;
   private pollIntervalId: number | null = null;
+  // Auto-scroll (part of Follow along): keep the spoken sentence in view by
+  // scrolling ChatGPT's own scroll container. Paused until this time after any
+  // user-initiated scroll (RT auto-scroll). 0 means not suspended.
+  private autoScrollSuspendedUntil = 0;
+  // When we last scrolled the page ourselves, to tell our own scroll events
+  // from the user's and to let an in-flight smooth scroll settle
+  private lastProgrammaticScrollAt = 0;
 
   constructor() {
     debugLog('[ChatGPT Read Aloud Controller]: Initializing extension');
@@ -622,6 +657,7 @@ class ChatGPTReadAloudController {
     this.trackReadAloudClicks();
     this.setupSeekByText();
     this.setupSeekPreview();
+    this.setupAutoScroll();
     this.createPlayerUI(); // Player is always present
     debugLog('[ChatGPT Read Aloud Controller]: Initialization complete');
   }
@@ -663,8 +699,9 @@ class ChatGPTReadAloudController {
   // System media controls (keyboard media keys, headset buttons, macOS Now
   // Playing, the Windows media overlay). Operating systems only pass
   // play/pause and previous/next track to the browser — there is no "rewind"
-  // key — so previous/next skip 10 seconds. Play/pause is left to the browser,
-  // and the player UI follows via its state polling.
+  // key. Previous/next step by sentence when a seek map exists, otherwise skip
+  // 10 seconds; the seek (scrub) actions always skip 10 seconds. Play/pause is
+  // left to the browser, and the player UI follows via its state polling.
   private bindMediaSession(): void {
     if (!('mediaSession' in navigator)) return;
     try {
@@ -673,9 +710,9 @@ class ChatGPTReadAloudController {
       navigator.mediaSession.metadata = new MediaMetadata({ title: MEDIA_TITLE });
       const back = () => this.skipBackward();
       const forward = () => this.skipForward();
-      navigator.mediaSession.setActionHandler('previoustrack', back);
+      navigator.mediaSession.setActionHandler('previoustrack', () => this.stepOrSkip(-1));
       navigator.mediaSession.setActionHandler('seekbackward', back);
-      navigator.mediaSession.setActionHandler('nexttrack', forward);
+      navigator.mediaSession.setActionHandler('nexttrack', () => this.stepOrSkip(1));
       navigator.mediaSession.setActionHandler('seekforward', forward);
     } catch {
       // Unsupported action in this browser: media keys are a nice-to-have
@@ -900,7 +937,13 @@ class ChatGPTReadAloudController {
     this.expand(); // full size (not mini) and cancel any pending fold
     const onScreen =
       this.playerUI.classList.contains('visible') && !this.playerUI.classList.contains('mini') && !document.hidden;
-    if (!onScreen) return false;
+    if (!onScreen) {
+      // expand() cancelled the pending fold; a hidden/closed tab would otherwise
+      // be left unfolded forever. Reschedule the fold and report "not shown" so
+      // the coach is retried on a later clip (C1).
+      this.scheduleCollapse();
+      return false;
+    }
     this.writeTip(tip, [], t('pFollowCoach', 'New: the sentence being read is now highlighted as you listen.'));
     this.holdTip = true;
     this.tipHoldUntil = Date.now() + TIP_INTERVAL_MS; // keep it unfolded one interval
@@ -947,10 +990,12 @@ class ChatGPTReadAloudController {
     // Loaded but PAUSES hasn't arrived yet: wait briefly, then give up (RT-84),
     // so a clip whose pauses never come doesn't sit on "loading" forever.
     if (!this.pausesKnown && this.loadedAt && Date.now() - this.loadedAt < PAUSES_WAIT_MS) return 'loading';
-    // Still no map: either the reply isn't in the DOM yet (a chat switch
-    // mid-download — still trying), or there are no usable pauses / it's a
-    // code/table/math / number-heavy reply (no map possible).
-    return this.seekMapWanted ? 'loading' : 'unavailable';
+    // Still no map. If the reply is wanted on *this* page it is a remount still
+    // settling (keep "loading"). If it is wanted on another conversation (a chat
+    // switch away), or not wanted at all (no usable pauses / code/table/math /
+    // number-heavy), it is unavailable here — never "Available once the audio
+    // has loaded", which the loaded-but-away case would otherwise show (C4).
+    return this.seekMapWanted && this.seekMapWanted.page === location.pathname ? 'loading' : 'unavailable';
   }
 
   // Reflect the Follow-along state on the button (RT-84). aria-label stays the
@@ -986,6 +1031,8 @@ class ChatGPTReadAloudController {
       this.seekMap = null;
       this.seekMapWanted = null;
       this.clearSentenceHighlight();
+      this.autoScrollSuspendedUntil = 0;
+      this.setBackToReading(false);
     }
     this.refreshFollowButton();
   }
@@ -1258,6 +1305,7 @@ class ChatGPTReadAloudController {
       this.maintainSeekMap();
       this.refreshFollowButton(); // flips loading -> unavailable once PAUSES times out (RT-84)
       this.updateSentenceHighlight();
+      this.updateAutoScroll(); // follow the spoken sentence; manage the chip
 
       // Update current time and progress (with validation)
       const currentTime = this.audioPlayer.currentTime;
@@ -1388,17 +1436,33 @@ class ChatGPTReadAloudController {
     const cache = this.sentenceCache;
     const sameClip = !!cache && cache.id.attr === id.attr && cache.id.value === id.value;
     // A remount can be seen mid-render: if we have this clip's text cached and
-    // the DOM now reads differently, it is probably still settling — keep
-    // seekMapWanted and retry, up to a bound (RT-73/#6).
-    if (sameClip && cache!.text !== text && this.seekMapRetries < SEEK_REBUILD_RETRIES) {
-      this.seekMapRetries++;
-      debugLog('[ChatGPT Read Aloud Controller]: reply text still settling; will retry');
-      return this.refreshFollowButton();
+    // the DOM now reads differently, it is probably still settling. Keep
+    // seekMapWanted and retry — through the first SEEK_REBUILD_QUICK polls and
+    // then ~1/s up to SEEK_REBUILD_RETRIES in all (~10 s), so a slow re-render
+    // doesn't get a wrong map built at the one-second mark (RT-73/#6, C3). But
+    // build as soon as the text stops changing between polls, so a genuine,
+    // already-settled change (or a transient one that has stabilised) rebuilds
+    // at once rather than waiting out the whole budget.
+    if (sameClip && cache!.text !== text) {
+      const settled = this.seekMapSettleText === text;
+      this.seekMapSettleText = text;
+      if (!settled && this.seekMapRetries < SEEK_REBUILD_RETRIES) {
+        this.seekMapRetries++;
+        debugLog('[ChatGPT Read Aloud Controller]: reply text still settling; will retry');
+        return this.refreshFollowButton();
+      }
     }
     this.seekMapRetries = 0;
-    // A number/URL-heavy reply does not align by text (RT-91): no map
-    if (textSeekRefused(text)) {
-      debugLog('[ChatGPT Read Aloud Controller]: no seek map (number/URL-heavy reply)');
+    this.seekMapSettleText = null;
+    // A number/URL-heavy reply does not align by text (RT-91): no map. Log the
+    // measured digit/URL share that tipped the decision (C5).
+    const share = textSeekShare(text);
+    if (share > SEEK_SYMBOLIC_MAX) {
+      debugLog(
+        `[ChatGPT Read Aloud Controller]: no seek map (number/URL-heavy reply: ${Math.round(
+          share * 100,
+        )}% digits/URLs, over ${Math.round(SEEK_SYMBOLIC_MAX * 100)}%)`,
+      );
       this.seekMapWanted = null;
       return this.refreshFollowButton();
     }
@@ -1437,12 +1501,14 @@ class ChatGPTReadAloudController {
     const want = this.seekMapWanted;
     if (!want || this.seekMap) return; // nothing wanted, or already healthy
     if (want.page !== location.pathname) return; // switched away: rebuild on return
-    // Throttle the probe to ~1/s while waiting for the reply to come back, but
-    // not while a found reply's text is still settling (seekMapRetries > 0),
-    // which resolves within a few poll cycles (RT-73/#6). Count the attempt
-    // before the lookup, so a slow-to-return reply is probed about once a
-    // second (#9).
-    if (this.seekMapRetries === 0 && Date.now() - this.lastSeekMapAttempt < 1000) return;
+    // Throttle the probe to ~1/s while waiting for the reply to come back. While
+    // a found reply's text is still settling, run every poll for the first
+    // SEEK_REBUILD_QUICK attempts (~1 s), then drop back to ~1/s up to the
+    // retry cap (~10 s total) — so a reply that keeps re-rendering gets time to
+    // settle before we build from whatever is there (RT-73/#6, C3). Count the
+    // attempt before the lookup, so a slow-to-return reply is probed ~1/s (#9).
+    const settlingQuick = this.seekMapRetries >= 1 && this.seekMapRetries < SEEK_REBUILD_QUICK;
+    if (!settlingQuick && Date.now() - this.lastSeekMapAttempt < 1000) return;
     this.lastSeekMapAttempt = Date.now();
     if (!findReplyById(want)) return; // reply not back yet
     this.buildSeekMap();
@@ -1628,6 +1694,184 @@ class ChatGPTReadAloudController {
     if (typeof CSS !== 'undefined') CSS.highlights?.delete(SENTENCE_HIGHLIGHT);
   }
 
+  // ---- Auto-scroll: keep the spoken sentence in view (part of Follow along) ----
+
+  // Register the user-scroll signals that suspend auto-scroll. These are input
+  // events (wheel, touch, scroll keys, and a scrollbar-drag fallback via the
+  // scroll event), unambiguously the user's — our own programmatic scrolls emit
+  // none of them, and the scroll fallback is gated on lastProgrammaticScrollAt —
+  // so we never mistake our own scroll for the user's. All passive, capture, and
+  // never call preventDefault: ChatGPT's own scrolling is untouched.
+  private setupAutoScroll(): void {
+    const onIntent = (): void => this.onUserScrollIntent();
+    const opts = { capture: true, passive: true } as const;
+    window.addEventListener('wheel', onIntent, opts);
+    window.addEventListener('touchstart', onIntent, opts);
+    window.addEventListener('touchmove', onIntent, opts);
+    // Scroll keys, but only when the page (not our player, not an editable) has
+    // focus — otherwise the player's own arrow keys would suspend following.
+    document.addEventListener(
+      'keydown',
+      (event) => {
+        const scrollKeys = ['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Spacebar'];
+        if (!scrollKeys.includes(event.key)) return;
+        const target = event.target as Element | null;
+        if (target?.closest?.('#custom-chatgpt-audio-player') || isEditableTarget(target)) return;
+        onIntent();
+      },
+      opts,
+    );
+    // Scrollbar drag (and momentum) produce scroll events but no wheel/touch/key.
+    // Treat a scroll that isn't the tail of our own programmatic scroll as the
+    // user's.
+    document.addEventListener(
+      'scroll',
+      () => {
+        if (Date.now() - this.lastProgrammaticScrollAt < AUTOSCROLL_SETTLE_MS) return;
+        onIntent();
+      },
+      opts,
+    );
+  }
+
+  private onUserScrollIntent(): void {
+    // Only meaningful while a reply is actually being followed
+    if (!this.seekMap || !loadPrefs().followAlong) return;
+    this.autoScrollSuspendedUntil = Date.now() + AUTOSCROLL_SUSPEND_MS;
+  }
+
+  private reducedMotion(): boolean {
+    return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+  }
+
+  // ChatGPT is generating a reply: it drives its own scroll-to-bottom, so we
+  // must not fight it. Detected by its "stop generating" control, the most
+  // robust signal available without touching ChatGPT's internals.
+  private isChatGptGenerating(): boolean {
+    return !!document.querySelector(
+      '[data-testid="stop-button"], button[aria-label="Stop generating"], button[aria-label="Stop streaming"]',
+    );
+  }
+
+  // The nearest scrollable ancestor of the reply (ChatGPT's own scroll
+  // container), or the document scroller when there is none. Never assumes the
+  // window.
+  private scrollContainerFor(element: Element): Element | null {
+    for (let node = element.parentElement; node; node = node.parentElement) {
+      if (node === document.body || node === document.documentElement) break;
+      const overflowY = getComputedStyle(node).overflowY;
+      if (
+        (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') &&
+        node.scrollHeight > node.clientHeight
+      ) {
+        return node;
+      }
+    }
+    return document.scrollingElement ?? document.documentElement;
+  }
+
+  // Where the spoken sentence sits relative to its scroll container's comfort
+  // band, and how far to scroll to bring it to the target line. Null when there
+  // is nothing to measure (the sentence isn't laid out).
+  private sentencePlacement(
+    range: Range,
+    root: Element,
+  ): { scroller: Element; isDoc: boolean; delta: number; inBand: boolean } | null {
+    const scroller = this.scrollContainerFor(root);
+    if (!scroller) return null;
+    const rect = range.getBoundingClientRect();
+    if (rect.height === 0 && rect.top === 0 && rect.bottom === 0) return null; // not rendered
+    const isDoc =
+      scroller === document.scrollingElement ||
+      scroller === document.documentElement ||
+      scroller === document.body;
+    const view = isDoc
+      ? { top: 0, bottom: window.innerHeight }
+      : (() => {
+          const r = scroller.getBoundingClientRect();
+          return { top: r.top, bottom: r.bottom };
+        })();
+    const viewHeight = view.bottom - view.top;
+    if (viewHeight <= 0) return null;
+    const margin = (viewHeight * (1 - AUTOSCROLL_BAND)) / 2;
+    const bandTop = view.top + margin;
+    const bandBottom = view.bottom - margin;
+    const desiredTop = view.top + viewHeight * AUTOSCROLL_TARGET;
+    // A sentence taller than the band (or straddling the target line) counts as
+    // in view, so we don't scroll it forever.
+    const inBand =
+      (rect.top >= bandTop && rect.bottom <= bandBottom) ||
+      (rect.top <= desiredTop && rect.bottom >= desiredTop);
+    return { scroller, isDoc, delta: rect.top - desiredTop, inBand };
+  }
+
+  private performAutoScroll(placement: { scroller: Element; isDoc: boolean; delta: number }): void {
+    const behavior: ScrollBehavior = this.reducedMotion() ? 'auto' : 'smooth';
+    this.lastProgrammaticScrollAt = Date.now();
+    if (placement.isDoc) window.scrollBy?.({ top: placement.delta, behavior });
+    else placement.scroller.scrollBy?.({ top: placement.delta, behavior });
+  }
+
+  // Run every poll (after the highlight updates): follow the spoken sentence,
+  // unless a user scroll is suspending us or ChatGPT is generating, and keep the
+  // "Back to reading" chip in step.
+  private updateAutoScroll(): void {
+    const map = this.seekMap;
+    const audio = this.audioPlayer;
+    // No map / Follow along off / reply not on this page: nothing to follow
+    if (!map || !audio || !loadPrefs().followAlong || !map.root.isConnected) {
+      return this.setBackToReading(false);
+    }
+    const index = this.highlighted >= 0 ? this.highlighted : 0;
+    const range = this.rangeFor(map, map.sentences[index]);
+    const placement = range ? this.sentencePlacement(range, map.root) : null;
+    if (!placement) return this.setBackToReading(false);
+    // Never scroll while ChatGPT is generating — it owns the scroll then
+    if (this.isChatGptGenerating()) return this.setBackToReading(false);
+    if (Date.now() < this.autoScrollSuspendedUntil) {
+      // Suspended by a user scroll: offer the chip when the sentence is away
+      return this.setBackToReading(!placement.inBand);
+    }
+    this.setBackToReading(false);
+    // Let an in-flight smooth scroll settle before starting another
+    if (Date.now() - this.lastProgrammaticScrollAt < AUTOSCROLL_SETTLE_MS) return;
+    if (!placement.inBand) this.performAutoScroll(placement);
+  }
+
+  // The user clicked "Back to reading": end the suspension and jump the reading
+  // position back into view, then hide the chip. Never moves focus off the page
+  // (focus stays within the player).
+  private resumeReading(): void {
+    this.autoScrollSuspendedUntil = 0;
+    const map = this.seekMap;
+    const audio = this.audioPlayer;
+    if (map && audio && map.root.isConnected) {
+      this.updateSentenceHighlight(true);
+      const index = this.highlighted >= 0 ? this.highlighted : 0;
+      const range = this.rangeFor(map, map.sentences[index]);
+      const placement = range ? this.sentencePlacement(range, map.root) : null;
+      if (placement && !placement.inBand) this.performAutoScroll(placement);
+    }
+    this.setBackToReading(false);
+  }
+
+  private setBackToReading(show: boolean): void {
+    const chip = this.playerUI?.querySelector('.back-to-reading') as HTMLElement | null;
+    if (!chip) return;
+    const visible = chip.style.display !== 'none';
+    // Keep the pill unfolded while the chip is relevant, so it stays clickable
+    // even past the idle fold (collapseIfIdle also refuses to fold then).
+    if (show) this.expand();
+    if (visible === show) return;
+    if (!show && document.activeElement === chip) {
+      // Hiding the chip the user is on would drop focus to the page body; keep
+      // it in the player instead (never steal focus from ChatGPT).
+      (this.playerUI?.querySelector('.play-pause-button') as HTMLElement | null)?.focus({ preventScroll: true });
+    }
+    chip.style.display = show ? 'flex' : 'none';
+    if (!show) this.scheduleCollapse(); // let the pill fold again once it's gone
+  }
+
   private handleAudioError(errorMessage: string): void {
     this.currentState.hasError = true;
     this.currentState.errorMessage = errorMessage;
@@ -1670,6 +1914,7 @@ class ChatGPTReadAloudController {
         isMacPlatform() ? 'Option' : 'Alt',
       ]),
     );
+    const backToReading = esc(t('pBackToReading', 'Back to reading'));
     player.innerHTML = `
               <div class="player-container" role="region" aria-label="${esc(t('pRegion', 'Audio player controls'))}">
           <!-- One row. In mini mode (idle) the .collapsible parts fold away,
@@ -1754,6 +1999,10 @@ class ChatGPTReadAloudController {
             </button>
             <button class="close-button" aria-label="${esc(t('pClose', 'Close player and stop playback'))}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
           </div>
+          <button class="back-to-reading" type="button" style="display: none;" aria-label="${backToReading}" title="${backToReading}">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/></svg>
+            <span class="back-to-reading-label">${backToReading}</span>
+          </button>
           <div class="error-message" role="alert" style="display: none;" aria-live="assertive">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" style="color: #ef4444;" aria-hidden="true">
               <path d="M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z"/>
@@ -2852,6 +3101,35 @@ class ChatGPTReadAloudController {
         border-bottom: 2px dashed currentColor;
       }
 
+      /* "Back to reading" chip: shown (inline-flex, set inline) only while
+         auto-scroll is suspended and the spoken sentence is out of view. It
+         lives in the player's own pill — never over ChatGPT — and jumps the
+         reading position back when clicked. */
+      #custom-chatgpt-audio-player .back-to-reading {
+        position: relative;
+        z-index: 1;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        width: fit-content;
+        margin: 4px auto 2px;
+        padding: 4px 12px;
+        border: none;
+        border-radius: 999px;
+        background: rgba(16, 163, 127, 0.92);
+        color: #ffffff;
+        font-size: 12px;
+        font-weight: 600;
+        line-height: 1.2;
+        cursor: pointer;
+      }
+      #custom-chatgpt-audio-player .back-to-reading:hover {
+        background: rgba(16, 163, 127, 1);
+      }
+      #custom-chatgpt-audio-player .back-to-reading svg {
+        flex: none;
+      }
+
       /* Alt/Option held: the sentence a click would play */
       ::highlight(chatgpt-ra-preview) {
         background-color: rgba(16, 163, 127, 0.12);
@@ -2881,17 +3159,20 @@ class ChatGPTReadAloudController {
           background: Highlight;
           stroke: Highlight;
         }
-        /* On-state chips (Autoplay / Follow) must still look "on" */
+        /* On-state chips (Autoplay / Follow) and the Back-to-reading chip must
+           still read as a filled control the OS would otherwise flatten */
         #custom-chatgpt-audio-player .continuous-button[aria-pressed='true'],
-        #custom-chatgpt-audio-player .follow-button[aria-pressed='true'] {
+        #custom-chatgpt-audio-player .follow-button[aria-pressed='true'],
+        #custom-chatgpt-audio-player .back-to-reading {
           forced-color-adjust: none;
           background: SelectedItem;
           color: SelectedItemText;
         }
         /* The loading/unavailable icon dimming is a colour cue the OS overrides;
-           keep the Follow chip and its icon at full opacity here (RT-84/#3). */
-        #custom-chatgpt-audio-player .follow-button,
-        #custom-chatgpt-audio-player .follow-button svg {
+           keep the Follow icon at full opacity here. The selector must match the
+           state-scoped dimming rule's specificity (.follow-button[data-state] svg)
+           and, placed LAST, win over it (RT-84/#3, C2). */
+        #custom-chatgpt-audio-player .follow-button[data-state] svg {
           opacity: 1;
         }
       }
@@ -3096,6 +3377,16 @@ class ChatGPTReadAloudController {
     progressBar?.addEventListener('keydown', (e) => {
       const audio = this.audioPlayer;
       if (!audio || !isFinite(audio.duration) || audio.duration <= 0) return;
+      // Shift+←/→ steps by sentence when a seek map exists, else the ±10 s skip
+      // (owner decision B). Plain arrows below stay ±5 s.
+      if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        e.preventDefault();
+        this.stepOrSkip(e.key === 'ArrowLeft' ? -1 : 1);
+        this.currentState.currentTime = audio.currentTime;
+        this.updateProgress();
+        this.updateTimeDisplay();
+        return;
+      }
       const targets: Record<string, number> = {
         ArrowLeft: audio.currentTime - 5,
         ArrowDown: audio.currentTime - 5,
@@ -3151,6 +3442,7 @@ class ChatGPTReadAloudController {
     this.playerUI
       .querySelector('.follow-button')
       ?.addEventListener('click', () => this.setFollowAlong(!loadPrefs().followAlong));
+    this.playerUI.querySelector('.back-to-reading')?.addEventListener('click', () => this.resumeReading());
 
     // Draggable / resizable window + restore any saved geometry
     this.makePlayerDraggable();
@@ -3502,6 +3794,9 @@ class ChatGPTReadAloudController {
       this.scheduleCollapse();
       return;
     }
+    // Hold open while the "Back to reading" chip is offered, so it stays clickable
+    const chip = ui.querySelector('.back-to-reading') as HTMLElement | null;
+    if (chip && chip.style.display !== 'none') return;
     // Never fold while a keyboard user is on a real control — folding would
     // make it (or the next control) inert and unreachable (RT-65). The play
     // button is excluded: it stays visible when folded, and our open-focus
@@ -3563,6 +3858,8 @@ class ChatGPTReadAloudController {
     this.autoAdvancing = false;
     this.seekMap = null;
     this.seekMapWanted = null;
+    this.autoScrollSuspendedUntil = 0;
+    this.setBackToReading(false);
 
     if (this.audioPlayer) {
       this.audioPlayer.pause();
@@ -3603,13 +3900,16 @@ class ChatGPTReadAloudController {
     this.seekMapWanted = null;
     this.lastSeekMapAttempt = 0;
     this.seekMapRetries = 0;
+    this.seekMapSettleText = null;
     this.sentenceCache = null;
     this.pausesKnown = false;
     this.loadedAt = 0;
     this.seekMapAnnounced = false;
     this.followButtonState = '';
     this.tipHoldUntil = 0;
+    this.autoScrollSuspendedUntil = 0;
     this.clearSentenceHighlight();
+    this.setBackToReading(false);
     debugLog('[ChatGPT Read Aloud Controller]: Resetting to initial state');
     
     // Stop any existing audio
@@ -3976,6 +4276,45 @@ class ChatGPTReadAloudController {
   private announce(text: string): void {
     const status = this.playerUI?.querySelector('#chatgpt-ra-playback-status');
     if (status) status.textContent = text;
+  }
+
+  // Previous/next by sentence when a seek map is available, otherwise the
+  // existing ±10 s skip (owner decision B). Used by media prev/next and
+  // Shift+←/→ on the progress slider.
+  private stepOrSkip(direction: -1 | 1): void {
+    if (this.seekMap) this.stepSentence(direction);
+    else if (direction < 0) this.skipBackward();
+    else this.skipForward();
+  }
+
+  // Jump to the previous/next sentence start (the map's times already carry the
+  // phrase lead-in). "Previous" within PREVIOUS_SENTENCE_WINDOW_S of the current
+  // sentence's start goes to the one before it. No next sentence (or no map):
+  // nothing happens.
+  private stepSentence(direction: -1 | 1): void {
+    const map = this.seekMap;
+    const audio = this.audioPlayer;
+    if (!map || !audio || !map.sentences.length) return;
+    const now = audio.currentTime;
+    let target: number;
+    if (direction > 0) {
+      const next = map.sentences.find((s) => s.time > now + SENTENCE_STEP_EPSILON_S);
+      if (!next) return; // already in the last sentence
+      target = next.time;
+    } else {
+      let current = 0;
+      map.sentences.forEach((sentence, i) => {
+        if (sentence.time <= now + 0.05) current = i;
+      });
+      const nearStart = now - map.sentences[current].time <= PREVIOUS_SENTENCE_WINDOW_S;
+      target = map.sentences[nearStart && current > 0 ? current - 1 : current].time;
+    }
+    audio.currentTime = target;
+    this.currentState.currentTime = target;
+    this.updateProgress();
+    this.updateTimeDisplay();
+    this.updateSentenceHighlight(true);
+    debugLog('[ChatGPT Read Aloud Controller]: Stepped to sentence start at:', target);
   }
 
   private skipBackward(): void {

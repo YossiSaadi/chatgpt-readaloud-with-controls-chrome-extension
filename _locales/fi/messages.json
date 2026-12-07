@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "Takaisin lukemiseen",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "Ei käytettävissä tälle vastaukselle",
     "description": "Player UI. English: Not available for this reply"

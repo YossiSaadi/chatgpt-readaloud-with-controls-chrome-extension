@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "পড়ায় ফিরে যান",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "এই উত্তরের জন্য উপলব্ধ নয়",
     "description": "Player UI. English: Not available for this reply"

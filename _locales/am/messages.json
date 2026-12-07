@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "ወደ ንባብ ተመለስ",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "ለዚህ ምላሽ አይገኝም",
     "description": "Player UI. English: Not available for this reply"

@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "Înapoi la citire",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "Indisponibil pentru acest răspuns",
     "description": "Player UI. English: Not available for this reply"

@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "Επιστροφή στην ανάγνωση",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "Μη διαθέσιμο για αυτήν την απάντηση",
     "description": "Player UI. English: Not available for this reply"

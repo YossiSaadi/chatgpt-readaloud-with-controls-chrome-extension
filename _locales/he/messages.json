@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "חזרה לקריאה",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "לא זמין עבור תשובה זו",
     "description": "Player UI. English: Not available for this reply"

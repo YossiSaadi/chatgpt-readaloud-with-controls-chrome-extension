@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "Späť k čítaniu",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "Pre túto odpoveď nie je k dispozícii",
     "description": "Player UI. English: Not available for this reply"

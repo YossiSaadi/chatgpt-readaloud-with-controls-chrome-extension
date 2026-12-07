@@ -2084,3 +2084,269 @@ test('RT-72: the coach mark unfolds a folded player so it is actually seen', asy
     'coach is shown once the player is visible',
   );
 });
+
+// ---- PR 5 (1.7.0): sentence stepping -----------------------------------------
+
+// Step through every sentence start the map produced, returning the times, so a
+// test can act relative to them without hard-coding the DP's output.
+async function sentenceStarts(app, audio) {
+  const starts = [0];
+  audio.currentTime = 0;
+  for (let i = 0; i < 10; i++) {
+    const before = audio.currentTime;
+    app.mediaSession.handlers.nexttrack();
+    if (audio.currentTime <= before + 0.001) break; // no further sentence
+    starts.push(audio.currentTime);
+  }
+  return starts;
+}
+
+test('media next/previous step by sentence when a seek map exists', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { holder, button } = addReply(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration: 4 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+
+  audio.currentTime = 0;
+  app.mediaSession.handlers.nexttrack();
+  assert.ok(Math.abs(audio.currentTime - 2.25) < 0.01, `next jumps to the second sentence: ${audio.currentTime}`);
+  assert.equal(
+    app.window.CSS.highlights.get('chatgpt-ra-sentence').range.toString(),
+    'It spread west much later.',
+    'the highlight moves to the stepped-to sentence',
+  );
+  // No sentence after the last one: next is a no-op (never an unmapped +10 s)
+  app.mediaSession.handlers.nexttrack();
+  assert.ok(Math.abs(audio.currentTime - 2.25) < 0.01, 'next on the last sentence does nothing');
+});
+
+test('media previous restarts the current sentence, or steps back within ~1.5 s of its start', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { button } = addReply(app,
+    '<p>Tea began in ancient China. It spread west much later. Traders carried it far and wide.</p>');
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration: 9 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[2.7, 3.0], [5.7, 6.0]] });
+
+  const starts = await sentenceStarts(app, audio);
+  assert.equal(starts.length, 3, `three sentence starts: ${starts}`);
+  const third = starts[2];
+
+  // Well past the third sentence's start (> 1.5 s): previous restarts it
+  audio.currentTime = third + 2;
+  app.mediaSession.handlers.previoustrack();
+  assert.ok(Math.abs(audio.currentTime - third) < 0.01, `restarts the current sentence: ${audio.currentTime}`);
+
+  // Just after the third sentence's start (< 1.5 s): previous steps to the second
+  audio.currentTime = third + 0.4;
+  app.mediaSession.handlers.previoustrack();
+  assert.ok(
+    Math.abs(audio.currentTime - starts[1]) < 0.01,
+    `near the start, previous steps back one sentence: ${audio.currentTime} (want ${starts[1]})`,
+  );
+});
+
+test('without a seek map, media previous/next fall back to ±10 seconds', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  // A clip with no reply/pauses: no seek map is ever built
+  const audio = await app.loadClip('ra-1', { duration: 60 });
+  audio.currentTime = 30;
+  app.mediaSession.handlers.nexttrack();
+  assert.equal(audio.currentTime, 40, 'next falls back to +10 s');
+  app.mediaSession.handlers.previoustrack();
+  assert.equal(audio.currentTime, 30, 'previous falls back to -10 s');
+});
+
+const shiftKey = (el, key) =>
+  el.dispatchEvent(new el.ownerDocument.defaultView.KeyboardEvent('keydown', { key, shiftKey: true, bubbles: true, cancelable: true }));
+
+test('Shift+←/→ on the progress slider steps by sentence when a map exists', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { button } = addReply(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  button.click();
+  const audio = await app.loadClip('ra-1', { duration: 4 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+  const bar = app.$('.progress-bar');
+
+  audio.currentTime = 0;
+  shiftKey(bar, 'ArrowRight');
+  assert.ok(Math.abs(audio.currentTime - 2.25) < 0.01, `Shift+→ steps to the next sentence: ${audio.currentTime}`);
+  shiftKey(bar, 'ArrowLeft');
+  assert.equal(audio.currentTime, 0, 'Shift+← steps back to the first sentence');
+
+  // A plain arrow is still a ±5 s nudge, not a sentence step (here it clamps to
+  // the 4 s end — a sentence step would have landed on 2.25)
+  audio.currentTime = 1;
+  app.key(bar, 'ArrowRight');
+  assert.equal(audio.currentTime, 4, 'plain → stays a ±5 s nudge (clamped), not a sentence step');
+});
+
+test('Shift+←/→ on the slider falls back to ±10 seconds without a map', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await app.loadClip('ra-1', { duration: 60 }); // no map
+  const bar = app.$('.progress-bar');
+  audio.currentTime = 30;
+  shiftKey(bar, 'ArrowRight');
+  assert.equal(audio.currentTime, 40, 'no map: Shift+→ is +10 s');
+  shiftKey(bar, 'ArrowLeft');
+  assert.equal(audio.currentTime, 30, 'no map: Shift+← is -10 s');
+});
+
+// ---- PR 5 (1.7.0): auto-scroll (part of Follow along) ------------------------
+
+// A reply inside its own scroll container (ChatGPT's conversation scroller),
+// with the sentence rectangle and the container's scrollBy under the test's
+// control. `rect` is mutable so a test can move the sentence in/out of the band.
+function scrollable(app, html) {
+  const doc = app.window.document;
+  const scroller = doc.createElement('div');
+  scroller.style.overflowY = 'auto';
+  Object.defineProperty(scroller, 'scrollHeight', { configurable: true, value: 5000 });
+  Object.defineProperty(scroller, 'clientHeight', { configurable: true, value: 600 });
+  scroller.getBoundingClientRect = () => ({ top: 0, bottom: 600, left: 0, right: 800, width: 800, height: 600 });
+  const scrolls = [];
+  scroller.scrollBy = (opts) => scrolls.push(opts);
+  const turn = doc.createElement('div');
+  turn.innerHTML = `<div data-dil-message-id="m1">${html}</div><button aria-label="Read aloud">Read aloud</button>`;
+  scroller.appendChild(turn);
+  doc.body.insertBefore(scroller, app.player());
+  app.window.Highlight = class { constructor(range) { this.range = range; } };
+  app.window.CSS = { highlights: new Map() };
+  const state = { rect: { top: 300, bottom: 330, height: 30, left: 0, right: 100, width: 100 } };
+  app.window.Range.prototype.getBoundingClientRect = () => state.rect;
+  // The band is the middle 60% of the 600px-tall container: 120..480
+  return { scroller, scrolls, state, button: turn.querySelector('button') };
+}
+const OUT_OF_BAND = { top: 550, bottom: 580, height: 30, left: 0, right: 100, width: 100 };
+const IN_BAND = { top: 200, bottom: 230, height: 30, left: 0, right: 100, width: 100 };
+
+async function followingClip(app, s) {
+  s.button.click();
+  const audio = await app.loadClip('ra-1', { duration: 4 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+  audio.currentTime = 0;
+  return audio;
+}
+
+test('auto-scroll scrolls the reply into view when the sentence leaves the comfort band', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  s.state.rect = { ...OUT_OF_BAND };
+  await followingClip(app, s);
+  await tick(150);
+  assert.ok(s.scrolls.length > 0, 'scrolled to follow the sentence');
+  assert.ok(s.scrolls[0].top > 0, `scrolled down toward the sentence: ${s.scrolls[0].top}`);
+  assert.equal(s.scrolls[0].behavior, 'smooth', 'smooth by default (no reduced-motion)');
+});
+
+test('auto-scroll does not scroll while the sentence is inside the comfort band', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  s.state.rect = { ...IN_BAND };
+  await followingClip(app, s);
+  await tick(250);
+  assert.equal(s.scrolls.length, 0, 'in band: no scroll');
+});
+
+test('auto-scroll scrolls the reply’s own scroll container, never the window', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const winScrolls = [];
+  app.window.scrollBy = (o) => winScrolls.push(o);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  s.state.rect = { ...OUT_OF_BAND };
+  await followingClip(app, s);
+  await tick(150);
+  assert.ok(s.scrolls.length > 0, 'scrolled the ancestor container');
+  assert.equal(winScrolls.length, 0, 'the window was not scrolled');
+});
+
+test('auto-scroll uses an instant jump under prefers-reduced-motion', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  app.window.matchMedia = (q) => ({ matches: /reduce/.test(q), addEventListener() {}, removeEventListener() {} });
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  s.state.rect = { ...OUT_OF_BAND };
+  await followingClip(app, s);
+  await tick(150);
+  assert.ok(s.scrolls.length > 0, 'scrolled');
+  assert.equal(s.scrolls[0].behavior, 'auto', 'instant under reduced motion');
+});
+
+test('auto-scroll never scrolls while ChatGPT is generating', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  s.state.rect = { ...OUT_OF_BAND };
+  const stop = app.window.document.createElement('button');
+  stop.setAttribute('data-testid', 'stop-button'); // ChatGPT's "stop generating" control
+  app.window.document.body.appendChild(stop);
+  await followingClip(app, s);
+  await tick(250);
+  assert.equal(s.scrolls.length, 0, 'no scroll while generating');
+  assert.ok(!app.shown('.back-to-reading'), 'no chip while generating');
+  // Generation ends: following resumes
+  stop.remove();
+  await tick(150);
+  assert.ok(s.scrolls.length > 0, 'scrolls once generation ends');
+});
+
+test('a user wheel suspends auto-scroll and shows the chip; clicking it resumes', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  s.state.rect = { ...OUT_OF_BAND };
+  await followingClip(app, s);
+  await tick(150);
+  // The user scrolls away: suspend
+  app.window.dispatchEvent(new app.window.Event('wheel'));
+  const n = s.scrolls.length;
+  await tick(250);
+  assert.equal(s.scrolls.length, n, 'no auto-scroll while suspended by a user scroll');
+  assert.ok(app.shown('.back-to-reading'), 'the Back to reading chip appears');
+  // Clicking the chip jumps back and resumes
+  app.$('.back-to-reading').click();
+  assert.ok(s.scrolls.length > n, 'the chip scrolls the reading position back into view');
+  assert.ok(!app.shown('.back-to-reading'), 'the chip hides after resuming');
+});
+
+test('auto-scroll resumes on its own ~5 s after the user scroll', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  let now = 2_000_000;
+  app.window.Date.now = () => now;
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  s.state.rect = { ...OUT_OF_BAND };
+  await followingClip(app, s);
+  await tick(150);
+  app.window.dispatchEvent(new app.window.Event('wheel')); // suspend until now + 5000
+  now += 2000; // still within the 5 s window
+  await tick(150);
+  const n = s.scrolls.length;
+  now += 4000; // now 6 s past the scroll: suspension has lapsed
+  await tick(150);
+  assert.ok(s.scrolls.length > n, 'auto-scroll resumes after ~5 s');
+});
+
+test('auto-scroll stops (and the chip hides) when the reply leaves the page', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  s.state.rect = { ...OUT_OF_BAND };
+  await followingClip(app, s);
+  app.window.dispatchEvent(new app.window.Event('wheel'));
+  await tick(150);
+  assert.ok(app.shown('.back-to-reading'), 'chip shown while following');
+  // The reply is detached (chat switch / remount away)
+  s.scroller.remove();
+  await tick(150);
+  assert.ok(!app.shown('.back-to-reading'), 'chip hidden once the reply is gone');
+});

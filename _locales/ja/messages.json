@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "読み上げ位置に戻る",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "この回答では利用できません",
     "description": "Player UI. English: Not available for this reply"

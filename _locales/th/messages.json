@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "กลับไปที่การอ่าน",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "ไม่พร้อมใช้งานสำหรับคำตอบนี้",
     "description": "Player UI. English: Not available for this reply"

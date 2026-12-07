@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "Tillbaka till läsningen",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "Inte tillgängligt för det här svaret",
     "description": "Player UI. English: Not available for this reply"

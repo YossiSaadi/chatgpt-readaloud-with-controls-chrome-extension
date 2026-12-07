@@ -165,6 +165,10 @@
       }
     }
   },
+  "pBackToReading": {
+    "message": "വായനയിലേക്ക് മടങ്ങുക",
+    "description": "Player UI. English: Back to reading"
+  },
   "pFollowUnavailable": {
     "message": "ഈ മറുപടിക്ക് ലഭ്യമല്ല",
     "description": "Player UI. English: Not available for this reply"
