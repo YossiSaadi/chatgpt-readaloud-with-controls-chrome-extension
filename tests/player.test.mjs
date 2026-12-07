@@ -2068,3 +2068,19 @@ test('RT-75: Cmd+Option (metaKey) click passes through to ChatGPT instead of see
   assert.equal(audio.currentTime, 1, 'Cmd+Option+click does not seek');
   assert.equal(event.defaultPrevented, false, 'the click is left for ChatGPT');
 });
+
+test('RT-72: the coach mark unfolds a folded player so it is actually seen', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { button } = addReply(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  button.click();
+  await app.loadClip('ra-1', { duration: 4 });
+  app.player().classList.add('mini'); // folded away before the map is ready
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+  assert.ok(!app.player().classList.contains('mini'), 'the coach unfolds the player');
+  assert.equal(
+    app.$('.tip').textContent,
+    'New: the sentence being read is now highlighted as you listen.',
+    'coach is shown once the player is visible',
+  );
+});
