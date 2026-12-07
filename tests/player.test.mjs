@@ -2631,6 +2631,29 @@ test('the live region announces "Following paused" when the chip appears, and re
   assert.match(app.$('#chatgpt-ra-playback-status').textContent, /playing|paused/i, 'normal status restored when the chip hides');
 });
 
+test('a scroll made while the clip is still downloading is remembered: the map arriving never jumps the page', async (t) => {
+  for (const scrolled of [true, false]) {
+    const app = await loadPlayer();
+    t.after(app.close); // also on failure, so open timers never keep the run alive
+    const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+    s.state.rect = { ...OFFSCREEN };
+    s.button.click();
+    const audio = await app.loadClip('ra-1', { duration: 4 });
+    audio.currentTime = 0;
+    await tick(150); // playing, no sentence map yet (no pauses)
+    if (scrolled) dispatchIn(app, s.turn, 'wheel');
+    await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+    await tick(250);
+    const chip = app.$('.back-to-reading').style.display !== 'none';
+    if (scrolled) {
+      assert.equal(s.scrolls.length, 0, 'held: no jump back to the sentence');
+      assert.ok(chip, 'Back to reading offered instead');
+    } else {
+      assert.ok(s.scrolls.length > 0, 'no earlier scroll: it follows as usual');
+    }
+  }
+});
+
 test('the Back to reading chip sits after play/pause in the tab order, not after Close', async (t) => {
   const app = await loadPlayer();
   t.after(app.close);

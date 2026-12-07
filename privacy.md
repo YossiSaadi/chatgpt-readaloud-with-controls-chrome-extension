@@ -15,10 +15,11 @@ This extension:
 - Does not use cookies or any tracking mechanisms
 - Only processes ChatGPT's read-aloud audio and, while Follow along is on (the default), the text of the reply being read aloud and where that text sits on the page — to highlight the sentence being read, scroll the page to keep it in view, and let you Alt+click a sentence to play from there. This happens in your browser only; the text and its layout are never stored or sent
 - If you turn on Autoplay (off by default), it clicks ChatGPT's own Read aloud button on the next reply when a clip ends, so ChatGPT fetches that reply's audio exactly as if you had clicked it; it stops when there is no next reply
-- Stores three small pieces of non-personal data in chatgpt.com's site storage (`localStorage`) in your browser, none of which ever leaves your browser:
+- Stores four small pieces of non-personal data in chatgpt.com's site storage (`localStorage`) in your browser, none of which ever leaves your browser:
   - the audio player's on-screen position (numeric values only), so the player stays where you placed it
   - a count of how many clips you've played and whether you've answered the "rate this extension" prompt, so the prompt appears once and never again after you rate or dismiss it
   - your chosen playback speed, volume, mute, Autoplay and Follow along settings, so the next clip plays the way you left it
+  - whether the one-time Follow along tip has been shown, so it appears only once
 
 ## Data Usage
 
