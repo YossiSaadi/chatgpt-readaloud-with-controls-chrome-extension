@@ -124,10 +124,6 @@
     "message": "Помилка відтворення аудіо",
     "description": "Player UI. English: Audio playback failed"
   },
-  "pResize": {
-    "message": "Перетягніть, щоб змінити розмір",
-    "description": "Player UI. English: Drag to resize"
-  },
   "pMediaKeys": {
     "message": "Мультимедійні клавіші теж працюють",
     "description": "Player UI. English: Media keys work too"
@@ -149,8 +145,8 @@
     "description": "Player UI. English: Keep playing the next replies"
   },
   "pContinuousStopped": {
-    "message": "Не вдалося запустити наступну відповідь. Відтворення наступних відповідей зупинено.",
-    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+    "message": "Не вдалося почати наступну відповідь. Автовідтворення зупинено.",
+    "description": "Player UI. English: Couldn't start the next reply. Autoplay stopped."
   },
   "pAutoplay": {
     "message": "Автовідтворення",
@@ -161,7 +157,28 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "Стежити за читанням: підсвічує речення, що читається, Alt+клацніть речення, щоб перейти до нього",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
+    "message": "Стежити за читанням: підсвічує речення, що читається, $arg1$+клацніть речення, щоб перейти до нього",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pFollowUnavailable": {
+    "message": "Недоступно для цієї відповіді",
+    "description": "Player UI. English: Not available for this reply"
+  },
+  "pFollowNotLoaded": {
+    "message": "Доступно після завантаження аудіо",
+    "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "Нове: речення, яке читається, тепер підсвічується під час прослуховування.",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
+  },
+  "langTag": {
+    "message": "uk",
+    "description": "Player UI. English: en"
   }
 }

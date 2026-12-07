@@ -110,6 +110,10 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext } = {}) {
 const audioResponse = () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/aac' } });
 const synthesizeUrl = (messageId) => `/backend-api/synthesize?message_id=${messageId}&format=aac`;
 const types = (messages) => messages.map((message) => message.type);
+// Messages other than PAUSES: the interceptor now always reports pauses once
+// per completed clip (empty when it has none), so protocol-sequence and count
+// assertions look past it (RT-84).
+const settled = (app) => app.messages.filter((message) => message.type !== 'PAUSES');
 
 test('finishes downloading audio before the caller can finish playback and abort its request', async () => {
   const abort = new AbortController();
@@ -138,7 +142,7 @@ test('finishes downloading audio before the caller can finish playback and abort
   await setImmediate();
   assert.equal(returnedEarly, false, 'silent playback finished while the real download was still pending');
   assert.deepEqual([...new Uint8Array(await app.blobs[0].arrayBuffer())], [1, 2, 3, 4]);
-  assert.equal(app.messages.at(-1).type, 'SYNTHESIZE_REQUEST_COMPLETED');
+  assert.equal(settled(app).at(-1).type, 'SYNTHESIZE_REQUEST_COMPLETED');
 });
 
 test('reports a failed initial network request separately from a failed download', async () => {
@@ -197,7 +201,7 @@ test('replays the saved clip when ChatGPT replays a message from memory', async 
   await app.chatGPTPlays();
 
   assert.equal(networkCalls, 1);
-  assert.deepEqual(types(app.messages), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
+  assert.deepEqual(types(app.messages).filter((t) => t !== 'PAUSES'), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
   assert.equal(app.elements.length, 1);
   assert.equal(app.elements[0].src, 'blob:test-2'); // a fresh URL for the same saved clip
   assert.equal(app.blobs[1], app.blobs[0]);
@@ -212,7 +216,7 @@ test('does not replay when the click sends a request (first play, or ChatGPT dro
   await app.window.fetch(synthesizeUrl('m1'));
   await app.chatGPTPlays(); // ChatGPT playing the silent clip we just returned
 
-  assert.deepEqual(types(app.messages), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
+  assert.deepEqual(types(app.messages).filter((t) => t !== 'PAUSES'), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
 });
 
 test('ignores clicks that never start playback (Copy, thumbs, Stop)', async () => {
@@ -241,7 +245,7 @@ test('replays only once per click, and not for video or live streams', async () 
   app.clickInMessage('m1');
   await app.chatGPTPlays();
   await app.chatGPTPlays();
-  assert.equal(app.messages.length, 2); // one INTERCEPTED + COMPLETED pair
+  assert.equal(settled(app).length, 2); // one INTERCEPTED + COMPLETED pair
 });
 
 test('does nothing for a message it has never played', async () => {
@@ -278,7 +282,7 @@ test('a download that finishes after a newer read-aloud is saved but not played'
   app.messages.length = 0;
   app.clickInMessage('m1');
   await app.chatGPTPlays();
-  assert.equal(app.messages.length, 2); // m1 was still saved
+  assert.equal(settled(app).length, 2); // m1 was still saved
 });
 
 test('closing the player while loading keeps the clip but never plays it', async () => {
@@ -291,11 +295,11 @@ test('closing the player while loading keeps the clip but never plays it', async
   await pending;
 
   assert.equal(app.elements.length, 0);
-  assert.equal(app.messages.at(-1).type, 'SYNTHESIZE_REQUEST_COMPLETED');
+  assert.equal(settled(app).at(-1).type, 'SYNTHESIZE_REQUEST_COMPLETED');
   app.messages.length = 0;
   app.clickInMessage('m1');
   await app.chatGPTPlays();
-  assert.equal(app.messages.length, 2); // replayable later
+  assert.equal(settled(app).length, 2); // replayable later
 });
 
 test('a cancel that arrives just after the clip started stops it', async () => {
@@ -350,7 +354,7 @@ test('keeps any number of small clips (no count cap)', async () => {
   app.messages.length = 0;
   app.clickInMessage('m0');
   await app.chatGPTPlays();
-  assert.equal(app.messages.length, 2);
+  assert.equal(settled(app).length, 2);
 });
 
 test('evicts the least recently used clips past 48 MB, and says so on replay', async () => {
@@ -372,7 +376,7 @@ test('evicts the least recently used clips past 48 MB, and says so on replay', a
   app.messages.length = 0;
   app.clickInMessage('m0');
   await app.chatGPTPlays();
-  assert.equal(app.messages.length, 2);
+  assert.equal(settled(app).length, 2);
 });
 
 test('replays when Read aloud is an item in a menu opened from the message', async () => {
@@ -384,7 +388,7 @@ test('replays when Read aloud is an item in a menu opened from the message', asy
   app.clickMenuItem(); // "Read aloud", rendered outside the message
   await app.chatGPTPlays();
 
-  assert.deepEqual(types(app.messages), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
+  assert.deepEqual(types(app.messages).filter((t) => t !== 'PAUSES'), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
   assert.equal(app.messages[0].fromClick, true);
 });
 
@@ -507,7 +511,7 @@ test('streams AAC: plays from the first whole frames, then completes with the fu
   await app.window.fetch(synthesizeUrl('m1'));
   await settle();
 
-  assert.deepEqual(types(app.messages), [
+  assert.deepEqual(types(app.messages).filter((t) => t !== 'PAUSES'), [
     'SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_STREAMING', 'SYNTHESIZE_REQUEST_COMPLETED',
   ]);
   const buffer = mse.sources[0].buffer;
@@ -532,7 +536,7 @@ test('if MediaSource rejects the stream, the same element plays the full clip', 
   assert.equal(app.elements.length, 1);
   assert.equal(audio.src, audio.dataset.downloadUrl, 'switched to the full clip');
   assert.equal(app.titlesAtPlay.length, 1);
-  assert.equal(types(app.messages).at(-1), 'SYNTHESIZE_REQUEST_COMPLETED');
+  assert.equal(types(app.messages).filter((t) => t !== 'PAUSES').at(-1), 'SYNTHESIZE_REQUEST_COMPLETED');
 });
 
 test('closing the player while it streams stops playback but keeps the clip for replay', async () => {
@@ -560,7 +564,7 @@ test('non-AAC audio is not streamed', async () => {
   const app = loadInterceptor(async () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/mpeg' } }), mse);
   await app.window.fetch(synthesizeUrl('m1'));
   assert.equal(mse.sources.length, 0);
-  assert.deepEqual(types(app.messages), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
+  assert.deepEqual(types(app.messages).filter((t) => t !== 'PAUSES'), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
 });
 
 test('a clip that finishes downloading before playback starts is announced once', async () => {
@@ -568,7 +572,7 @@ test('a clip that finishes downloading before playback starts is announced once'
   const app = loadInterceptor(async () => streamedResponse(adts(300), 0), mse);
   await app.window.fetch(synthesizeUrl('m1'));
   await settle();
-  assert.deepEqual(types(app.messages), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
+  assert.deepEqual(types(app.messages).filter((t) => t !== 'PAUSES'), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
   assert.equal(app.titlesAtPlay.length, 1, 'still plays');
   assert.ok(mse.sources[0].ended);
 });
@@ -596,11 +600,15 @@ test('after a clip completes, reports where the pauses in the speech are', async
   assert.ok(Math.abs(start - 1) < 0.02 && Math.abs(end - 1.4) < 0.02, `${start}-${end}`);
 });
 
-test('without a decoder, no pause report (skips stay exactly 10 seconds)', async () => {
+test('without a decoder, an empty pause report is still sent (skips stay exactly 10 seconds)', async () => {
   const app = loadInterceptor(async () => audioResponse());
   await app.window.fetch(synthesizeUrl('m1'));
   await setImmediate();
-  assert.ok(!types(app.messages).includes('PAUSES'));
+  // The player needs to know pauses are "known but none", so the Follow button
+  // falls back to unavailable instead of waiting (RT-84): one empty PAUSES.
+  const pauses = app.messages.filter((m) => m.type === 'PAUSES');
+  assert.equal(pauses.length, 1);
+  assert.equal(pauses[0].pauses.length, 0, 'an empty pause list');
 });
 
 test('a replay from memory also goes through MediaSource (exact seeking), announced like a download', async () => {
@@ -660,7 +668,7 @@ test('switching chats cancels ChatGPT\'s request but our download keeps going (a
   caller.abort();
   await assert.rejects(chatGPT, (e) => e.name === 'AbortError', 'ChatGPT gets its cancel');
   await new Promise((r) => setTimeout(r, 60));
-  assert.deepEqual(types(app.messages), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
+  assert.deepEqual(types(app.messages).filter((t) => t !== 'PAUSES'), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
   assert.equal(app.elements.length, 1, 'the clip still plays');
 });
 
@@ -717,7 +725,7 @@ test('a chat switch mid-MediaSource stream keeps streaming to the same element',
     'every frame appended, in order, despite the chat switch',
   );
   assert.ok(mse.sources[0].ended, 'the stream finished despite the chat switch');
-  assert.equal(types(app.messages).at(-1), 'SYNTHESIZE_REQUEST_COMPLETED');
+  assert.equal(types(app.messages).filter((t) => t !== 'PAUSES').at(-1), 'SYNTHESIZE_REQUEST_COMPLETED');
 });
 
 const requestUrl = 'https://chatgpt.com/backend-api/synthesize?message_id=m1&format=aac';
@@ -743,7 +751,7 @@ test('a fetch given a Request is reissued with our own signal (its signal is the
     app.messages.length = 0;
     app.clickInMessage('m1');
     await app.chatGPTPlays();
-    assert.equal(app.messages.length, 2, 'replayable (message id read from the Request URL)');
+    assert.equal(settled(app).length, 2, 'replayable (message id read from the Request URL)');
   }
   // Scenario 2 — same-page Stop: the caller's abort DOES cancel our download
   {
@@ -871,7 +879,7 @@ test('RT-86: an abort after the URL changed is a chat switch, even if the reply 
   caller.abort();
   await assert.rejects(chatGPT, (e) => e.name === 'AbortError');
   await new Promise((r) => setTimeout(r, 60));
-  assert.deepEqual(types(app.messages), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
+  assert.deepEqual(types(app.messages).filter((t) => t !== 'PAUSES'), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
   assert.equal(app.elements.length, 1, 'a URL change means switch: the clip keeps playing');
 });
 
@@ -918,7 +926,7 @@ test('RT-86: an abort after the reply is removed (not remounted) is a chat switc
   caller.abort();
   await assert.rejects(chatGPT, (e) => e.name === 'AbortError');
   await new Promise((r) => setTimeout(r, 60));
-  assert.deepEqual(types(app.messages), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
+  assert.deepEqual(types(app.messages).filter((t) => t !== 'PAUSES'), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
   assert.equal(app.elements.length, 1, 'the reply is gone: keep playing');
 });
 

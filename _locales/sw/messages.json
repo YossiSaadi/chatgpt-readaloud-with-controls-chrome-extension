@@ -124,10 +124,6 @@
     "message": "Imeshindwa kucheza sauti",
     "description": "Player UI. English: Audio playback failed"
   },
-  "pResize": {
-    "message": "Buruta ili kubadilisha ukubwa",
-    "description": "Player UI. English: Drag to resize"
-  },
   "pMediaKeys": {
     "message": "Vitufe vya media pia vinafanya kazi",
     "description": "Player UI. English: Media keys work too"
@@ -149,8 +145,8 @@
     "description": "Player UI. English: Keep playing the next replies"
   },
   "pContinuousStopped": {
-    "message": "Imeshindwa kuanzisha jibu linalofuata. Kucheza majibu yanayofuata kumesimamishwa.",
-    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+    "message": "Imeshindwa kuanzisha jibu linalofuata. Uchezaji otomatiki umesimamishwa.",
+    "description": "Player UI. English: Couldn't start the next reply. Autoplay stopped."
   },
   "pAutoplay": {
     "message": "Cheza kiotomatiki",
@@ -161,7 +157,28 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "Fuatilia: huangazia sentensi inayosomwa, Alt+bofya sentensi ili kuruka hapo",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
+    "message": "Fuatilia: huangazia sentensi inayosomwa, $arg1$+bofya sentensi ili kuruka hapo",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pFollowUnavailable": {
+    "message": "Haipatikani kwa jibu hili",
+    "description": "Player UI. English: Not available for this reply"
+  },
+  "pFollowNotLoaded": {
+    "message": "Itapatikana baada ya sauti kupakia",
+    "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "Mpya: sentensi inayosomwa sasa inaangaziwa unaposikiliza.",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
+  },
+  "langTag": {
+    "message": "sw",
+    "description": "Player UI. English: en"
   }
 }

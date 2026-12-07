@@ -124,10 +124,6 @@
     "message": "No s'ha pogut reproduir l'àudio",
     "description": "Player UI. English: Audio playback failed"
   },
-  "pResize": {
-    "message": "Arrossega per canviar la mida",
-    "description": "Player UI. English: Drag to resize"
-  },
   "pMediaKeys": {
     "message": "Les tecles multimèdia també funcionen",
     "description": "Player UI. English: Media keys work too"
@@ -149,8 +145,8 @@
     "description": "Player UI. English: Keep playing the next replies"
   },
   "pContinuousStopped": {
-    "message": "No s'ha pogut iniciar la resposta següent. S'ha aturat la reproducció contínua.",
-    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+    "message": "No s'ha pogut iniciar la resposta següent. S'ha aturat la reproducció automàtica.",
+    "description": "Player UI. English: Couldn't start the next reply. Autoplay stopped."
   },
   "pAutoplay": {
     "message": "Autoreproducció",
@@ -161,7 +157,28 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "Segueix la lectura: ressalta la frase que es llegeix; Alt+fes clic en una frase per saltar-hi",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
+    "message": "Segueix la lectura: ressalta la frase que es llegeix; $arg1$+fes clic en una frase per saltar-hi",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pFollowUnavailable": {
+    "message": "No disponible per a aquesta resposta",
+    "description": "Player UI. English: Not available for this reply"
+  },
+  "pFollowNotLoaded": {
+    "message": "Disponible quan l'àudio s'hagi carregat",
+    "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "Novetat: la frase que es llegeix ara es ressalta mentre escoltes.",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
+  },
+  "langTag": {
+    "message": "ca",
+    "description": "Player UI. English: en"
   }
 }

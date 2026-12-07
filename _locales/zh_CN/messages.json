@@ -124,10 +124,6 @@
     "message": "音频播放失败",
     "description": "Player UI. English: Audio playback failed"
   },
-  "pResize": {
-    "message": "拖动以调整大小",
-    "description": "Player UI. English: Drag to resize"
-  },
   "pMediaKeys": {
     "message": "也可以使用媒体键",
     "description": "Player UI. English: Media keys work too"
@@ -149,8 +145,8 @@
     "description": "Player UI. English: Keep playing the next replies"
   },
   "pContinuousStopped": {
-    "message": "无法开始播放下一条回复。已停止继续播放。",
-    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+    "message": "无法开始播放下一条回复。已停止自动播放。",
+    "description": "Player UI. English: Couldn't start the next reply. Autoplay stopped."
   },
   "pAutoplay": {
     "message": "自动播放",
@@ -161,7 +157,28 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "跟读：高亮正在朗读的句子，Alt+点击句子即可跳转到该处",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
+    "message": "跟读：高亮正在朗读的句子，$arg1$+点击句子即可跳转到该处",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pFollowUnavailable": {
+    "message": "此回复不可用",
+    "description": "Player UI. English: Not available for this reply"
+  },
+  "pFollowNotLoaded": {
+    "message": "音频加载后即可使用",
+    "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "新功能：正在朗读的句子现在会随播放高亮显示。",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
+  },
+  "langTag": {
+    "message": "zh-CN",
+    "description": "Player UI. English: en"
   }
 }

@@ -124,10 +124,6 @@
     "message": "Nepavyko paleisti garso",
     "description": "Player UI. English: Audio playback failed"
   },
-  "pResize": {
-    "message": "Vilkite, kad pakeistumėte dydį",
-    "description": "Player UI. English: Drag to resize"
-  },
   "pMediaKeys": {
     "message": "Veikia ir medijos klavišai",
     "description": "Player UI. English: Media keys work too"
@@ -149,8 +145,8 @@
     "description": "Player UI. English: Keep playing the next replies"
   },
   "pContinuousStopped": {
-    "message": "Nepavyko paleisti kito atsakymo. Kitų atsakymų leidimas sustabdytas.",
-    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+    "message": "Nepavyko paleisti kito atsakymo. Automatinis atkūrimas sustabdytas.",
+    "description": "Player UI. English: Couldn't start the next reply. Autoplay stopped."
   },
   "pAutoplay": {
     "message": "Automatinis leidimas",
@@ -161,7 +157,28 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "Sekti skaitymą: paryškina skaitomą sakinį, Alt+spustelėkite sakinį, kad peršoktumėte į jį",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
+    "message": "Sekti skaitymą: paryškina skaitomą sakinį, $arg1$+spustelėkite sakinį, kad peršoktumėte į jį",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pFollowUnavailable": {
+    "message": "Nepasiekiama šiam atsakymui",
+    "description": "Player UI. English: Not available for this reply"
+  },
+  "pFollowNotLoaded": {
+    "message": "Pasiekiama, kai įkeliamas garsas",
+    "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "Nauja: skaitomas sakinys dabar paryškinamas klausantis.",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
+  },
+  "langTag": {
+    "message": "lt",
+    "description": "Player UI. English: en"
   }
 }

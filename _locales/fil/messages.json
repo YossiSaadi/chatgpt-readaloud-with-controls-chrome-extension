@@ -124,10 +124,6 @@
     "message": "Nabigo ang pag-play ng audio",
     "description": "Player UI. English: Audio playback failed"
   },
-  "pResize": {
-    "message": "I-drag para baguhin ang laki",
-    "description": "Player UI. English: Drag to resize"
-  },
   "pMediaKeys": {
     "message": "Gumagana rin ang mga media key",
     "description": "Player UI. English: Media keys work too"
@@ -149,8 +145,8 @@
     "description": "Player UI. English: Keep playing the next replies"
   },
   "pContinuousStopped": {
-    "message": "Hindi masimulan ang susunod na sagot. Itinigil ang pag-play ng mga susunod na sagot.",
-    "description": "Player UI. English: Couldn't start the next reply. Continuous listening stopped."
+    "message": "Hindi masimulan ang susunod na sagot. Huminto ang Autoplay.",
+    "description": "Player UI. English: Couldn't start the next reply. Autoplay stopped."
   },
   "pAutoplay": {
     "message": "Autoplay",
@@ -161,7 +157,28 @@
     "description": "Player UI. English: + click a sentence to play from there"
   },
   "pFollow": {
-    "message": "Sumabay: i-highlight ang pangungusap na binabasa, Alt+i-click ang pangungusap para tumalon doon",
-    "description": "Player UI. English: Follow along: highlight the sentence being read, Alt+click a sentence to jump to it"
+    "message": "Sumabay: i-highlight ang pangungusap na binabasa, $arg1$+i-click ang pangungusap para tumalon doon",
+    "description": "Player UI. English: Follow along: highlight the sentence being read, $1+click a sentence to jump to it",
+    "placeholders": {
+      "arg1": {
+        "content": "$1"
+      }
+    }
+  },
+  "pFollowUnavailable": {
+    "message": "Hindi available para sa sagot na ito",
+    "description": "Player UI. English: Not available for this reply"
+  },
+  "pFollowNotLoaded": {
+    "message": "Available kapag na-load na ang audio",
+    "description": "Player UI. English: Available once the audio has loaded"
+  },
+  "pFollowCoach": {
+    "message": "Bago: naha-highlight na ngayon ang pangungusap na binabasa habang nakikinig ka.",
+    "description": "Player UI. English: New: the sentence being read is now highlighted as you listen."
+  },
+  "langTag": {
+    "message": "fil",
+    "description": "Player UI. English: en"
   }
 }
