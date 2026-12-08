@@ -622,6 +622,42 @@ test('RT-91: a clip superseded before its decode is not analysed (no wasted deco
   assert.equal(decodes, 1, 'only the current clip is decoded; the superseded one is skipped');
 });
 
+test('RT-91: a clip superseded while its blob is read (between the two guards) is not decoded', async () => {
+  let decodes = 0;
+  class CountingDecoder {
+    constructor() {}
+    async decodeAudioData() {
+      decodes++;
+      return { sampleRate: 8000, duration: 1, getChannelData: () => new Float32Array([0, 0, 0]) };
+    }
+  }
+  // Gate the first blob read so reportPauses(m1) is held at `await blob.arrayBuffer()`
+  // — past the entry guard — while a second clip supersedes it. The decode must
+  // then be skipped by the re-check after the read, not the entry guard.
+  const realArrayBuffer = Blob.prototype.arrayBuffer;
+  let release;
+  const gate = new Promise((r) => (release = r));
+  let gated = true;
+  Blob.prototype.arrayBuffer = function () {
+    if (gated) {
+      gated = false;
+      return gate.then(() => realArrayBuffer.call(this));
+    }
+    return realArrayBuffer.call(this);
+  };
+  try {
+    const app = loadInterceptor(async () => audioResponse(), { OfflineAudioContext: CountingDecoder });
+    await app.window.fetch(synthesizeUrl('m1')); // reportPauses(m1) passes its entry guard, then blocks on the gated read
+    await app.window.fetch(synthesizeUrl('m2')); // m2 becomes latest and decodes (ungated read)
+    for (let i = 0; i < 40 && decodes < 1; i++) await setImmediate();
+    release(); // let m1's blob read resolve: the re-check must now skip its decode
+    for (let i = 0; i < 20; i++) await setImmediate();
+    assert.equal(decodes, 1, 'm1, superseded during its blob read, is skipped by the re-check; only m2 decodes');
+  } finally {
+    Blob.prototype.arrayBuffer = realArrayBuffer;
+  }
+});
+
 test('without a decoder, an empty pause report is still sent (skips stay exactly 10 seconds)', async () => {
   const app = loadInterceptor(async () => audioResponse());
   await app.window.fetch(synthesizeUrl('m1'));

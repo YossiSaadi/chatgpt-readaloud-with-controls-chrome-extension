@@ -301,32 +301,20 @@ function readReplyText(root: Element): { text: string; spans: TextSpan[] } {
   return { text, spans };
 }
 
-// Title abbreviations whose trailing period is not a sentence end. Intl.Segmenter
-// already keeps "e.g.", "i.e.", "vs.", "etc." and decimals/versions attached to
-// their own clause and splits at the real boundary, so those need no help. The
-// one clear case it gets wrong is a title before a capitalised name ("Mr. Smith",
-// "Dr. Lee"), which it splits after the period. Only such titles — virtually
-// never sentence-final — are listed, so the merge stays conservative (RT-78).
-const SENTENCE_ABBREVIATIONS = new Set([
-  'mr', 'mrs', 'ms', 'dr', 'prof', 'sr', 'jr', 'st', 'mt',
-  'messrs', 'capt', 'gen', 'lt', 'col', 'sgt', 'rev', 'hon',
-]);
+// A Title-case honorific whose trailing period is not a sentence end, at the end
+// of a segment and standing on its own (not preceded by a letter, digit or dot).
+// Intl.Segmenter already keeps "e.g.", "i.e.", "vs.", "etc." and decimals/versions
+// with their own clause and splits at the real boundary, so those need no help —
+// the one case it gets wrong is a title before a name ("Mr. Smith", "Dr. Lee").
+// Case-sensitive and left-bounded so "300 ms.", "March 1st." and a lower-case
+// "mr." never match; "Jr."/"Sr." are left out because they usually end a sentence
+// ("King Jr. He left.") (RT-78).
+const TITLE_ABBREVIATION = /(?<![\p{L}\p{N}.])(Mr|Mrs|Ms|Dr|Prof|St|Mt|Messrs|Capt|Gen|Lt|Col|Sgt|Rev|Hon)\.$/u;
 
 // Whether the boundary between two adjacent segments is a false split that
-// should be re-joined. Conservative: only clear cases (RT-78).
-function mergeSentenceBoundary(left: string, right: string): boolean {
-  const l = left.replace(/\s+$/u, '');
-  const r = right.replace(/^\s+/u, '');
-  if (!l || !r) return false;
-  // 1. A known abbreviation ending in a period: "Mr.", "Dr.", "e.g.", ...
-  const abbr = l.match(/(\p{L}[\p{L}.]*)\.$/u);
-  if (abbr && SENTENCE_ABBREVIATIONS.has(abbr[1].toLowerCase())) return true;
-  // 2. A number split across a dot ("3.14", "1.7.0"): kept together by the
-  //    segmenter in most locales, re-joined here for the ones it splits.
-  if (/\d[.,]$/u.test(l) && /^\d/u.test(r)) return true;
-  // 3. An ellipsis trailing off into a lower-case continuation ("Well... i")
-  if (/(?:\.{3}|…)$/u.test(l) && /^\p{Ll}/u.test(r)) return true;
-  return false;
+// should be re-joined. Conservative: only the clear title-abbreviation case (RT-78).
+function mergeSentenceBoundary(left: string): boolean {
+  return TITLE_ABBREVIATION.test(left.replace(/\s+$/u, ''));
 }
 
 // Split one block into sentence pieces: Intl.Segmenter does the language-aware
@@ -341,7 +329,7 @@ function segmentSentences(
   const pieces: { segment: string; index: number }[] = [];
   for (const { segment, index } of segmenter.segment(block)) {
     const prev = pieces[pieces.length - 1];
-    if (prev && mergeSentenceBoundary(prev.segment, segment)) prev.segment += segment;
+    if (prev && mergeSentenceBoundary(prev.segment)) prev.segment += segment;
     else pieces.push({ segment, index });
   }
   return pieces;
@@ -721,6 +709,10 @@ class ChatGPTReadAloudController {
   // user's, not ours (1.7.0 review P3).
   private autoScrollFrom = 0;
   private autoScrollTarget = 0;
+  // The scroller's scrollHeight when the in-flight scroll began. An off-path
+  // scroll while this height has changed is a layout shift (scroll anchoring,
+  // late content), not a user scroll, so we re-aim instead of holding (P2-1).
+  private autoScrollStartHeight = 0;
   private autoScrollEndTimer: number | null = null;
   // The conversation scroll container we are currently following inside.
   private currentScroller: Element | null = null;
@@ -1387,12 +1379,13 @@ class ChatGPTReadAloudController {
     } else {
       debugLog('[ChatGPT Read Aloud Controller]: Initial duration not ready:', duration);
       this.currentState.isLoading = true;
-      // A clip bound while it streams in is already playing: the ±10 s skips,
-      // the speed menu and relative seeking all act on currentTime/playbackRate
-      // and never need the final duration, so enable them now rather than
-      // leaving them greyed out until the stream completes (RT-77). The forward
-      // skip and the absolute click-seek still self-guard on a finite duration,
-      // so they no-op safely at the live edge of the download.
+      // A clip bound while it streams in is already playing: the ±10 s skips
+      // and the speed menu all act on currentTime/playbackRate, so enable them
+      // now rather than leaving them greyed out until the stream completes
+      // (RT-77). Back-skip needs no duration; forward-skip, with no final
+      // duration yet, moves within the buffered range (P2-2); the absolute
+      // click-seek still self-guards on a finite duration and no-ops safely at
+      // the live edge.
       if (isStreaming(this.audioPlayer)) this.enableDurationDependentControls();
     }
 
@@ -1862,7 +1855,19 @@ class ChatGPTReadAloudController {
         // that land on that path. A position our animation doesn't explain (the
         // page jumped, or the user scrolled during our flight) is theirs, so
         // following holds (1.7.0 review P3).
-        if (this.autoScrolling && this.isOwnScrollPosition()) return;
+        if (this.autoScrolling) {
+          if (this.isOwnScrollPosition()) return;
+          // Off our path, but the scroller's content height changed since the
+          // flight began: a layout shift (scroll anchoring, a late image) moved
+          // the view, not the user. Cancel our now-stale glide and let the next
+          // poll re-aim, instead of holding following forever. Real streaming
+          // growth is still caught by the generating/growth gate (P2-1).
+          const scroller = this.inFlightScroller();
+          if (scroller && scroller.scrollHeight !== this.autoScrollStartHeight) {
+            this.cancelAutoScroll();
+            return;
+          }
+        }
         this.onUserScrollIntent();
       },
       opts,
@@ -2032,6 +2037,7 @@ class ChatGPTReadAloudController {
     this.autoScrolling = true;
     this.autoScrollFrom = from;
     this.autoScrollTarget = target;
+    this.autoScrollStartHeight = scroller.scrollHeight;
     const distance = Math.abs(target - from);
     const onEnd = (): void => this.clearAutoScrollInFlight();
     scroller.addEventListener('scrollend', onEnd, { once: true });
@@ -2040,13 +2046,19 @@ class ChatGPTReadAloudController {
     this.autoScrollEndTimer = window.setTimeout(onEnd, ms);
   }
 
-  // Is the scroller currently where our own in-flight scroll would put it? True
+  // The scroller our in-flight scroll is animating (the one we began on, not
+  // whatever is tracked now), or null when nothing is in flight.
+  private inFlightScroller(): HTMLElement | null {
+    return (this.autoScrollEndListener?.scroller as HTMLElement | null) ?? null;
+  }
+
+  // Is the in-flight scroller currently where our own scroll would put it? True
   // while it sits on the path from the start to the expected target (with a few
   // px of slack for sub-pixel rounding and smooth-scroll overshoot). A position
   // off that path means the page or the user moved the view during our flight,
   // so the scroll event is theirs, not ours (1.7.0 review P3).
   private isOwnScrollPosition(): boolean {
-    const scroller = this.currentScroller as HTMLElement | null;
+    const scroller = this.inFlightScroller();
     if (!scroller) return false;
     const cur = scroller.scrollTop;
     const lo = Math.min(this.autoScrollFrom, this.autoScrollTarget) - AUTOSCROLL_OWN_TOLERANCE_PX;
@@ -3440,10 +3452,12 @@ class ChatGPTReadAloudController {
          via its own opacity (never the button's, which would dim the focus ring),
          and unavailable also swaps the solid underline for a dashed one so the
          state carries a non-colour cue. The dim keeps the icon ABOVE the 3:1
-         contrast floor on ChatGPT's light theme (pill rgba(32,33,35,0.72) over
-         white ≈ #5f5f61): loading #8ff0cf ≈ 3.41:1 and unavailable #dcdcdc ≈
-         3.38:1 at opacity 0.75, while active stays at full opacity so the dim
-         still tells the states apart (RT 1.8.0 Follow-icon contrast). */
+         contrast floor on ChatGPT's light theme, measured over the "on" button's
+         own green fill rgba(16,163,127,0.22) over the pill — and over its hover
+         fill (0.30), the darker backdrop — composited over white: at opacity
+         0.85, loading #8ff0cf ≥ 3.32:1 and unavailable #dcdcdc ≥ 3.27:1 over both.
+         Active stays at full opacity so the dim still tells the states apart
+         (1.8.0 Follow-icon contrast). */
       #custom-chatgpt-audio-player .follow-button[data-state='active'] {
         color: #b6f5dd;
       }
@@ -3452,7 +3466,7 @@ class ChatGPTReadAloudController {
       }
       #custom-chatgpt-audio-player .follow-button[data-state='loading'] svg,
       #custom-chatgpt-audio-player .follow-button[data-state='unavailable'] svg {
-        opacity: 0.75;
+        opacity: 0.85;
       }
       #custom-chatgpt-audio-player .follow-button[data-state='unavailable'] {
         color: #dcdcdc;
@@ -3976,6 +3990,10 @@ class ChatGPTReadAloudController {
     const onMouseUp = (): void => {
       document.removeEventListener('pointermove', onMouseMove);
       document.removeEventListener('pointerup', onMouseUp);
+      // A cancelled gesture fires only pointercancel, not pointerup: end the
+      // drag on it too, or the move listener and the 'dragging' class stay
+      // stuck (RT-76 / 1.7.0 P2-3).
+      document.removeEventListener('pointercancel', onMouseUp);
       this.playerUI?.classList.remove('dragging');
       // Where they dropped it is the new intended position (RT-83)
       if (this.playerUI) {
@@ -4006,6 +4024,7 @@ class ChatGPTReadAloudController {
       mouseEvent.preventDefault();
       document.addEventListener('pointermove', onMouseMove);
       document.addEventListener('pointerup', onMouseUp);
+      document.addEventListener('pointercancel', onMouseUp);
     });
   }
 
@@ -4771,13 +4790,23 @@ class ChatGPTReadAloudController {
   private skipForward(): void {
     if (!this.audioPlayer) return;
 
-    const maxTime = this.audioPlayer.duration || this.currentState.duration;
-    if (!maxTime || !isFinite(maxTime)) return; // still loading
-    const now = this.audioPlayer.currentTime;
+    const audio = this.audioPlayer;
+    const now = audio.currentTime;
+    let maxTime = audio.duration || this.currentState.duration;
+    if (!maxTime || !isFinite(maxTime)) {
+      // A clip still streaming in has no final duration (it reads Infinity until
+      // endOfStream). Skip within what has already buffered instead of refusing:
+      // the end of the last buffered range, less a small margin so the seek
+      // stays safely inside it. Only when that is actually ahead (P2-2).
+      const buffered = audio.buffered;
+      const end = buffered && buffered.length ? buffered.end(buffered.length - 1) : 0;
+      maxTime = end - 0.25;
+      if (!(maxTime > now + 1)) return; // nothing useful buffered ahead yet
+    }
     // No phrase snapping on an approximate timeline: the move is exactly 10 s
     const starts = this.approximate() ? [] : this.phraseStarts;
     const newTime = Math.min(maxTime, snapToPhrase(starts, now + 10, (t) => t > now + 2));
-    this.audioPlayer.currentTime = newTime;
+    audio.currentTime = newTime;
     debugLog('[ChatGPT Read Aloud Controller]: Skipped forward 10 seconds to:', newTime);
   }
 
