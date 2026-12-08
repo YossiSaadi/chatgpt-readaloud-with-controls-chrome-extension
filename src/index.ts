@@ -760,8 +760,11 @@ class StreamAligner {
   }
 
   decided(): boolean[] {
+    // Before the pace is acquired, show nothing at all — not even sentence 0
+    // (design F: no highlight/scroll/chip before tracking).
+    if (this.state === 'acquiring') return new Array(this.n).fill(false);
     // A boundary is usable by the highlight only if it is frozen AND allowed to
-    // show (I4). Boundary 0 is always decided.
+    // show (I4). Boundary 0 is always decided once tracking.
     return this.show.map((show, i) => show && (i === 0 || !Number.isNaN(this.time[i])));
   }
 
@@ -2986,11 +2989,17 @@ class ChatGPTReadAloudController {
     const now = audio.currentTime + 0.05;
     // The last sentence at/before the playhead that is decided. A streaming
     // sentence past the analysed/confident frontier (decided === false) is
-    // never crossed (design B/F, I3), so the highlight holds behind it.
-    let index = 0;
+    // never crossed (design B/F, I3), so the highlight holds behind it. Starts
+    // at -1: while a streaming clip is still acquiring the pace, no sentence is
+    // decided, so nothing is highlighted at all (design F).
+    let index = -1;
     map.sentences.forEach((sentence, i) => {
       if (sentence.time <= now && sentence.decided !== false) index = i;
     });
+    if (index < 0) {
+      if (this.highlighted !== -1) this.clearSentenceHighlight();
+      return;
+    }
     // During playback the highlight only ever advances (I2): streaming frozen
     // times are monotonic, so the computed index never drops on its own. The
     // one case it could is the final map replacing the streaming map with the
