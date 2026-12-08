@@ -141,8 +141,8 @@
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   },
   "pContinuous": {
-    "message": "Nastavi reproducirati sljedeće odgovore",
-    "description": "Player UI. English: Keep playing the next replies"
+    "message": "Nastavi čitati sljedeći odgovor i čitaj nove odgovore čim stignu",
+    "description": "Player UI. English: Read the next reply when one ends, and new replies as they arrive"
   },
   "pContinuousStopped": {
     "message": "Nije moguće pokrenuti sljedeći odgovor. Automatska reprodukcija je zaustavljena.",

@@ -141,8 +141,8 @@
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   },
   "pContinuous": {
-    "message": "המשך הפעלה של התשובות הבאות",
-    "description": "Player UI. English: Keep playing the next replies"
+    "message": "להמשיך להקריא את התשובה הבאה, ולהקריא תשובות חדשות כשהן מגיעות",
+    "description": "Player UI. English: Read the next reply when one ends, and new replies as they arrive"
   },
   "pContinuousStopped": {
     "message": "לא ניתן היה להתחיל את התשובה הבאה. הניגון האוטומטי הופסק.",

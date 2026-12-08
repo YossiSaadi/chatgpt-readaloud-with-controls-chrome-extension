@@ -141,8 +141,8 @@
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   },
   "pContinuous": {
-    "message": "Fortsett å spille av de neste svarene",
-    "description": "Player UI. English: Keep playing the next replies"
+    "message": "Fortsett å lese neste svar, og les nye svar når de kommer",
+    "description": "Player UI. English: Read the next reply when one ends, and new replies as they arrive"
   },
   "pContinuousStopped": {
     "message": "Kunne ikke starte neste svar. Automatisk avspilling stoppet.",

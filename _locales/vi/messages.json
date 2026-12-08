@@ -141,8 +141,8 @@
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   },
   "pContinuous": {
-    "message": "Tiếp tục phát các câu trả lời tiếp theo",
-    "description": "Player UI. English: Keep playing the next replies"
+    "message": "Tiếp tục đọc câu trả lời tiếp theo và đọc các câu trả lời mới khi chúng xuất hiện",
+    "description": "Player UI. English: Read the next reply when one ends, and new replies as they arrive"
   },
   "pContinuousStopped": {
     "message": "Không thể bắt đầu câu trả lời tiếp theo. Đã dừng tự động phát.",

@@ -141,8 +141,8 @@
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   },
   "pContinuous": {
-    "message": "Ituloy ang pag-play ng mga susunod na sagot",
-    "description": "Player UI. English: Keep playing the next replies"
+    "message": "Ipagpatuloy ang pagbasa ng susunod na sagot, at basahin ang mga bagong sagot kapag dumating ang mga ito",
+    "description": "Player UI. English: Read the next reply when one ends, and new replies as they arrive"
   },
   "pContinuousStopped": {
     "message": "Hindi masimulan ang susunod na sagot. Huminto ang Autoplay.",

@@ -141,8 +141,8 @@
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   },
   "pContinuous": {
-    "message": "A következő válaszok folyamatos lejátszása",
-    "description": "Player UI. English: Keep playing the next replies"
+    "message": "A következő válasz felolvasásának folytatása és az új válaszok felolvasása, amint megérkeznek",
+    "description": "Player UI. English: Read the next reply when one ends, and new replies as they arrive"
   },
   "pContinuousStopped": {
     "message": "A következő választ nem sikerült elindítani. Az automatikus lejátszás leállt.",
