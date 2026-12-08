@@ -898,12 +898,16 @@ class ChatGPTReadAloudController {
             message.requestId === this.audioPlayer?.dataset.requestId ||
             message.requestId === this.pendingRequestId;
           if (!current || this.pausesKnown) break;
-          const to = Number(message.to);
+          let to = Number(message.to);
           // `to` only ever advances; a smaller or non-numeric value is stale or
           // forged, so ignore it and the pauses that came with it.
           if (!Number.isFinite(to) || to < this.lastPartialTo) break;
+          // A pause can never end past the analysed time, nor past the clip; a
+          // forged message claiming otherwise is clamped/dropped.
+          const duration = this.audioPlayer?.duration || this.currentState.duration || Infinity;
+          to = Math.min(to, duration);
           this.lastPartialTo = to;
-          const incoming = pausePairs(message.pauses);
+          const incoming = pausePairs(message.pauses).filter(([, end]) => end <= to + 0.03);
           if (incoming.length) {
             this.provisionalPauses = pausePairs(this.provisionalPauses.concat(incoming));
             this.provisionalPhraseStarts = phraseStartsFrom(this.provisionalPauses);

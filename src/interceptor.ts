@@ -273,8 +273,10 @@ function wholeFrames(bytes: Uint8Array): { cut: number; frames: number } {
 
 interface ClipStream {
   audio: HTMLAudioElement;
-  // Queues bytes for playback; false once streaming has failed or stopped
-  append(bytes: Uint8Array): boolean;
+  // Queues bytes for playback; false once streaming has failed or stopped.
+  // `frames` is how many whole ADTS frames `bytes` holds, for the live
+  // analysis's timeline canary (0 when unknown, e.g. a replay or a partial tail).
+  append(bytes: Uint8Array, frames?: number): boolean;
   // Give up streaming; the full clip plays once downloaded
   abandon(reason: string): void;
   // The download is complete: end the stream (or, if it failed, switch the
@@ -282,7 +284,14 @@ interface ClipStream {
   finish(blob: Blob): void;
 }
 
-function startStream(requestId: string): ClipStream {
+// onBufferedUpdate (fresh network streams only) is called after each append is
+// parsed by MediaSource, with the running count of whole frames appended so far
+// and the SourceBuffer's buffered end — the inputs to the live analysis's
+// timeline canary (same pipeline, so they must agree within a frame).
+function startStream(
+  requestId: string,
+  onBufferedUpdate?: (appendedFrames: number, bufferedEnd: number | null) => void,
+): ClipStream {
   const audio = createAudioElement(requestId);
   audio.dataset.streaming = 'true';
   const source = new MediaSource();
@@ -292,7 +301,18 @@ function startStream(requestId: string): ClipStream {
   let started = false;
   let ending = false;
   let fullClip: string | null = null; // the downloaded clip's URL, once finished
-  const queue: Uint8Array[] = [];
+  const queue: { bytes: Uint8Array; frames: number }[] = [];
+  let appendedFrames = 0; // whole frames MediaSource has parsed so far
+  let inFlightFrames = 0; // frames of the append currently being parsed
+  const bufferedEnd = (): number | null => {
+    try {
+      const ranges = buffer?.buffered;
+      if (ranges && ranges.length > 0) return ranges.end(ranges.length - 1);
+    } catch {
+      // no buffered info available
+    }
+    return null;
+  };
 
   // Same element, so the player stays bound: play the full clip from where
   // the stream was, at the same speed
@@ -334,8 +354,9 @@ function startStream(requestId: string): ClipStream {
     if (failed || !buffer || buffer.updating || !ours()) return; // closed or replaced: stop
     const next = queue.shift();
     if (next) {
+      inFlightFrames = next.frames;
       try {
-        buffer.appendBuffer(next as Uint8Array<ArrayBuffer>);
+        buffer.appendBuffer(next.bytes as Uint8Array<ArrayBuffer>);
       } catch (error) {
         fail(String(error));
       }
@@ -365,6 +386,13 @@ function startStream(requestId: string): ClipStream {
             // already bound the player
             if (!ending) postToContentScript('SYNTHESIZE_REQUEST_STREAMING', requestId);
           }
+          // An append just parsed: tell the live analysis how much audio is now
+          // buffered, so its timeline canary runs on the same clock as playback.
+          if (inFlightFrames > 0) {
+            appendedFrames += inFlightFrames;
+            inFlightFrames = 0;
+            onBufferedUpdate?.(appendedFrames, bufferedEnd());
+          }
           pump();
         });
         buffer.addEventListener('error', () => fail('source buffer error'));
@@ -383,9 +411,9 @@ function startStream(requestId: string): ClipStream {
   return {
     audio,
     abandon: fail,
-    append(bytes) {
+    append(bytes, frames = 0) {
       if (failed || !ours()) return false;
-      queue.push(bytes);
+      queue.push({ bytes, frames });
       pump();
       return true;
     },
@@ -447,6 +475,7 @@ async function reportPauses(requestId: string, blob: Blob, debug?: StreamDebug):
   // player "pauses are known, there just aren't any" so the Follow button stops
   // waiting on "loading" (RT-84). Skips then move exactly 10 seconds.
   let pauses: number[][] = [];
+  let durationSeconds: number | null = null;
   try {
     const cached = pausesByClip.get(blob);
     if (cached) {
@@ -458,6 +487,7 @@ async function reportPauses(requestId: string, blob: Blob, debug?: StreamDebug):
       if (requestId !== latestRequestId) return;
       const decoded = await new OfflineAudioContext(1, 1, PAUSE_SAMPLE_RATE).decodeAudioData(buffer);
       pauses = findPauses(decoded.getChannelData(0), decoded.sampleRate);
+      durationSeconds = decoded.length / decoded.sampleRate;
       pausesByClip.set(blob, pauses);
     }
     // else: no decoder in this browser — report no pauses
@@ -474,7 +504,7 @@ async function reportPauses(requestId: string, blob: Blob, debug?: StreamDebug):
   if (requestId === latestRequestId) postToContentScript('PAUSES', requestId, { pauses });
   // Owner's live metric (debug console only): how well the while-streaming
   // analysis agreed with this final, authoritative list, plus download timing.
-  if (debug && debugEnabled()) logStreamDebug(debug, pauses);
+  if (debug && debugEnabled()) logStreamDebug(debug, pauses, durationSeconds);
 }
 
 // Per-clip diagnostics for the live analysis, gathered only when debug is on.
@@ -482,28 +512,52 @@ interface StreamDebug {
   contentLength: number | null;
   bytes: number;
   downloadMs: number;
-  // Look-ahead (analysed audio seconds minus wall seconds since the download
-  // began) sampled at 25/50/75% of the bytes and at the end.
+  firstByteMs: number | null;
+  // Audio seconds downloaded ÷ wall seconds from first to last byte (>1 means
+  // the download outran real-time playback).
+  realtimeRatio: number | null;
+  // Look-ahead (frames fed × frame seconds − playback position) sampled every
+  // few seconds of download and at the end.
   lookAhead: { at: string; seconds: number }[];
   analysis: PauseAnalysis | null;
 }
 
-function logStreamDebug(debug: StreamDebug, finalPauses: number[][]): void {
-  const partials = debug.analysis?.postedPauses() ?? [];
-  // Agreement: share of the final pauses ≥0.25 s matched by a partial start
-  // within 30 ms. This is what the owner reads to judge the feature live.
-  const finalBig = finalPauses.filter(([start, end]) => end - start >= 0.25);
-  const matched = finalBig.filter(([start]) => partials.some(([pStart]) => Math.abs(pStart - start) <= 0.03));
+function logStreamDebug(debug: StreamDebug, finalPauses: number[][], durationSeconds: number | null): void {
+  const a = debug.analysis;
+  const partials = a?.postedPauses() ?? [];
+  const lastTo = a?.lastTo() ?? 0;
+  const WITHIN = 0.03; // 30 ms
+  // Only final pauses the stream could already have seen (ending by the last
+  // analysed time); compare on pause ENDS (phrase starts).
+  const finalEnds = finalPauses.filter(([, end]) => end <= lastTo + WITHIN).map(([, end]) => end);
+  const partialEnds = partials.map(([, end]) => end);
+  const matchedFinal = finalEnds.filter((fe) => partialEnds.some((pe) => Math.abs(pe - fe) <= WITHIN));
+  const matchedPartial = partialEnds.filter((pe) => finalEnds.some((fe) => Math.abs(pe - fe) <= WITHIN));
+  // Signed median end offset (partial − final, ms) over the nearest matched pairs
+  const offsets: number[] = [];
+  for (const fe of finalEnds) {
+    let best: number | null = null;
+    for (const pe of partialEnds) if (best === null || Math.abs(pe - fe) < Math.abs(best)) best = pe - fe;
+    if (best !== null && Math.abs(best) <= WITHIN) offsets.push(best * 1000);
+  }
+  offsets.sort((x, y) => x - y);
   debugLog('live analysis stats', {
     contentLength: debug.contentLength,
     bytes: debug.bytes,
     downloadMs: debug.downloadMs,
+    firstByteMs: debug.firstByteMs,
     bytesPerSecond: debug.downloadMs > 0 ? Math.round((debug.bytes / debug.downloadMs) * 1000) : null,
+    realtimeRatio: debug.realtimeRatio,
     lookAhead: debug.lookAhead,
-    partialPosts: debug.analysis?.partialPosts() ?? 0,
+    stopReason: a?.stopReason() ?? null,
+    partialPosts: a?.partialPosts() ?? 0,
     partialPauses: partials.length,
-    finalPausesOverQuarterSecond: finalBig.length,
-    agreement: finalBig.length ? matched.length / finalBig.length : 1,
+    lastAnalysedTo: lastTo,
+    durationSeconds,
+    coverage: durationSeconds ? lastTo / durationSeconds : null,
+    recallOnEnds: finalEnds.length ? matchedFinal.length / finalEnds.length : null,
+    precisionOnEnds: partialEnds.length ? matchedPartial.length / partialEnds.length : null,
+    medianEndOffsetMs: offsets.length ? offsets[Math.floor(offsets.length / 2)] : null,
   });
 }
 
@@ -518,26 +572,34 @@ interface PauseAnalysis {
   feed(frameBytes: Uint8Array): void;
   stop(reason: string): void;
   finish(): void;
+  // Called by the stream after each append is parsed by MediaSource: the
+  // running whole-frame count and the SourceBuffer's buffered end. Drives the
+  // timeline canary on the same clock as playback.
+  onBufferedUpdate(appendedFrames: number, bufferedEnd: number | null): void;
   analysedSeconds(): number;
+  framesFed(): number;
+  frameSeconds(): number;
   postedPauses(): number[][];
   partialPosts(): number;
+  lastTo(): number;
+  stopReason(): string | null;
 }
 
-function startPauseAnalysis(requestId: string, audio: HTMLAudioElement): PauseAnalysis | null {
+function startPauseAnalysis(requestId: string): PauseAnalysis | null {
   if (typeof AudioDecoder === 'undefined' || typeof EncodedAudioChunk === 'undefined') return null;
 
   const MIN_ANALYSIS_SECONDS = 3; // the 70th-percentile threshold is unstable before this
   const POST_MIN_INTERVAL_MS = 250; // at most 4 posts a second
   const POST_EVERY_SECONDS = 0.5; // ...and at least one every 0.5 s of audio
-  const QUIET_RATIO = 0.06; // same rule as findPauses (~:414)
+  const QUIET_RATIO = 0.06; // same rule as findPauses (~:453)
   const PERCENTILE = 0.7; // ...the 70th percentile of levels so far
   const BINS = 64; // log-histogram bins (constant memory)
   const LOG_MIN = -5; // 1e-5 (near silence)
   const LOG_MAX = 0; // 1.0 (full scale)
-  const minWindows = Math.round(PAUSE_MIN_SECONDS * 100);
+  const CANARY_FRAMES = 1.5; // buffered end may lag our frame count by this many frames
 
   let stopped = false;
-  let draining = false; // the download finished: flush is pointless, stop posting
+  let stopReasonText: string | null = null;
   let configured = false;
   let configuring = false;
   let decoder: AudioDecoder | null = null;
@@ -545,19 +607,24 @@ function startPauseAnalysis(requestId: string, audio: HTMLAudioElement): PauseAn
   let sampleRateIndex = -1;
   let sampleRate = 0;
   let channels = 1;
-  let frameSeconds = 0;
-  let frameIndex = 0;
+  let frameDuration = 0; // one AAC frame, seconds (1024 / sampleRate)
+  let frameIndex = 0; // frames fed to the decoder
+  let outputFrames = 0; // AudioData outputs seen (for the timestamp sanity check)
   const pending: EncodedAudioChunk[] = []; // chunks fed before the async config resolved
 
   // Downsample to ~8 kHz (average `g` neighbours) then take 10 ms RMS windows,
-  // so levels resemble the 8 kHz final path (findPauses).
+  // so levels resemble the 8 kHz final path (findPauses). windowSeconds is the
+  // true window length (exact only when sampleRate / g is a whole 100ths; for
+  // 44.1/22.05/11.025 kHz it is ~10 ms, so all times use it rather than /100).
   let g = 1;
   let windowSamples = 80;
+  let windowSeconds = 0.01;
+  let minWindows = Math.round(PAUSE_MIN_SECONDS / 0.01);
   let downSum = 0;
   let downCount = 0;
   let winSum = 0;
   let winCount = 0;
-  let windowIndex = 0; // completed 10 ms windows; windowIndex / 100 = analysed seconds
+  let windowIndex = 0; // completed windows; windowIndex × windowSeconds = analysed seconds
 
   // 70th percentile of window levels so far, via a 64-bin log histogram
   const hist = new Int32Array(BINS);
@@ -571,6 +638,9 @@ function startPauseAnalysis(requestId: string, audio: HTMLAudioElement): PauseAn
   let postCalls = 0;
   let lastPostWall = 0;
   let lastPostedTo = 0;
+  let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const analysed = (): number => windowIndex * windowSeconds;
 
   const warnOnce = (): void => {
     if (!warnedStreamAnalysis) {
@@ -582,7 +652,12 @@ function startPauseAnalysis(requestId: string, audio: HTMLAudioElement): PauseAn
   const stop = (reason: string): void => {
     if (stopped) return;
     stopped = true;
+    stopReasonText = reason;
     debugLog('live analysis stopped', { requestId, reason });
+    if (flushTimer !== null) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
     try {
       decoder?.close();
     } catch {
@@ -608,45 +683,49 @@ function startPauseAnalysis(requestId: string, audio: HTMLAudioElement): PauseAn
     return Math.pow(10, LOG_MIN + ((b + 0.5) / BINS) * (LOG_MAX - LOG_MIN));
   };
 
-  const bufferedEnd = (): number | null => {
-    try {
-      const ranges = audio.buffered;
-      if (ranges && ranges.length > 0) return ranges.end(ranges.length - 1);
-    } catch {
-      // no buffered info available
-    }
-    return null;
-  };
-
-  const maybePost = (): void => {
-    if (stopped || draining) return;
-    if (requestId !== latestRequestId) {
-      stop('superseded or player closed');
-      return;
-    }
-    const analysed = windowIndex / 100;
-    if (analysed < MIN_ANALYSIS_SECONDS) return; // emit nothing in the first 3 s
-    const pauseClosed = closedPauses.length > postedCount;
-    const audioAdvanced = analysed - lastPostedTo >= POST_EVERY_SECONDS;
-    if (!pauseClosed && !audioAdvanced) return;
-    const nowWall = Date.now();
-    if (nowWall - lastPostWall < POST_MIN_INTERVAL_MS) return; // max 4/s
-    // Timeline canary: analysed time must track the MSE buffered end within one
-    // frame. A larger gap means our frame bookkeeping drifted from playback, so
-    // stop rather than post times that won't line up.
-    const end = bufferedEnd();
-    if (end !== null && frameSeconds > 0 && Math.abs(analysed - end) > frameSeconds) {
-      debugLog('live analysis canary mismatch; stopping partials', { requestId, analysed, bufferedEnd: end });
-      stop('timeline canary');
-      return;
-    }
+  // Post the pauses closed since the last post (delta-only), plus the current
+  // analysed time. Unconditional: callers gate on timing/eligibility.
+  const sendDelta = (): void => {
     const delta = closedPauses.slice(postedCount);
     postedCount = closedPauses.length;
     for (const p of delta) posted.push(p);
-    lastPostWall = nowWall;
-    lastPostedTo = analysed;
+    lastPostWall = Date.now();
+    lastPostedTo = analysed();
     postCalls++;
-    postToContentScript('PAUSES_PARTIAL', requestId, { to: analysed, pauses: delta });
+    postToContentScript('PAUSES_PARTIAL', requestId, { to: lastPostedTo, pauses: delta });
+  };
+
+  const eligible = (): boolean => {
+    if (stopped) return false;
+    if (requestId !== latestRequestId) {
+      stop('superseded or player closed');
+      return false;
+    }
+    // Nothing in the first 3 s: the threshold is still settling. Pauses that
+    // close before then are not dropped — they ride out in the first post.
+    if (analysed() < MIN_ANALYSIS_SECONDS) return false;
+    return closedPauses.length > postedCount || analysed() - lastPostedTo >= POST_EVERY_SECONDS;
+  };
+
+  const maybePost = (): void => {
+    if (!eligible()) return;
+    const wait = POST_MIN_INTERVAL_MS - (Date.now() - lastPostWall);
+    if (wait > 0) {
+      // Throttled (max 4/s). Make sure this delta still goes out even if no
+      // more audio arrives, by retrying once the window has passed.
+      if (flushTimer === null) {
+        flushTimer = setTimeout(() => {
+          flushTimer = null;
+          if (eligible()) sendDelta(); // the real-time window has elapsed: force it
+        }, wait);
+      }
+      return;
+    }
+    if (flushTimer !== null) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    sendDelta();
   };
 
   const onWindow = (level: number): void => {
@@ -658,7 +737,7 @@ function startPauseAnalysis(requestId: string, audio: HTMLAudioElement): PauseAn
     } else if (pauseStart >= 0) {
       // Inner pauses only (not the clip's leading silence)
       if (windowIndex - pauseStart >= minWindows && pauseStart > 0) {
-        closedPauses.push([pauseStart / 100, windowIndex / 100]);
+        closedPauses.push([pauseStart * windowSeconds, windowIndex * windowSeconds]);
       }
       pauseStart = -1;
     }
@@ -698,6 +777,22 @@ function startPauseAnalysis(requestId: string, audio: HTMLAudioElement): PauseAn
       }
       return;
     }
+    // The decoded output must match what we configured for, in order; anything
+    // else means our assumptions are off, so fail closed.
+    const interleaved = !String(data.format ?? '').includes('planar');
+    const microsPerFrame = (1024 * 1e6) / sampleRate;
+    const timestampOff = Math.abs((data.timestamp ?? 0) - outputFrames * microsPerFrame) > microsPerFrame;
+    if (data.sampleRate !== sampleRate || (interleaved && (data.numberOfChannels ?? 1) > 1) || timestampOff) {
+      try {
+        data.close();
+      } catch {
+        // ignore
+      }
+      warnOnce();
+      stop('unexpected decoder output shape');
+      return;
+    }
+    outputFrames++;
     const samples = planeZero(data);
     try {
       data.close();
@@ -749,7 +844,13 @@ function startPauseAnalysis(requestId: string, audio: HTMLAudioElement): PauseAn
         decoder = new AudioDecoder({ output: onOutput, error: onError });
         decoder.configure(config);
         configured = true;
-        for (const chunk of pending) decoder.decode(chunk);
+        try {
+          for (const chunk of pending) decoder.decode(chunk);
+        } catch (err) {
+          warnOnce();
+          stop(`decode threw: ${String(err)}`);
+          return;
+        }
         pending.length = 0;
       })
       .catch((err) => {
@@ -759,15 +860,43 @@ function startPauseAnalysis(requestId: string, audio: HTMLAudioElement): PauseAn
   };
 
   return {
-    analysedSeconds: () => windowIndex / 100,
+    analysedSeconds: analysed,
+    framesFed: () => frameIndex,
+    frameSeconds: () => frameDuration,
     postedPauses: () => posted,
     partialPosts: () => postCalls,
+    lastTo: () => lastPostedTo,
+    stopReason: () => stopReasonText,
     stop,
+    onBufferedUpdate: (appendedFrames, bufferedEndSeconds) => {
+      if (stopped || sampleRate === 0 || bufferedEndSeconds === null) return;
+      if (Math.abs(bufferedEndSeconds - appendedFrames * frameDuration) > CANARY_FRAMES * frameDuration) {
+        debugLog('live analysis canary mismatch', { requestId, appendedFrames, bufferedEndSeconds });
+        warnOnce();
+        stop('timeline canary');
+      }
+    },
     finish: () => {
-      // The download is complete; the final PAUSES will replace these, so there
-      // is nothing to gain by flushing the decoder's tail — just stop.
-      draining = true;
-      stop('download complete');
+      if (stopped) return;
+      // Download complete. Post any last throttled delta now (so it is never
+      // lost), then drain the decoder's in-flight frames so the tail is
+      // analysed too, post whatever that closes, and stop. The final PAUSES
+      // replaces all of this, so draining is best-effort.
+      if (eligible()) sendDelta();
+      const d = decoder;
+      if (!d) {
+        stop('download complete');
+        return;
+      }
+      Promise.resolve()
+        .then(() => d.flush())
+        .then(() => {
+          if (eligible()) sendDelta();
+        })
+        .catch(() => {
+          // a flush error is just a reason to stop; nothing to report
+        })
+        .finally(() => stop('download complete'));
     },
     feed(frameBytes) {
       if (stopped) return;
@@ -775,48 +904,62 @@ function startPauseAnalysis(requestId: string, audio: HTMLAudioElement): PauseAn
         stop('superseded or player closed');
         return;
       }
-      let at = 0;
-      while (at + 7 <= frameBytes.length) {
-        const b = frameBytes.subarray(at);
-        if (b[0] !== 0xff || (b[1] & 0xf6) !== 0xf0) {
-          stop('not an ADTS frame');
-          return;
+      // A decode (or anything here) must never throw into the download loop:
+      // fail closed so ChatGPT's response and our download are untouched.
+      try {
+        let at = 0;
+        while (at + 7 <= frameBytes.length) {
+          const b = frameBytes.subarray(at);
+          if (b[0] !== 0xff || (b[1] & 0xf6) !== 0xf0) {
+            stop('not an ADTS frame');
+            return;
+          }
+          const length = ((b[3] & 0x03) << 11) | (b[4] << 3) | (b[5] >> 5);
+          if (length < 7 || at + length > frameBytes.length) break; // incomplete trailing frame
+          if ((b[6] & 3) !== 0) {
+            // More than one raw data block: our 1024-sample-per-frame timing
+            // math would be wrong, so don't analyse this clip.
+            stop('more than one raw data block per frame');
+            return;
+          }
+          const srIndex = (b[2] >> 2) & 15;
+          if (srIndex >= ADTS_SAMPLE_RATES.length) {
+            stop('reserved sample rate index');
+            return;
+          }
+          if (sampleRateIndex < 0) {
+            const channelConfig = ((b[2] & 1) << 2) | (b[3] >> 6);
+            // 0 = defined elsewhere, 7 = 7.1 — neither is the mono/stereo we expect
+            if (channelConfig === 0 || channelConfig === 7) {
+              stop('unsupported channel configuration');
+              return;
+            }
+            sampleRateIndex = srIndex;
+            sampleRate = ADTS_SAMPLE_RATES[srIndex];
+            channels = channelConfig;
+            g = Math.max(1, Math.round(sampleRate / PAUSE_SAMPLE_RATE));
+            windowSamples = Math.max(1, Math.round(sampleRate / g / 100));
+            windowSeconds = (windowSamples * g) / sampleRate;
+            minWindows = Math.max(1, Math.round(PAUSE_MIN_SECONDS / windowSeconds));
+            frameDuration = 1024 / sampleRate;
+            configure();
+          } else if (srIndex !== sampleRateIndex) {
+            stop('sample rate changed mid-clip');
+            return;
+          }
+          const chunk = new EncodedAudioChunk({
+            type: 'key',
+            timestamp: Math.round((frameIndex * 1024 * 1e6) / sampleRate),
+            data: b.slice(0, length),
+          });
+          frameIndex++;
+          if (configured && decoder) decoder.decode(chunk);
+          else pending.push(chunk);
+          at += length;
         }
-        const length = ((b[3] & 0x03) << 11) | (b[4] << 3) | (b[5] >> 5);
-        if (length < 7 || at + length > frameBytes.length) break; // incomplete trailing frame
-        if ((b[6] & 3) !== 0) {
-          // More than one raw data block: our 1024-sample-per-frame timing math
-          // would be wrong, so don't analyse this clip.
-          stop('more than one raw data block per frame');
-          return;
-        }
-        const srIndex = (b[2] >> 2) & 15;
-        if (srIndex >= ADTS_SAMPLE_RATES.length) {
-          stop('reserved sample rate index');
-          return;
-        }
-        if (sampleRateIndex < 0) {
-          sampleRateIndex = srIndex;
-          sampleRate = ADTS_SAMPLE_RATES[srIndex];
-          channels = ((b[2] & 1) << 2) | (b[3] >> 6);
-          if (channels < 1) channels = 1;
-          g = Math.max(1, Math.round(sampleRate / PAUSE_SAMPLE_RATE));
-          windowSamples = Math.max(1, Math.round(sampleRate / g / 100));
-          frameSeconds = 1024 / sampleRate;
-          configure();
-        } else if (srIndex !== sampleRateIndex) {
-          stop('sample rate changed mid-clip');
-          return;
-        }
-        const chunk = new EncodedAudioChunk({
-          type: 'key',
-          timestamp: Math.round((frameIndex * 1024 * 1e6) / sampleRate),
-          data: b.slice(0, length),
-        });
-        frameIndex++;
-        if (configured && decoder) decoder.decode(chunk);
-        else pending.push(chunk);
-        at += length;
+      } catch (err) {
+        warnOnce();
+        stop(`analysis threw: ${String(err)}`);
       }
     },
   };
@@ -1126,6 +1269,9 @@ window.fetch = async function (
     // Per-clip diagnostics for the debug console (gathered only when debug is on)
     const contentLength = Number(response.headers.get('content-length')) || null;
     const lookAhead: { at: string; seconds: number }[] = [];
+    let firstByteAt: number | null = null;
+    let lastByteAt = downloadStartedAt;
+    const LOOKAHEAD_SAMPLE_MS = 2000; // sample look-ahead every ~2 s of download
     try {
       // Do not let the caller finish its silent playback while we still need
       // the original response stream. Its playback cleanup can abort the shared
@@ -1133,41 +1279,47 @@ window.fetch = async function (
       let blob: Blob;
       maybeWarnNoStream(contentType); // one line if it's an audio type we can't stream
       if (canStream(contentType) && requestId === latestRequestId) {
-        stream = startStream(requestId);
         // Fresh network stream: analyse pauses live while it downloads. Replays
-        // never reach here, so they never post partials.
-        analysis = startPauseAnalysis(requestId, stream.audio);
+        // never reach here, so they never post partials. The analysis must
+        // never throw into this loop, so even creating it is guarded.
+        try {
+          analysis = startPauseAnalysis(requestId);
+        } catch {
+          analysis = null;
+        }
+        const liveAnalysis = analysis;
+        stream = startStream(requestId, (frames, bufferedSeconds) => liveAnalysis?.onBufferedUpdate(frames, bufferedSeconds));
         const chunks: Uint8Array[] = [];
         const reader = response.body.getReader();
         let carry = new Uint8Array(0);
         let streaming = true;
-        let downloaded = 0;
-        let nextLookAhead = 0.25;
+        let lastSampleAt = downloadStartedAt;
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
           chunks.push(value);
-          downloaded += value.length;
-          // How far the download is ahead of real-time playback, sampled at
-          // 25/50/75% of the bytes (debug console only).
-          if (debugEnabled() && analysis && contentLength) {
-            while (nextLookAhead <= 0.75 && downloaded >= contentLength * nextLookAhead) {
-              lookAhead.push({
-                at: `${Math.round(nextLookAhead * 100)}%`,
-                seconds: analysis.analysedSeconds() - (Date.now() - downloadStartedAt) / 1000,
-              });
-              nextLookAhead += 0.25;
-            }
+          const nowWall = Date.now();
+          if (firstByteAt === null) firstByteAt = nowWall;
+          lastByteAt = nowWall;
+          // How far the download is ahead of real-time playback, sampled every
+          // few seconds (debug console only): frames fed × frame seconds minus
+          // the playback position.
+          if (debugEnabled() && analysis && nowWall - lastSampleAt >= LOOKAHEAD_SAMPLE_MS) {
+            lastSampleAt = nowWall;
+            lookAhead.push({
+              at: `${Math.round((nowWall - downloadStartedAt) / 1000)}s`,
+              seconds: analysis.framesFed() * analysis.frameSeconds() - (stream?.audio.currentTime ?? 0),
+            });
           }
           if (!streaming) continue;
           const bytes = new Uint8Array(carry.length + value.length);
           bytes.set(carry);
           bytes.set(value, carry.length);
-          const { cut } = wholeFrames(bytes);
+          const { cut, frames } = wholeFrames(bytes);
           carry = bytes.slice(cut);
           if (cut > 0) {
             const whole = bytes.subarray(0, cut);
-            streaming = stream.append(whole);
+            streaming = stream.append(whole, frames);
             if (streaming) analysis?.feed(whole);
             else analysis?.stop('streaming stopped');
           }
@@ -1185,7 +1337,7 @@ window.fetch = async function (
         blob = await new Response(response.body).blob();
       }
       if (debugEnabled() && analysis) {
-        lookAhead.push({ at: 'end', seconds: analysis.analysedSeconds() - (Date.now() - downloadStartedAt) / 1000 });
+        lookAhead.push({ at: 'end', seconds: analysis.framesFed() * analysis.frameSeconds() - (stream?.audio.currentTime ?? 0) });
       }
       if (messageId) cacheClip(messageId, blob);
       if (stream) {
@@ -1200,10 +1352,14 @@ window.fetch = async function (
       postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, {
         statusCode: response.status,
       });
+      const wallSeconds = firstByteAt !== null ? (lastByteAt - firstByteAt) / 1000 : 0;
       void reportPauses(requestId, blob, {
         contentLength,
         bytes: blob.size,
         downloadMs: Date.now() - downloadStartedAt,
+        firstByteMs: firstByteAt !== null ? firstByteAt - downloadStartedAt : null,
+        realtimeRatio:
+          analysis && wallSeconds > 0 ? (analysis.framesFed() * analysis.frameSeconds()) / wallSeconds : null,
         lookAhead,
         analysis,
       });
