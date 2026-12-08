@@ -339,43 +339,64 @@ function segmentSentences(
   return pieces;
 }
 
-// Sentence start times. Each sentence boundary is matched to a pause in the
-// audio, all at once (a best path, not greedily, so no sentence can take
-// another's pause): pauses near the text-proportional estimate, keeping the
-// pace between consecutive matches consistent with the text between them,
-// and preferring longer (sentence-like) pauses. A boundary with no fitting
-// pause keeps its estimate. Measured live: every boundary of a two-paragraph
-// reply landed on its 0.7-1.1 s sentence pause.
+// A sentence boundary's candidate time: a real pause (length > 0, its gap in
+// seconds) or the text-proportional estimate (length 0).
 interface PauseOption {
   time: number;
   length: number; // 0 when unmatched (the estimate)
 }
 
-function timeSentences(text: string, duration: number, pauses: number[][]): Sentence[] | null {
-  const sentences: Sentence[] = [];
+// Split a reply's text into sentence pieces (character offsets in the joined
+// text). Pure and cached per text: the streaming aligner re-runs on every
+// partial, and re-segmenting is the expensive part (Intl.Segmenter), so a
+// one-entry memo keyed by the exact text keeps repeated passes cheap (design A).
+let splitSentencesCache: { text: string; parts: { start: number; end: number }[] } | null = null;
+function splitSentences(text: string): { start: number; end: number }[] {
+  if (splitSentencesCache && splitSentencesCache.text === text) return splitSentencesCache.parts;
+  const parts: { start: number; end: number }[] = [];
   const segmenter = new Intl.Segmenter(undefined, { granularity: 'sentence' });
   let offset = 0;
   for (const paragraph of text.split('\n')) {
     for (const { segment, index } of segmentSentences(paragraph, segmenter)) {
-      if (segment.trim()) sentences.push({ start: offset + index, end: offset + index + segment.length, time: 0 });
+      if (segment.trim()) parts.push({ start: offset + index, end: offset + index + segment.length });
     }
     offset += paragraph.length + 1;
   }
-  if (sentences.length < 2) return null;
-  const weights = sentences.map((s) => speechWeight(text.slice(s.start, s.end)));
-  const total = weights.reduce((a, b) => a + b, 0);
-  const rate = duration / total;
-  if (!(rate >= SEEK_RATE_MIN && rate <= SEEK_RATE_MAX)) return null;
-  const before: number[] = []; // text weight before each sentence
-  weights.reduce((sum, weight) => (before.push(sum), sum + weight), 0);
-  const usable = pauses.filter(([start, end]) => end - start >= SEEK_PAUSE_MIN_S);
-  // Pause ends, ascending (pausePairs sorts by end), for a binary search
-  const ends = usable.map(([, end]) => end);
+  splitSentencesCache = { text, parts };
+  return parts;
+}
+
+// The best path of boundary times, matched to pauses all at once (not greedily,
+// so no sentence can take another's pause): pauses near the text-proportional
+// estimate, keeping the pace between consecutive matches consistent with the
+// text between them, and preferring longer (sentence-like) pauses. A boundary
+// with no fitting pause keeps its estimate.
+//
+// `before` is the cumulative text weight before each boundary. Boundary 0 is
+// pinned at `anchorTime` (0 for the whole-clip final path; the last frozen
+// boundary's time when the streaming aligner reruns a tail). Estimates and the
+// reach window are measured from that anchor, so a tail rerun lines up with the
+// frozen head. `analysedTo` bars matching a pause past the analysed audio
+// (Infinity for the final path). Returns the chosen option per boundary and the
+// resulting clamped times, or null if no path exists.
+function alignDetailed(
+  before: number[],
+  usable: number[][],
+  rate: number,
+  duration: number,
+  anchorTime = 0,
+  analysedTo = Infinity,
+): { times: number[]; chosen: PauseOption[] } | null {
+  // Pause ends, ascending (pausePairs sorts by end), for a binary search. Only
+  // pauses within the analysed audio can be matched while streaming (I3).
+  const inWindow = usable.filter(([, end]) => end <= analysedTo);
+  const ends = inWindow.map(([, end]) => end);
+  const base = before[0];
 
   const options: PauseOption[][] = before.map((weight, i) => {
-    const estimate = weight * rate;
-    if (i === 0) return [{ time: 0, length: 0 }];
-    const reach = Math.max(2.5, 0.15 * estimate);
+    const estimate = anchorTime + (weight - base) * rate;
+    if (i === 0) return [{ time: anchorTime, length: 0 }];
+    const reach = Math.max(2.5, 0.15 * (estimate - anchorTime));
     // The nearest 30 pauses within reach, so long replies stay quick. Binary
     // search for where the estimate sits, then walk outward taking the nearest
     // pauses first, instead of scanning and sorting every pause per sentence
@@ -395,7 +416,7 @@ function timeSentences(text: string, duration: number, pauses: number[][]): Sent
       const distRight = right < ends.length ? ends[right] - estimate : Infinity;
       if (Math.min(distLeft, distRight) > reach) break;
       const take = distLeft <= distRight ? left-- : right++;
-      const [start, end] = usable[take];
+      const [start, end] = inWindow[take];
       near.push({ time: end, length: end - start });
     }
     near.sort((a, b) => a.time - b.time);
@@ -427,18 +448,44 @@ function timeSentences(text: string, duration: number, pauses: number[][]): Sent
     chosen[i] = options[i][k];
     k = from[i][k];
   }
-  // Log only how many interior boundaries landed on a real pause (RT-91): a
-  // diagnostic, never a reason to refuse (see SEEK_SYMBOLIC_MAX).
-  const interior = sentences.length - 1;
-  const matched = chosen.reduce((n, option, i) => n + (i > 0 && option.length > 0 ? 1 : 0), 0);
-  debugLog('[ChatGPT Read Aloud Controller]: alignment matched', matched, 'of', interior, 'interior boundaries');
-  for (let i = 0; i < options.length; i++) {
-    const option = chosen[i];
-    // Matched: just before the voice resumes. Never at the very end (that
-    // would end the clip and close the player).
+  const times = chosen.map((option) => {
+    // Matched: just before the voice resumes. Never at the very end (that would
+    // end the clip and close the player).
     const time = option.length ? option.time - PHRASE_LEAD_IN_S : option.time;
-    sentences[i].time = Math.max(0, Math.min(time, duration - 0.5));
-  }
+    return Math.max(0, Math.min(time, duration - 0.5));
+  });
+  return { times, chosen };
+}
+
+// The pure DP core (design A): boundary times for the given sentence weights,
+// pauses and speaking rate. The final (whole-clip) path passes no anchor and no
+// analysed-audio bound, so it is byte-identical to the pre-refactor aligner.
+function align(
+  weights: number[],
+  pauses: number[][],
+  opts: { rate: number; duration: number; anchorTime?: number; analysedTo?: number },
+): number[] | null {
+  const before: number[] = []; // text weight before each sentence
+  weights.reduce((sum, weight) => (before.push(sum), sum + weight), 0);
+  const usable = pauses.filter(([start, end]) => end - start >= SEEK_PAUSE_MIN_S);
+  const result = alignDetailed(before, usable, opts.rate, opts.duration, opts.anchorTime ?? 0, opts.analysedTo ?? Infinity);
+  return result ? result.times : null;
+}
+
+// Sentence start times for the finished clip. Splits the text, gates the
+// speaking rate, then aligns against the pauses. Measured live: every boundary
+// of a two-paragraph reply landed on its 0.7-1.1 s sentence pause.
+function timeSentences(text: string, duration: number, pauses: number[][]): Sentence[] | null {
+  const parts = splitSentences(text);
+  if (parts.length < 2) return null;
+  const sentences: Sentence[] = parts.map((p) => ({ start: p.start, end: p.end, time: 0 }));
+  const weights = sentences.map((s) => speechWeight(text.slice(s.start, s.end)));
+  const total = weights.reduce((a, b) => a + b, 0);
+  const rate = duration / total;
+  if (!(rate >= SEEK_RATE_MIN && rate <= SEEK_RATE_MAX)) return null;
+  const times = align(weights, pauses, { rate, duration });
+  if (!times) return null;
+  times.forEach((time, i) => (sentences[i].time = time));
   return sentences;
 }
 
