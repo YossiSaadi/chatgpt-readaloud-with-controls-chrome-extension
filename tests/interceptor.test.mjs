@@ -600,6 +600,28 @@ test('after a clip completes, reports where the pauses in the speech are', async
   assert.ok(Math.abs(start - 1) < 0.02 && Math.abs(end - 1.4) < 0.02, `${start}-${end}`);
 });
 
+test('RT-91: a clip superseded before its decode is not analysed (no wasted decodeAudioData)', async () => {
+  let decodes = 0;
+  class CountingDecoder {
+    constructor() {}
+    async decodeAudioData() {
+      decodes++;
+      return { sampleRate: 8000, duration: 1, getChannelData: () => new Float32Array([0, 0, 0]) };
+    }
+  }
+  // No MediaSource: clips take the Blob path, so each reaches reportPauses with
+  // the decoder. Two read-alouds start back-to-back (the fetch wrapper sets
+  // latestRequestId synchronously), so the first is already superseded by the
+  // time its reportPauses runs — its decode must be skipped.
+  const app = loadInterceptor(async () => audioResponse(), { OfflineAudioContext: CountingDecoder });
+  const p1 = app.window.fetch(synthesizeUrl('m1'));
+  const p2 = app.window.fetch(synthesizeUrl('m2')); // supersedes m1 before any reportPauses runs
+  await Promise.all([p1, p2]);
+  for (let i = 0; i < 40 && decodes < 1; i++) await setImmediate();
+  for (let i = 0; i < 10; i++) await setImmediate(); // let any stray (superseded) decode land
+  assert.equal(decodes, 1, 'only the current clip is decoded; the superseded one is skipped');
+});
+
 test('without a decoder, an empty pause report is still sent (skips stay exactly 10 seconds)', async () => {
   const app = loadInterceptor(async () => audioResponse());
   await app.window.fetch(synthesizeUrl('m1'));

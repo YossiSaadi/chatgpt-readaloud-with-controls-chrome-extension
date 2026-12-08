@@ -778,6 +778,23 @@ test('a streaming clip binds as soon as it plays; seek and download unlock when 
   assert.notEqual(app.$('.download-button').getAttribute('aria-disabled'), 'true');
 });
 
+test('RT-77: skip and speed controls are usable while a fresh clip is still streaming', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await streamClip(app); // bound while streaming; duration not final
+  const ui = app.player();
+  assert.ok(ui.classList.contains('visible') && !ui.classList.contains('disabled'), 'player is live while streaming');
+  // These act on currentTime/playbackRate, not the final duration, so they must
+  // neither look disabled (no-duration) nor be inert during streaming (RT-77).
+  assert.ok(!app.$('.skip-backward').classList.contains('no-duration'), 'skip-backward enabled while streaming');
+  assert.ok(!app.$('.skip-forward').classList.contains('no-duration'), 'skip-forward enabled while streaming');
+  assert.ok(!app.$('.speed-selector').classList.contains('no-duration'), 'speed enabled while streaming');
+  // And they really act: a backward skip moves the playhead on the buffered timeline
+  audio.currentTime = 20;
+  assert.equal(await app.command('rewind'), true, 'rewind claims the command while streaming');
+  assert.equal(audio.currentTime, 10, 'skip-backward works during streaming');
+});
+
 test('the player folds to mini 1.5s after it is left alone, and unfolds on hover', async (t) => {
   const app = await loadPlayer();
   t.after(app.close);
@@ -879,6 +896,58 @@ test('a keyboard user idle on the play button still folds (play stays visible)',
   ui.dispatchEvent(new app.window.Event('pointerleave'));
   await tick(1700);
   assert.ok(ui.classList.contains('mini'), 'folds with only play focused');
+});
+
+test('RT-76: a cancelled pointer gesture (pointercancel) clears the drag flag so the pill can fold again', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.loadClip();
+  const ui = app.player();
+  // The user presses on the pill (a potential drag), then the gesture is
+  // cancelled by the browser (touch interrupted): only pointercancel fires,
+  // never pointerup.
+  ui.dispatchEvent(new app.window.MouseEvent('pointerdown', { bubbles: true }));
+  app.window.dispatchEvent(new app.window.Event('pointercancel'));
+  ui.dispatchEvent(new app.window.Event('pointerleave')); // schedule a fold
+  await tick(1700);
+  assert.ok(ui.classList.contains('mini'), 'the pill folds after the gesture is cancelled (flag not stuck)');
+});
+
+test('RT-76: folding with a mouse-focused control returns focus to play instead of losing it', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.loadClip();
+  const ui = app.player();
+  await tick(150); // let the open-focus settle on play first
+  // A mouse user (pointer modality) then leaves focus on a collapsible control
+  app.window.document.dispatchEvent(new app.window.MouseEvent('pointerdown', { bubbles: true }));
+  const follow = app.$('.follow-button');
+  follow.focus();
+  assert.equal(app.window.document.activeElement, follow, 'focus starts on a collapsible control');
+  ui.dispatchEvent(new app.window.Event('pointerleave'));
+  await tick(1700);
+  assert.ok(ui.classList.contains('mini'), 'the pill folds (mouse modality, not keyboard-on-control)');
+  assert.equal(
+    app.window.document.activeElement,
+    app.$('.play-pause-button'),
+    'focus moved to the play button before the control went inert, not lost',
+  );
+});
+
+test('RT-76: a replay is not spuriously paused at its start; a pause during load is still honoured', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  // A replay the user did not pause: the element is already playing when it
+  // binds, and bindCompletedAudio must not pause it (no brief pause at start).
+  const audio = await app.loadClip('ra-1');
+  assert.equal(audio.paused, false, 'a replay plays through without a spurious pause');
+
+  // A fresh clip the user pauses while it loads: the pause is honoured on bind.
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-2', { fromClick: true });
+  assert.equal(await app.command('play-pause'), true, 'the loading clip claims the pause');
+  const audio2 = app.addAudio('ra-2');
+  await app.send('SYNTHESIZE_REQUEST_COMPLETED', 'ra-2');
+  assert.equal(audio2.paused, true, 'the explicit pause is applied when the clip binds');
 });
 
 test('a pending open-focus cannot act after the player closes', async (t) => {
@@ -1187,7 +1256,86 @@ test('a plain click in the reply does not seek', async (t) => {
   assert.equal(audio.currentTime, 1);
 });
 
-test('no text seeking for replies read too differently from their text (code, tables, math) or with a mismatched length', async (t) => {
+// timeSentences / speechWeight are module-scope helpers; the script is eval'd
+// in global (non-module) scope, so they are reachable on window for unit tests.
+function sentenceSplitter(app) {
+  return (text) => {
+    // A duration that keeps the speaking rate inside the seek band, so the map
+    // is built rather than refused: timeSentences only splits when it builds.
+    const duration = 0.08 * app.window.speechWeight(text);
+    const sentences = app.window.timeSentences(text, duration, []);
+    // timeSentences returns a jsdom-realm array; copy into this realm so
+    // deepEqual compares by contents, not cross-realm prototype.
+    return sentences && Array.from(sentences, (s) => text.slice(s.start, s.end).trim());
+  };
+}
+
+test('RT-78 sentence splitting (English): titles, decimals, versions, ellipses, emoji and lists match how it is read', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const split = sentenceSplitter(app);
+  assert.deepEqual(
+    split('Ask Mr. Smith and Dr. Lee. They know.'),
+    ['Ask Mr. Smith and Dr. Lee.', 'They know.'],
+    'a title keeps its name in the same sentence',
+  );
+  assert.deepEqual(
+    split('Pi is about 3.14 here. Good enough.'),
+    ['Pi is about 3.14 here.', 'Good enough.'],
+    'a decimal is not a sentence boundary',
+  );
+  assert.deepEqual(
+    split('We shipped version 1.7.0 today. It is stable.'),
+    ['We shipped version 1.7.0 today.', 'It is stable.'],
+    'a version number is not a sentence boundary',
+  );
+  assert.deepEqual(
+    split('Well... i am not sure. Maybe later.'),
+    ['Well... i am not sure.', 'Maybe later.'],
+    'an ellipsis trailing into a lower-case word is not a boundary',
+  );
+  assert.deepEqual(
+    split('Use the search API, e.g. the fast one. It helps a lot.'),
+    ['Use the search API, e.g. the fast one.', 'It helps a lot.'],
+    'e.g. stays inside its own clause (segmenter), splitting at the real end',
+  );
+  assert.deepEqual(
+    split('That is, i.e. the second one. Done now please.'),
+    ['That is, i.e. the second one.', 'Done now please.'],
+    'i.e. stays inside its own clause',
+  );
+  assert.deepEqual(
+    split('Add milk, sugar, etc. Then stir it well.'),
+    ['Add milk, sugar, etc.', 'Then stir it well.'],
+    'etc. still ends its sentence when a new one follows (not over-merged)',
+  );
+  assert.deepEqual(
+    split('Cats vs. dogs is a classic debate. Pick one now.'),
+    ['Cats vs. dogs is a classic debate.', 'Pick one now.'],
+    'vs. stays inside its clause',
+  );
+  assert.deepEqual(
+    split('I love it 😍 really. Try it 🚀 right now.'),
+    ['I love it 😍 really.', 'Try it 🚀 right now.'],
+    'emoji do not corrupt the sentence offsets',
+  );
+  assert.deepEqual(
+    split('First do this\nThen do that\nAnd finally this step'),
+    ['First do this', 'Then do that', 'And finally this step'],
+    'list items without terminal punctuation are separate sentences (block split)',
+  );
+});
+
+test('RT-78 sentence splitting is language-aware for a non-Latin script (Japanese)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const text = '猫が好きです。犬も好きです。';
+  const duration = 0.08 * app.window.speechWeight(text);
+  const sentences = Array.from(app.window.timeSentences(text, duration, []), (s) => text.slice(s.start, s.end));
+  assert.deepEqual(sentences, ['猫が好きです。', '犬も好きです。'], 'splits on 。 with no false merge');
+});
+
+test('no text seeking for replies read too differently from their text (code, tables, math) or with a mismatched length', async () => {
   for (const [html, duration] of [
     // (durations that fit the text, so only the exclusion can turn it off)
     ['<p>Here is code. It runs fast.</p><pre>x = 1</pre>', 3],
@@ -1840,6 +1988,49 @@ test('RT-84: the Follow button shows the active state when a map exists, and off
   assert.equal(follow.getAttribute('aria-pressed'), 'false');
 });
 
+test('1.8.0 Follow-icon contrast: the dimmed loading/unavailable icon clears 3:1 on a light page', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const css = [...app.window.document.querySelectorAll('style')].map((s) => s.textContent).join('\n');
+  const rule = (selector) =>
+    css.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+
+  // The icon's backdrop is the pill tint composited over ChatGPT's white theme
+  // (the worst case; a dark page only makes the light icon brighter).
+  const pill = rule('#custom-chatgpt-audio-player').match(/background:\s*rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/);
+  assert.ok(pill, 'the pill has a translucent tint over the page');
+  const pA = parseFloat(pill[4]);
+  const bg = [1, 2, 3].map((i) => pA * Number(pill[i]) + (1 - pA) * 255);
+
+  // The shared dim applied to the loading/unavailable icon
+  const dim = parseFloat(
+    rule("#custom-chatgpt-audio-player .follow-button[data-state='unavailable'] svg").match(/opacity:\s*([\d.]+)/)[1],
+  );
+  const color = (selector) => {
+    const [, r, g, b] = rule(selector).match(/#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})/i);
+    return [r, g, b].map((h) => parseInt(h, 16));
+  };
+  const lin = (c) => ((c /= 255), c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4));
+  const lum = ([r, g, b]) => 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b);
+  const ratio = (a, b) => {
+    const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+    return (hi + 0.05) / (lo + 0.05);
+  };
+  // The icon is stroked in the button's colour at `dim` opacity over the pill
+  const iconOn = (sel) => {
+    const c = color(sel);
+    return c.map((v, i) => dim * v + (1 - dim) * bg[i]);
+  };
+
+  const loading = ratio(iconOn("#custom-chatgpt-audio-player .follow-button[data-state='loading']"), bg);
+  const unavailable = ratio(iconOn("#custom-chatgpt-audio-player .follow-button[data-state='unavailable']"), bg);
+  assert.ok(loading >= 3, `loading icon ${loading.toFixed(2)}:1 must clear 3:1`);
+  assert.ok(unavailable >= 3, `unavailable icon ${unavailable.toFixed(2)}:1 must clear 3:1`);
+  // States stay distinguishable: active is undimmed, so it is brighter than both
+  const active = ratio(color("#custom-chatgpt-audio-player .follow-button[data-state='active']"), bg);
+  assert.ok(active > loading && active > unavailable, 'active (undimmed) still reads brighter than the dimmed states');
+});
+
 test('RT-72: the one-time coach mark shows the first time Follow along is available, then not again', async (t) => {
   const app = await loadPlayer();
   t.after(app.close);
@@ -1867,6 +2058,29 @@ test('RT-72: the one-time coach mark shows the first time Follow along is availa
   assert.notEqual(tip.textContent, 'New: the sentence being read is highlighted and the page scrolls to follow it as you listen.', 'no coach the second time');
   assert.match(tip.textContent, /click a sentence to play from there/, 'the seek tip shows as soon as the map is available');
   assert.equal(tip.querySelector('kbd')?.textContent, 'Alt');
+});
+
+test('1.8.0 stale coach: holdTip is reset per clip, so a clip after an early close is not frozen on the coach line', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const coach = 'New: the sentence being read is highlighted and the page scrolls to follow it as you listen.';
+  const { button } = addReply(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  button.click();
+  await app.loadClip('ra-1', { duration: 4 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[1.9, 2.3]] });
+  assert.equal(app.$('.tip').textContent, coach, 'the one-time coach shows on the first clip (holdTip set)');
+
+  // Close within one tip rotation: rotateTip (6s) never fires, so holdTip is
+  // only cleared if the next clip's reset clears it.
+  app.$('.close-button').click();
+
+  // A fresh clip: the coach is already spent, so the seek tip should render.
+  button.click();
+  await app.loadClip('ra-2', { duration: 4 });
+  await app.send('PAUSES', 'ra-2', { pauses: [[1.9, 2.3]] });
+  const tip = app.$('.tip');
+  assert.notEqual(tip.textContent, coach, 'the next clip is not stuck on the stale coach line');
+  assert.match(tip.textContent, /click a sentence to play from there/, 'the seek tip renders, proving holdTip was cleared');
 });
 
 test('RT-75: an Alt chord (Alt+Shift+J) does not preview', async (t) => {
@@ -1937,7 +2151,7 @@ test('RT-91: the alignment match ratio no longer refuses a map (log-only gate)',
   assert.notEqual(audio.currentTime, 5, 'a sparse-pause reply still gets a map');
 });
 
-test('RT-91: a number/URL-heavy reply is refused by text, ordinary prose keeps its map', async (t) => {
+test('RT-91: a number/URL-heavy reply is refused by text, ordinary prose keeps its map', async () => {
   for (const [html, target, expectSeek] of [
     ['<p>Tea began in ancient China. It spread west much later.</p>', 'spread', true],
     ['<p>See https://example.com/a/b/c now. Totals 12345 67890 24680 13579 here.</p>', 'Totals', false],
@@ -2232,7 +2446,7 @@ function scrollable(app, html) {
   Object.defineProperty(scroller, 'scrollHeight', { configurable: true, get: () => state.scrollHeight });
   Object.defineProperty(scroller, 'clientHeight', { configurable: true, get: () => state.clientHeight });
   let topPos = 0;
-  Object.defineProperty(scroller, 'scrollTop', { configurable: true, get: () => topPos, set: (v) => (topPos = v) });
+  Object.defineProperty(scroller, 'scrollTop', { configurable: true, get: () => topPos, set: (v) => { topPos = v; } });
   scroller.getBoundingClientRect = () => ({ top: 0, bottom: state.clientHeight, left: 0, right: 800, width: 800, height: state.clientHeight });
   const scrolls = []; // our follow scrollBy calls
   const scrollTos = []; // cancel scrollTo calls
@@ -2469,6 +2683,29 @@ test('a scrollbar-drag scroll event (not ours) suspends and holds when off scree
   s.scroller.dispatchEvent(new app.window.Event('scroll')); // a user scrollbar drag
   await tick(150);
   assert.ok(app.shown('.back-to-reading'), 'the scroll-event path suspended, then held off screen');
+});
+
+test('1.7.0 P3: a scroll off our in-flight path holds following; one on it is still treated as ours', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  // Keep our follow scroll "in flight": record the scrollBy but fire no
+  // scroll/scrollend, so autoScrolling stays true for the checks below.
+  s.scroller.scrollBy = (o) => s.scrolls.push({ ...o });
+  await follow(app, s, NUDGE); // below the band -> one follow scroll, now in flight
+  assert.ok(s.scrolls.length > 0, 'a follow scroll is in flight');
+  const target = s.scrolls[0].top; // our expected destination (from 0)
+
+  // A scroll event that lands on our own path is ignored (our animation).
+  s.scroller.scrollTop = target;
+  s.scroller.dispatchEvent(new app.window.Event('scroll'));
+  assert.equal(s.scrollTos.length, 0, 'a scroll on our expected path is treated as ours');
+
+  // The page (or the user) jumps the view somewhere our animation never would:
+  // that counts as theirs, so following holds (cancelAutoScroll runs).
+  s.scroller.scrollTop = target + 400;
+  s.scroller.dispatchEvent(new app.window.Event('scroll'));
+  assert.ok(s.scrollTos.length > 0, 'an unexpected jump during our flight holds following');
 });
 
 test('scroll keys suspend from the page but not from the player, composer or sidebar (RT fix 7)', async (t) => {

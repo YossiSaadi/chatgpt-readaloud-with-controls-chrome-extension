@@ -429,6 +429,10 @@ function findPauses(samples: Float32Array, rate: number): number[][] {
 }
 
 async function reportPauses(requestId: string, blob: Blob): Promise<void> {
+  // A superseded clip's pauses are never used (the player reset for the newer
+  // one and the report below is dropped anyway), so skip the whole-clip decode
+  // rather than spend it on a clip that is no longer current (RT-91).
+  if (requestId !== latestRequestId) return;
   // Always report once, even when there are no pauses: an empty list tells the
   // player "pauses are known, there just aren't any" so the Follow button stops
   // waiting on "loading" (RT-84). Skips then move exactly 10 seconds.
@@ -438,7 +442,11 @@ async function reportPauses(requestId: string, blob: Blob): Promise<void> {
     if (cached) {
       pauses = cached;
     } else if (typeof OfflineAudioContext !== 'undefined') {
-      const decoded = await new OfflineAudioContext(1, 1, PAUSE_SAMPLE_RATE).decodeAudioData(await blob.arrayBuffer());
+      const buffer = await blob.arrayBuffer();
+      // A newer read-aloud can start while we read the blob: don't burn a
+      // decodeAudioData on a clip that just became stale (RT-91).
+      if (requestId !== latestRequestId) return;
+      const decoded = await new OfflineAudioContext(1, 1, PAUSE_SAMPLE_RATE).decodeAudioData(buffer);
       pauses = findPauses(decoded.getChannelData(0), decoded.sampleRate);
       pausesByClip.set(blob, pauses);
     }
