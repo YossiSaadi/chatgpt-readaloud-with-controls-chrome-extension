@@ -277,19 +277,25 @@ test('flag on: a text change mid-stream resets the aligner (I6)', async (t) => {
   audio.currentTime = plan.trueTime[2] + 0.2;
   await tick(150);
   assert.ok(app.highlight()?.startsWith('Then a third sentence'), 'highlighted the old text');
-  // ChatGPT rewrites the reply's text (the same clip keeps streaming, so the
-  // pauses are unchanged). The aligner must re-split the new text (I6): the old
-  // sentence offsets must never keep highlighting the new text's nodes.
-  reply.holder.innerHTML = '<p>A short new reply. With two clauses only.</p>';
+  // ChatGPT rewrites the reply with text of SIMILAR length but DIFFERENT
+  // sentence boundaries (the same clip keeps streaming, so the pauses are
+  // unchanged). The aligner must re-split the new text (I6): applying the old
+  // sentence offsets would slice the new text mid-sentence. So whatever is
+  // highlighted must be one WHOLE new sentence (or nothing, while re-acquiring)
+  // — never a stale cross-boundary slice.
+  const NEW =
+    'Rivers carve deep valleys over countless slow millennia of patient flow. A single falling drop seems utterly powerless against the solid ancient stone it meets. Yet together the drops move whole mountains grain by patient grain. Floods now and then reshape the banks in a single roaring afternoon. In the very end the wide sea gathers every river into one body.';
+  reply.holder.innerHTML = `<p>${NEW}</p>`;
+  const newSentences = app.planFrom(NEW).sentences.map((s) => s.trim());
   await tick(250); // let the poll notice and reset
-  await app.partial(plan.trueTime[5] + 0.4, plan.pauses.slice(0, 5));
+  await app.partial(plan.trueTime[6] + 0.5, plan.pauses); // same audio: re-align the new text to the same pauses
   audio.currentTime = plan.trueTime[3] + 0.2;
   await tick(200);
-  // Whatever (if anything) is highlighted belongs to the NEW text, never a
-  // stale slice of the old one.
-  const hl = app.highlight();
-  if (hl) assert.ok('A short new reply. With two clauses only.'.includes(hl.trim()), `highlight is new-text content: ${hl}`);
-  assert.ok(!(hl || '').startsWith('Then a third sentence'), 'the stale old alignment is gone');
+  const hl = (app.highlight() || '').trim();
+  assert.ok(!hl.startsWith('Then a third sentence'), 'the stale old alignment is gone');
+  // If anything is highlighted it is exactly one whole NEW sentence — only
+  // possible if the aligner re-split the new text (old offsets could not).
+  if (hl) assert.ok(newSentences.includes(hl), `highlight is one whole new sentence: ${JSON.stringify(hl)}`);
 });
 
 test('flag on: a clip that completes while still acquiring gets today’s offline map', async (t) => {
@@ -476,4 +482,43 @@ test('flag on: reconcile holds the shown sentence when the final map lands behin
   assert.ok(!(app.highlight() || '').startsWith('The fourth sentence'), `seek released the hold: ${app.highlight()}`);
   void holder;
   void at;
+});
+
+test('flag on: Next clamps its seek to the buffered end − 0.25, like Alt+click (item 5)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { button } = app.addReply(`<p>${PARAGRAPH}</p>`);
+  button.click();
+  // Buffered lags the decoder: analysed to ~sentence 5, but only ~4.2 s buffered.
+  const audio = await app.streamClip('ra-1', { bufferedEnd: 4.2 });
+  audio.duration = Infinity;
+  const plan = app.planFrom(PARAGRAPH);
+  await app.partial(plan.trueTime[5] + 0.4, plan.pauses.slice(0, 5));
+  audio.currentTime = plan.trueTime[1] + 0.05; // just before sentence 2 (~4.3 s), past the buffered end
+  await tick(150);
+  app.window.navigator.mediaSession.handlers.nexttrack(); // media Next => step by sentence
+  assert.ok(audio.currentTime <= 4.2 - 0.25 + 1e-9, `Next clamped into the buffered range: ${audio.currentTime}`);
+  assert.ok(Number.isFinite(audio.currentTime) && audio.currentTime > 0, 'finite, forward');
+});
+
+test('flag on: Alt+click while still acquiring says "getting in sync", not "that part hasn’t loaded"', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { button, holder, at } = app.addReply(`<p>${PARAGRAPH}</p>`);
+  button.click();
+  const audio = await app.streamClip();
+  const plan = app.planFrom(PARAGRAPH);
+  // One boundary analysed: still acquiring (nothing decided or analysed yet).
+  await app.partial(plan.trueTime[1] + 0.3, plan.pauses.slice(0, 1));
+  audio.currentTime = 0.1;
+  await tick(150);
+  assert.equal(app.followState(), 'loading', 'still acquiring');
+  const p = holder.querySelector('p').firstChild;
+  at(p, p.data.indexOf('Then a third') + 1);
+  app.altClick(holder.querySelector('p'));
+  const status = app.$('#chatgpt-ra-playback-status')?.textContent || '';
+  // The audio IS loaded — it just is not aligned yet — so say "getting in sync".
+  assert.match(status, /sync/i, `getting-in-sync message while acquiring: ${JSON.stringify(status)}`);
+  assert.doesNotMatch(status, /loaded yet/i, 'not the "hasn’t loaded yet" message');
+  assert.equal(audio.currentTime, 0.1, 'no seek while acquiring');
 });

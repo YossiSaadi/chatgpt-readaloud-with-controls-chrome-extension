@@ -322,9 +322,8 @@ test('lost: a clip whose pauses stop fitting the text goes quiet mid-stream', (t
   t.after(app.close);
   const weights = equalWeights(14);
   // Pauses that lurch a full second early/late every sentence: the DP can match
-  // too few of them to stay confident (the lost gate trips). (The separate pace-
-  // error arm of the gate is defensive — see the aligner comment — and the DP's
-  // estimate fallback pre-empts it before a >40%-off pause is ever committed.)
+  // too few of them to stay confident, so the match-count arm of the lost gate
+  // trips. (The separate pace-error arm is exercised by the next test.)
   const pace = 0.08;
   const pauses = [];
   for (let i = 1; i < weights.length; i++) {
@@ -336,6 +335,27 @@ test('lost: a clip whose pauses stop fitting the text goes quiet mid-stream', (t
   const a = app.window.makeStreamAligner(weights);
   playThrough(a, pauses, 14 * 25 * pace + 1, { lookahead: 2 });
   assert.equal(a.status, 'lost', 'an alignment it cannot keep confident goes quiet');
+});
+
+test('lost: the median pace-error arm trips (boundaries still match, but off-pace)', (t) => {
+  const app = loadModule();
+  t.after(app.close);
+  const weights = equalWeights(14);
+  const pace = 0.08;
+  const expected = 25 * pace; // 2.0 s between equal-weight boundaries
+  // Long (1 s) pauses, so every boundary locks (pause >= 0.45 s), but the gaps
+  // alternate 0.55x and 1.45x of expected: each is matched, so the match-count
+  // arm stays satisfied, yet the median pace error (~45%) exceeds 40% — the
+  // pace arm must trip.
+  let time = 0;
+  const pauses = [];
+  for (let i = 1; i < weights.length; i++) {
+    time += (i % 2 ? 0.55 : 1.45) * expected;
+    pauses.push([time - 1 + 0.05, time + 0.05]);
+  }
+  const a = app.window.makeStreamAligner(weights);
+  playThrough(a, pauses, time + 1, { lookahead: 2 });
+  assert.equal(a.status, 'lost', 'off-pace-but-matched boundaries trip the pace arm');
 });
 
 test('noisy data, real playhead, look-ahead 2 s: frozen boundaries are close and never move backward', (t) => {

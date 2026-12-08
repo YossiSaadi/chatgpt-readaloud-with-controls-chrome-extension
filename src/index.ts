@@ -540,8 +540,8 @@ const STREAM_LOST_MIN_MATCHED = 3;
 const STREAM_LOST_PACE_ERROR = 0.4;
 // Tracking refreshes the pace from the last few matched boundaries.
 const STREAM_PACE_SAMPLE = 8;
-// Cap the boundaries considered per acquisition pass, so a very long reply does
-// not run an unbounded DP each partial (the window slides forward with the audio).
+// Cap the boundaries scored per acquisition pass (the first N), so a very long
+// reply does not run an unbounded DP while hunting for the pace.
 const STREAM_ACQUIRE_WINDOW = 24;
 // Reconcile (design E): if the final map lands the playhead in an earlier
 // sentence than the streaming map was showing, keep showing the streaming one
@@ -650,9 +650,10 @@ class StreamAligner {
       const rate =
         STREAM_RATE_LO *
         Math.pow(STREAM_RATE_HI / STREAM_RATE_LO, c / (STREAM_RATE_CANDIDATES - 1));
-      // Boundaries whose estimate falls inside the analysed audio, capped so a
-      // long reply's acquisition stays bounded (the window slides forward as
-      // more audio is analysed).
+      // Boundaries whose estimate falls inside the analysed audio, capped at the
+      // first STREAM_ACQUIRE_WINDOW so a long reply's acquisition stays bounded.
+      // (This scores the opening boundaries; it does not slide — acquisition is a
+      // one-off, and tracking takes over with the full tail once a pace locks.)
       let m = 0;
       for (let i = 1; i < this.n; i++) if (this.before[i] * rate <= analysedTo) m = i;
       m = Math.min(m, STREAM_ACQUIRE_WINDOW);
@@ -2981,17 +2982,11 @@ class ChatGPTReadAloudController {
         // reached it yet (design item 1). A part past the analysed frontier is
         // not — never seek there and never queue the jump, just say so (F, I3).
         if (sentence.analysed === false) {
-          this.announceNotLoaded();
+          this.announceNoSeek();
           return;
         }
-        // Clamp the seek to inside the analysed audio while streaming (I3): the
-        // decoded end, less a small margin, so a seek never lands past it.
-        let target = sentence.time;
-        if (isStreaming(audio)) {
-          const buffered = audio.buffered;
-          const end = buffered && buffered.length ? buffered.end(buffered.length - 1) : this.lastPartialTo;
-          if (end > 0) target = Math.min(target, end - 0.25);
-        }
+        // Clamp the seek to inside the analysed audio while streaming (I3).
+        const target = this.clampSeekToBuffered(audio, sentence.time);
         if (!Number.isFinite(target)) return; // never seek to a non-finite time
         audio.currentTime = Math.max(0, target);
         if (audio.paused) void audio.play().catch(() => {});
@@ -3003,10 +2998,26 @@ class ChatGPTReadAloudController {
     );
   }
 
-  // Alt+click (or Next) landed on a part of a streaming clip that has not been
-  // analysed yet: a one-line tip and a screen-reader status, no seek (design F).
-  private announceNotLoaded(): void {
-    const msg = t('pFollowNotYetLoaded', "That part hasn't loaded yet");
+  // Clamp a streaming seek to inside the analysed/decoded audio (I3): the
+  // buffered end less a small margin, so a seek never lands past it. Outside a
+  // streaming clip the target is returned unchanged.
+  private clampSeekToBuffered(audio: HTMLAudioElement, target: number): number {
+    if (!isStreaming(audio)) return target;
+    const buffered = audio.buffered;
+    const end = buffered && buffered.length ? buffered.end(buffered.length - 1) : this.lastPartialTo;
+    return end > 0 ? Math.min(target, end - 0.25) : target;
+  }
+
+  // Alt+click (or Next) could not go to a sentence. While the aligner is still
+  // getting in sync (acquiring or lost), the audio IS loaded — the part just
+  // is not aligned yet — so say "getting in sync"; only once tracking does a
+  // target past the analysed frontier mean "that part hasn't loaded yet" (F).
+  private announceNoSeek(): void {
+    const streaming = !!this.audioPlayer && isStreaming(this.audioPlayer) && streamFollowEnabled();
+    const syncing = streaming && this.followState() !== 'active'; // acquiring or lost
+    const msg = syncing
+      ? t('pFollowSyncing', 'Getting in sync with the voice')
+      : t('pFollowNotYetLoaded', "That part hasn't loaded yet");
     this.announce(msg);
     const tip = this.playerUI?.querySelector('.tip') as HTMLElement | null;
     if (tip && !this.holdTip) this.writeTip(tip, [], msg);
@@ -6198,7 +6209,7 @@ class ChatGPTReadAloudController {
         // Nothing analysed ahead. If later ones are merely past the streaming
         // frontier, say so; otherwise we are in the last sentence.
         if (this.streamAligner && isStreaming(audio) && sentences.some((s) => s.analysed === false)) {
-          this.announceNotLoaded();
+          this.announceNoSeek();
         }
         return;
       }
@@ -6214,8 +6225,11 @@ class ChatGPTReadAloudController {
       this.lastPreviousPressAt = wall;
       target = sentences[doublePress && current > 0 ? current - 1 : current].time;
     }
-    audio.currentTime = target;
-    this.currentState.currentTime = target;
+    // Clamp to inside the analysed/buffered audio while streaming, like Alt+click (I3).
+    target = this.clampSeekToBuffered(audio, target);
+    if (!Number.isFinite(target)) return;
+    audio.currentTime = Math.max(0, target);
+    this.currentState.currentTime = audio.currentTime;
     this.updateProgress();
     this.updateTimeDisplay();
     this.reflectStream(); // lock through the target so the highlight lands on it

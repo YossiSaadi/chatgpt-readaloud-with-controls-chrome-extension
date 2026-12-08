@@ -37,6 +37,7 @@ const files = readdirSync(dir).filter((f) => f.endsWith('.json')).sort();
 
 const GATE_WITHIN = 0.95;
 const PACE_LOCK_TOLERANCE = 0.15;
+const GATE_WRONG_SHARE = 0.03; // at most this share of playback time on the wrong sentence
 const DT = 0.25; // playback step (s)
 
 function weightsOf(text) {
@@ -98,8 +99,14 @@ function replay(fixture, lookahead) {
   }
   // A run that never acquired (froze nothing) scores 0%, not 100% — it fails.
   const pctWithin = frozen ? within / frozen : 0;
+  const wrongShare = steps ? wrongSteps / steps : 0;
   const m = aligner.metrics();
-  const pass = frozen > 0 && pctWithin >= GATE_WITHIN && backwardMoves === 0 && badPaceLocks === 0;
+  const pass =
+    frozen > 0 &&
+    pctWithin >= GATE_WITHIN &&
+    backwardMoves === 0 &&
+    badPaceLocks === 0 &&
+    wrongShare <= GATE_WRONG_SHARE;
   return {
     frozen,
     interior: times.length - 1,
@@ -108,7 +115,7 @@ function replay(fixture, lookahead) {
     badPaceLocks,
     early,
     late,
-    wrongShare: steps ? wrongSteps / steps : 0,
+    wrongShare,
     missingShare: steps ? missingSteps / steps : 0,
     firstHighlightAt,
     status: m.status,
@@ -143,7 +150,10 @@ if (asJson) {
       `| ${r.fixture} | ${r.lookahead}s | ${r.frozen}/${r.interior} | ${pct(r.pctWithin)} | ${r.backwardMoves} | ${r.badPaceLocks} | ${r.early}/${r.late} | ${pct(r.wrongShare)} | ${pct(r.missingShare)} | ${r.pass ? 'PASS' : 'FAIL'} |`,
     );
   }
-  console.log(`\n${allPass ? 'ALL FIXTURES PASS' : 'SOME FIXTURES FAILED'} the gate (>=95% within 0.5s, 0 backward moves, 0 pace locks >15%).`);
+  console.log(
+    `\n${allPass ? 'ALL FIXTURES PASS' : 'SOME FIXTURES FAILED'} the gate ` +
+      `(>=95% within 0.5s, 0 backward moves, 0 pace locks >15%, <=${(GATE_WRONG_SHARE * 100).toFixed(0)}% wrong-highlight time).`,
+  );
   console.log(
     'Columns: early/late = frozen boundaries that landed before/after the finished map;\n' +
       'wrong = share of playback time the highlighted sentence differed from the finished map;\n' +
