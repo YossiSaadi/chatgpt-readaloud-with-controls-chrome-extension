@@ -9,7 +9,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/interceptor.ts', im
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;
 
-function loadInterceptor(fetch, { MediaSource, OfflineAudioContext } = {}) {
+function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder, EncodedAudioChunk, clock = { now: 0 } } = {}) {
   const messages = [];
   const elements = [];
   const blobs = [];
@@ -60,12 +60,11 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext } = {}) {
     constructor() { this.id = ''; this.tagName = 'AUDIO'; this.srcObject = null; }
     play() { titlesAtPlay.push(mediaSession.metadata?.title ?? null); return Promise.resolve(); }
   }
-  const clock = { now: 0 };
   const warnings = [];
   vm.runInNewContext(code, {
-    window, document, URL: TestURL, Response, Request, AbortController, DOMException, Uint8Array, Float32Array, Blob, atob, exports: {}, MediaSource, OfflineAudioContext,
+    window, document, URL: TestURL, Response, Request, AbortController, DOMException, Uint8Array, Int16Array, Float32Array, Blob, atob, exports: {}, MediaSource, OfflineAudioContext, AudioDecoder, EncodedAudioChunk,
     localStorage: { getItem: () => null },
-    console: { warn: (message) => warnings.push(message), log: () => {} }, setTimeout,
+    console: { warn: (message) => warnings.push(message), log: () => {} }, setTimeout, clearTimeout,
     HTMLMediaElement: TestMediaElement, Date: { now: () => clock.now },
     navigator: { mediaSession },
     MediaMetadata: class { constructor(init) { this.title = init.title; } },
@@ -110,10 +109,11 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext } = {}) {
 const audioResponse = () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/aac' } });
 const synthesizeUrl = (messageId) => `/backend-api/synthesize?message_id=${messageId}&format=aac`;
 const types = (messages) => messages.map((message) => message.type);
-// Messages other than PAUSES: the interceptor now always reports pauses once
-// per completed clip (empty when it has none), so protocol-sequence and count
-// assertions look past it (RT-84).
-const settled = (app) => app.messages.filter((message) => message.type !== 'PAUSES');
+// Messages other than the pause reports: the interceptor now always reports
+// pauses once per completed clip (empty when it has none), and may post
+// PAUSES_PARTIAL while a fresh clip streams, so protocol-sequence and count
+// assertions look past both (RT-84, live analysis).
+const settled = (app) => app.messages.filter((message) => message.type !== 'PAUSES' && message.type !== 'PAUSES_PARTIAL');
 
 test('finishes downloading audio before the caller can finish playback and abort its request', async () => {
   const abort = new AbortController();
@@ -431,13 +431,33 @@ test('a click on neither a button nor a menu item disarms replay', async () => {
   assert.equal(app.messages.length, 0);
 });
 
-// A fake MediaSource that records what is appended (Chrome's real one was
-// exercised with real ChatGPT audio in a browser)
-function fakeMediaSource({ failAppend = false } = {}) {
+// Count whole ADTS frames in a buffer (mirrors the interceptor's wholeFrames),
+// so the fake SourceBuffer's `buffered` can grow the way a real one does.
+function countFrames(bytes) {
+  let at = 0, n = 0;
+  while (at + 7 <= bytes.length && bytes[at] === 0xff && (bytes[at + 1] & 0xf6) === 0xf0) {
+    const length = ((bytes[at + 3] & 0x03) << 11) | (bytes[at + 4] << 3) | (bytes[at + 5] >> 5);
+    if (length < 7 || at + length > bytes.length) break;
+    at += length; n++;
+  }
+  return n;
+}
+
+// A fake MediaSource that records what is appended and exposes a `buffered`
+// range reflecting the whole frames parsed so far (Chrome's real one was
+// exercised in the real-browser lane, scripts/browser-lane.mjs). `bufferedEnd`
+// lets a test force the SourceBuffer's buffered end out of step with the
+// appended frames, to exercise the live analysis's timeline canary.
+function fakeMediaSource({ failAppend = false, sampleRate = 24000, bufferedEnd } = {}) {
   const sources = [];
+  const frameSeconds = 1024 / sampleRate;
   class FakeSourceBuffer {
-    constructor() { this.updating = false; this.appended = []; this.listeners = {}; }
+    constructor() { this.updating = false; this.appended = []; this.frames = 0; this.listeners = {}; }
     addEventListener(type, listener) { (this.listeners[type] ??= []).push(listener); }
+    get buffered() {
+      const end = bufferedEnd ? bufferedEnd(this.frames, frameSeconds) : this.frames * frameSeconds;
+      return { length: this.frames > 0 ? 1 : 0, end: () => end };
+    }
     appendBuffer(bytes) {
       if (failAppend) throw new Error('decode');
       // The real SourceBuffer throws if appended while still updating; the
@@ -445,6 +465,7 @@ function fakeMediaSource({ failAppend = false } = {}) {
       if (this.updating) throw new Error('InvalidStateError: appendBuffer while updating');
       this.updating = true;
       this.appended.push([...bytes]);
+      this.frames += countFrames(bytes);
       setTimeout(() => { this.updating = false; (this.listeners.updateend ?? []).forEach((f) => f()); }, 0);
     }
   }
@@ -1131,4 +1152,527 @@ test('RT-68/76: a replay whose saved clip cannot be read fails cleanly and warns
   assert.equal(types(app.messages).at(-1), 'SYNTHESIZE_REQUEST_FAILED');
   assert.ok(app.warnings.some((w) => /could not replay the saved clip/.test(w)), app.warnings.join('|'));
   assert.equal(app.elements.length, 0, 'the half-made replay element was removed');
+});
+
+// ---- Live pause analysis while a fresh clip streams (PAUSES_PARTIAL) ----
+
+// A fake WebCodecs AudioDecoder. Each decoded frame becomes 1024 constant
+// samples whose level the test encoded in the frame body (byte 7, 0..255). The
+// decoder advances the mocked clock as it works, so the real-time (4/s) post
+// throttle lets several posts through in a test, as it would over a real
+// download. Real Chrome decoding real AAC (ADTS from macOS `afconvert`) is
+// exercised separately by scripts/browser-lane.mjs.
+function fakeAudioCodecs(clock, { supported = true, msPerFrame = 30, sampleRate = 24000, format = 'f32-planar', errorOnDecode = false, outputSampleRate } = {}) {
+  const outRate = outputSampleRate ?? sampleRate;
+  const decoders = [];
+  const checkedConfigs = [];
+  class FakeEncodedAudioChunk {
+    constructor({ type, timestamp, data }) {
+      this.type = type;
+      this.timestamp = timestamp;
+      this.byteLength = data.length;
+      this._level = (data[7] ?? 0) / 255; // the amplitude the test put in the frame
+    }
+  }
+  class FakeAudioData {
+    constructor(level, timestamp, channelsOut) {
+      this.format = format;
+      this.sampleRate = outRate;
+      this.numberOfFrames = 1024;
+      this.numberOfChannels = channelsOut;
+      this.timestamp = timestamp;
+      if (format.startsWith('s16')) this._samples = new Int16Array(1024).fill(Math.round(level * 32768));
+      else this._samples = new Float32Array(1024).fill(level);
+    }
+    allocationSize() { return this._samples.length * this._samples.BYTES_PER_ELEMENT; }
+    copyTo(dest) { dest.set(this._samples); }
+    close() { this.closed = true; }
+  }
+  class FakeAudioDecoder {
+    static async isConfigSupported(config) { checkedConfigs.push(config); return { supported, config }; }
+    constructor({ output, error }) {
+      this.output = output; this.error = error; this.state = 'configured';
+      this._channels = 1; decoders.push(this);
+    }
+    configure(config) { this.config = config; this._channels = config.numberOfChannels ?? 1; }
+    decode(chunk) {
+      clock.now += msPerFrame; // wall time passes as the stream is decoded
+      if (errorOnDecode) { this.error(new Error('decode failed')); return; }
+      // A real decoder preserves the chunk's timestamp on its output.
+      this.output(new FakeAudioData(chunk._level, chunk.timestamp, this._channels));
+    }
+    async flush() {}
+    close() { this.state = 'closed'; }
+  }
+  return { AudioDecoder: FakeAudioDecoder, EncodedAudioChunk: FakeEncodedAudioChunk, decoders, checkedConfigs };
+}
+
+// Whole 16-byte ADTS frames at 24 kHz mono (sr index 6), each carrying the
+// amplitude the fake decoder reads from byte 7.
+function adtsFrames(levels, { srIndex = 6, rdb = 0, channelConfig = 1 } = {}) {
+  return levels.map((level) => {
+    const length = 16;
+    const f = new Uint8Array(length);
+    f[0] = 0xff;
+    f[1] = 0xf1; // MPEG-4, no CRC → a 7-byte header
+    f[2] = (1 << 6) | ((srIndex & 15) << 2) | ((channelConfig >> 2) & 1); // profile, sr index, channel MSB
+    f[3] = ((channelConfig & 3) << 6) | ((length >> 11) & 3); // channel config LSBs, frame-length high bits
+    f[4] = (length >> 3) & 0xff;
+    f[5] = ((length & 7) << 5) | 0x1f;
+    f[6] = 0xfc | (rdb & 3); // buffer fullness low + number_of_raw_data_blocks_in_frame
+    f[7] = level;
+    return f;
+  });
+}
+
+// Loud then silent then loud: two inner pauses the analysis should find, with
+// > 3 s of audio up front so posting is allowed (nothing is emitted before 3 s).
+const twoPauseFrames = () =>
+  adtsFrames([...Array(80).fill(200), ...Array(6).fill(0), ...Array(20).fill(200), ...Array(6).fill(0), ...Array(20).fill(200)]);
+// Loud throughout, long enough to cross the 3 s mark and start posting
+const loudFrames = (n = 120) => adtsFrames(Array(n).fill(200));
+
+const partialsOf = (app) => app.messages.filter((m) => m.type === 'PAUSES_PARTIAL');
+
+test('live analysis posts PAUSES_PARTIAL that are monotonic, delta-only, and silent for the first 3 s', async () => {
+  const clock = { now: 0 };
+  const mse = fakeMediaSource();
+  const codecs = fakeAudioCodecs(clock);
+  const app = loadInterceptor(async () => streamedResponse(twoPauseFrames(), 1), {
+    MediaSource: mse.MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+
+  const partials = partialsOf(app);
+  assert.ok(partials.length >= 2, `expected several partials, got ${partials.length}`);
+  // Nothing before 3 s of audio
+  assert.ok(partials.every((p) => p.to >= 3), `a partial was posted before 3 s: ${partials.map((p) => p.to)}`);
+  // `to` only ever advances
+  for (let i = 1; i < partials.length; i++) {
+    assert.ok(partials[i].to >= partials[i - 1].to, `to went backwards: ${partials[i - 1].to} -> ${partials[i].to}`);
+  }
+  // Delta-only: each closed pause is carried in exactly one post (no repeats)
+  const all = partials.flatMap((p) => p.pauses);
+  const starts = all.map(([start]) => start);
+  assert.equal(new Set(starts).size, starts.length, 'a pause was repeated across posts (not delta-only)');
+  assert.ok(all.length >= 2, `expected both pauses to be reported, got ${all.length}`);
+  // The decoder was configured for ADTS (no description) at the stream's rate
+  const cfg = codecs.checkedConfigs.at(0);
+  assert.equal(cfg.codec, 'mp4a.40.2');
+  assert.equal(cfg.sampleRate, 24000);
+  assert.equal(cfg.numberOfChannels, 1);
+  assert.equal(cfg.description, undefined, 'no description → ADTS framing');
+});
+
+test('the final whole-clip PAUSES is identical whether or not live analysis ran', async () => {
+  const run = async (withAnalysis) => {
+    const clock = { now: 0 };
+    const codecs = fakeAudioCodecs(clock);
+    const app = loadInterceptor(async () => streamedResponse(twoPauseFrames(), 1), {
+      MediaSource: fakeMediaSource().MediaSource,
+      OfflineAudioContext: fakeDecoder(speechWithPause()),
+      clock,
+      ...(withAnalysis ? { AudioDecoder: codecs.AudioDecoder, EncodedAudioChunk: codecs.EncodedAudioChunk } : {}),
+    });
+    await app.window.fetch(synthesizeUrl('m1'));
+    for (let i = 0; i < 30 && !types(app.messages).includes('PAUSES'); i++) await setImmediate();
+    return app;
+  };
+  const withAnalysis = await run(true);
+  const without = await run(false);
+  const finalOf = (app) => JSON.stringify(app.messages.find((m) => m.type === 'PAUSES').pauses);
+  assert.equal(finalOf(withAnalysis), finalOf(without), 'the final PAUSES must not change');
+  assert.ok(partialsOf(withAnalysis).length > 0, 'analysis ran when the decoder was present');
+  assert.equal(partialsOf(without).length, 0, 'no partials without a decoder');
+});
+
+test('no partials after the player closes mid-stream', async () => {
+  const clock = { now: 0 };
+  const mse = fakeMediaSource();
+  const codecs = fakeAudioCodecs(clock);
+  const app = loadInterceptor(async () => streamedResponse(loudFrames(140), 1), {
+    MediaSource: mse.MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  const done = app.window.fetch(synthesizeUrl('m1'));
+  await waitFor(() => partialsOf(app).length > 0);
+  const before = partialsOf(app).length;
+  app.cancel('ra-1'); // the user closes the player while it streams
+  await done;
+  await settle();
+  assert.equal(partialsOf(app).length, before, 'no PAUSES_PARTIAL posted after the player closed');
+});
+
+test('no partials after a newer read-aloud supersedes the stream', async () => {
+  const clock = { now: 0 };
+  const responses = [streamedResponse(loudFrames(140), 1), audioResponse()];
+  const codecs = fakeAudioCodecs(clock);
+  const app = loadInterceptor(async () => responses.shift(), {
+    MediaSource: fakeMediaSource().MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  const first = app.window.fetch(synthesizeUrl('m1'));
+  await waitFor(() => partialsOf(app).length > 0);
+  const before = partialsOf(app).length;
+  await app.window.fetch(synthesizeUrl('m2')); // a newer click supersedes m1
+  await first;
+  await settle();
+  assert.equal(partialsOf(app).length, before, 'the superseded stream stops posting partials');
+});
+
+test('the timeline canary stops partials when the buffered end and the appended frames disagree', async () => {
+  const clock = { now: 0 };
+  // The SourceBuffer reports a buffered end far ahead of the frames appended:
+  // the canary (on updateend) trips and stops, so no partials are ever posted.
+  const mse = fakeMediaSource({ bufferedEnd: (frames, fs) => frames * fs + 999 });
+  const codecs = fakeAudioCodecs(clock);
+  const app = loadInterceptor(async () => streamedResponse(loudFrames(140), 1), {
+    MediaSource: mse.MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.ok(types(app.messages).includes('SYNTHESIZE_REQUEST_STREAMING'), 'the clip still streamed and played');
+  assert.equal(partialsOf(app).length, 0, 'the canary stopped partials on the mismatch');
+});
+
+test('the canary does not trip when the buffered end tracks the appended frames (partials still post)', async () => {
+  const clock = { now: 0 };
+  const mse = fakeMediaSource(); // default buffered tracks appended frames exactly
+  const codecs = fakeAudioCodecs(clock);
+  const app = loadInterceptor(async () => streamedResponse(twoPauseFrames(), 1), {
+    MediaSource: mse.MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.ok(partialsOf(app).length > 0, 'a matching buffered end lets partials flow');
+});
+
+test('an unsupported decoder config posts no partials and raises no errors', async () => {
+  const clock = { now: 0 };
+  const mse = fakeMediaSource();
+  const codecs = fakeAudioCodecs(clock, { supported: false });
+  const app = loadInterceptor(async () => streamedResponse(loudFrames(120), 1), {
+    MediaSource: mse.MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.equal(partialsOf(app).length, 0, 'no partials when the config is unsupported');
+  // The clip still played and completed normally (no SYNTHESIZE_REQUEST_FAILED)
+  assert.ok(!types(app.messages).includes('SYNTHESIZE_REQUEST_FAILED'));
+  assert.equal(types(app.messages).filter((t) => t !== 'PAUSES' && t !== 'PAUSES_PARTIAL').at(-1), 'SYNTHESIZE_REQUEST_COMPLETED');
+  assert.equal(codecs.decoders.length, 0, 'the decoder is never constructed for an unsupported config');
+});
+
+test('an unexpected sample format fails closed (one warning, no partials)', async () => {
+  const clock = { now: 0 };
+  const codecs = fakeAudioCodecs(clock, { format: 'u8-planar' }); // a format we do not handle
+  const app = loadInterceptor(async () => streamedResponse(loudFrames(120), 1), {
+    MediaSource: fakeMediaSource().MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.equal(partialsOf(app).length, 0, 'no partials for a sample format we do not handle');
+  const analysisWarnings = app.warnings.filter((w) => /analyse audio while it streamed/.test(w));
+  assert.equal(analysisWarnings.length, 1, 'warned exactly once');
+});
+
+test('a replay from memory never posts partials', async () => {
+  const clock = { now: 0 };
+  const mse = fakeMediaSource();
+  const codecs = fakeAudioCodecs(clock);
+  const app = loadInterceptor(async () => streamedResponse(loudFrames(120), 1), {
+    MediaSource: mse.MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1')); // fresh stream: analysis may post
+  await settle();
+  app.messages.length = 0;
+  app.clickInMessage('m1');
+  await app.chatGPTPlays(); // replay from memory
+  await settle();
+  assert.equal(partialsOf(app).length, 0, 'replays take the whole-blob path and post no partials');
+  assert.equal(types(app.messages).filter((t) => t !== 'PAUSES').at(-1), 'SYNTHESIZE_REQUEST_COMPLETED');
+});
+
+test('analysis is disabled when a frame declares more than one raw data block', async () => {
+  const clock = { now: 0 };
+  const codecs = fakeAudioCodecs(clock);
+  const app = loadInterceptor(async () => streamedResponse(adtsFrames(Array(120).fill(200), { rdb: 1 }), 1), {
+    MediaSource: fakeMediaSource().MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.equal(partialsOf(app).length, 0, 'multiple raw data blocks disable live analysis');
+  assert.equal(codecs.decoders.length, 0, 'the decoder is never configured for such a clip');
+});
+
+test('the reported partial pause ends land on the clip\'s silences (times, not just counts)', async () => {
+  const clock = { now: 0 };
+  const mse = fakeMediaSource();
+  const codecs = fakeAudioCodecs(clock);
+  const app = loadInterceptor(async () => streamedResponse(twoPauseFrames(), 1), {
+    MediaSource: mse.MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  const ends = partialsOf(app).flatMap((p) => p.pauses).map(([, end]) => end);
+  // twoPauseFrames at 24 kHz: 80 loud, 6 silent, 20 loud, 6 silent, 20 loud.
+  // A frame is 1024/24000 s, so the two silences end at ~3.669 s and ~4.779 s.
+  const near = (want) => ends.some((e) => Math.abs(e - want) < 0.08);
+  assert.ok(near(3.669), `a pause should end near 3.67 s: ${ends}`);
+  assert.ok(near(4.779), `a pause should end near 4.78 s: ${ends}`);
+});
+
+test('graded levels: streaming pause ends match the whole-clip findPauses within 20 ms', async () => {
+  const clock = { now: 0 };
+  // 8 kHz (sr index 11) so g = 1 and the streaming and final paths see the very
+  // same samples: a frame is exactly 1024 samples either way. Graded speech
+  // levels (not just loud/silent) exercise the 70th-percentile threshold.
+  const grade = Array.from({ length: 24 }, (_, i) => 140 + (i % 5) * 20);
+  const amps = [...grade, 0, 0, 0, 180, 190, 200, 0, 0, 0, 0, 160, 170, 180, 190];
+  const frames = adtsFrames(amps, { srIndex: 11 });
+  const samples = new Float32Array(amps.length * 1024);
+  amps.forEach((a, i) => samples.fill(a / 255, i * 1024, (i + 1) * 1024));
+  const codecs = fakeAudioCodecs(clock, { sampleRate: 8000 });
+  const app = loadInterceptor(async () => streamedResponse(frames, 1), {
+    MediaSource: fakeMediaSource({ sampleRate: 8000 }).MediaSource,
+    OfflineAudioContext: fakeDecoder(samples, 8000),
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  for (let i = 0; i < 40 && !types(app.messages).includes('PAUSES'); i++) await setImmediate();
+  await settle();
+  const finalEnds = app.messages.find((m) => m.type === 'PAUSES').pauses.map(([, end]) => end);
+  const partialEnds = partialsOf(app).flatMap((p) => p.pauses).map(([, end]) => end);
+  assert.ok(finalEnds.length >= 2, `expected the final path to find pauses: ${finalEnds}`);
+  for (const fe of finalEnds) {
+    assert.ok(partialEnds.some((pe) => Math.abs(pe - fe) <= 0.02), `final end ${fe} has no partial within 20 ms: ${partialEnds}`);
+  }
+  for (const pe of partialEnds) {
+    assert.ok(finalEnds.some((fe) => Math.abs(pe - fe) <= 0.02), `partial end ${pe} not in the final list: ${finalEnds}`);
+  }
+});
+
+test('the 4/s throttle binds: far fewer posts than pauses', async () => {
+  const clock = { now: 0 };
+  // Many short pauses close in quick succession; the throttle must collapse
+  // them into a few delta posts rather than one post each.
+  const grade = Array(24).fill(200);
+  const bursts = [];
+  for (let i = 0; i < 12; i++) bursts.push(0, 0, 0, 200, 200, 200); // silence/ speech pairs → ~12 pauses
+  const codecs = fakeAudioCodecs(clock, { msPerFrame: 10 });
+  const app = loadInterceptor(async () => streamedResponse(adtsFrames([...grade, ...bursts]), 1), {
+    MediaSource: fakeMediaSource().MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  const posts = partialsOf(app);
+  const pauses = posts.flatMap((p) => p.pauses).length;
+  assert.ok(pauses >= 6, `expected several pauses reported, got ${pauses}`);
+  assert.ok(posts.length <= pauses / 2, `throttle should collapse ${pauses} pauses into far fewer posts, got ${posts.length}`);
+});
+
+test('frames split across network chunks are still analysed', async () => {
+  const clock = { now: 0 };
+  const all = join(...twoPauseFrames());
+  const pieces = [];
+  for (let at = 0; at < all.length; at += 37) pieces.push(all.slice(at, at + 37)); // 37 ≠ a frame multiple
+  const codecs = fakeAudioCodecs(clock);
+  const app = loadInterceptor(async () => streamedResponse(pieces, 1), {
+    MediaSource: fakeMediaSource().MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.ok(partialsOf(app).length > 0, 'reassembled frames are analysed despite mid-frame chunk splits');
+});
+
+test('s16 decoder output is analysed', async () => {
+  const clock = { now: 0 };
+  const codecs = fakeAudioCodecs(clock, { format: 's16-planar' });
+  const app = loadInterceptor(async () => streamedResponse(twoPauseFrames(), 1), {
+    MediaSource: fakeMediaSource().MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.ok(partialsOf(app).length > 0, 's16 samples are read from plane 0');
+});
+
+test('a 48 kHz stream is analysed at its own rate', async () => {
+  const clock = { now: 0 };
+  const codecs = fakeAudioCodecs(clock, { sampleRate: 48000 });
+  const app = loadInterceptor(async () => streamedResponse(adtsFrames(Array(200).fill(200), { srIndex: 3 }), 1), {
+    MediaSource: fakeMediaSource({ sampleRate: 48000 }).MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.ok(partialsOf(app).length > 0, '48 kHz is handled');
+  assert.equal(codecs.checkedConfigs.at(0).sampleRate, 48000, 'the decoder is configured for 48 kHz');
+});
+
+test('a decoder error-callback fails closed (no partials, one warning, clip still completes)', async () => {
+  const clock = { now: 0 };
+  const codecs = fakeAudioCodecs(clock, { errorOnDecode: true });
+  const app = loadInterceptor(async () => streamedResponse(loudFrames(120), 1), {
+    MediaSource: fakeMediaSource().MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  const response = await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.equal(response.status, 200, 'ChatGPT still gets its (silent) response');
+  assert.equal(partialsOf(app).length, 0, 'no partials after a decoder error');
+  assert.ok(!types(app.messages).includes('SYNTHESIZE_REQUEST_FAILED'), 'the clip is not failed by the analysis');
+  assert.ok(types(app.messages).includes('SYNTHESIZE_REQUEST_COMPLETED'));
+  assert.equal(app.warnings.filter((w) => /analyse audio while it streamed/.test(w)).length, 1);
+});
+
+test('a decode() that throws does not break the download or ChatGPT\'s response', async () => {
+  const clock = { now: 0 };
+  // A decoder whose decode throws synchronously (a real one can): the analysis
+  // must swallow it, not let it escape into the download loop.
+  const codecs = fakeAudioCodecs(clock);
+  // Decode fine at first (so configure's flush succeeds and frames reach feed
+  // while configured), then throw synchronously from a later decode — the
+  // throw path that would otherwise escape into the download loop.
+  const Throwing = class extends codecs.AudioDecoder {
+    constructor(init) { super(init); this._n = 0; }
+    decode(chunk) { if (++this._n > 3) throw new Error('decode blew up'); return super.decode(chunk); }
+  };
+  const app = loadInterceptor(async () => streamedResponse(loudFrames(120), 1), {
+    MediaSource: fakeMediaSource().MediaSource,
+    AudioDecoder: Throwing,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  const response = await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.equal(response.status, 200, 'ChatGPT still gets its response');
+  assert.equal(partialsOf(app).length, 0, 'no partials');
+  assert.ok(!types(app.messages).includes('SYNTHESIZE_REQUEST_FAILED'), 'the download is not failed');
+  assert.ok(types(app.messages).includes('SYNTHESIZE_REQUEST_COMPLETED'), 'the clip still completes');
+});
+
+test('a decoder output at the wrong sample rate fails closed', async () => {
+  const clock = { now: 0 };
+  // The ADTS header says 24 kHz but the decoder outputs 16 kHz: the shape check
+  // must catch the mismatch and stop (our window math would otherwise drift).
+  const codecs = fakeAudioCodecs(clock, { outputSampleRate: 16000 });
+  const app = loadInterceptor(async () => streamedResponse(loudFrames(120), 1), {
+    MediaSource: fakeMediaSource().MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.equal(partialsOf(app).length, 0, 'no partials when the decoder output rate disagrees');
+  assert.equal(app.warnings.filter((w) => /analyse audio while it streamed/.test(w)).length, 1);
+});
+
+test('channel configuration 0 (defined elsewhere) disables analysis', async () => {
+  const clock = { now: 0 };
+  const codecs = fakeAudioCodecs(clock);
+  const app = loadInterceptor(async () => streamedResponse(adtsFrames(Array(120).fill(200), { channelConfig: 0 }), 1), {
+    MediaSource: fakeMediaSource().MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.equal(partialsOf(app).length, 0, 'an unexpected channel configuration disables analysis');
+  assert.equal(codecs.decoders.length, 0, 'the decoder is never configured');
+});
+
+test('44.1 kHz uses exact window seconds, so a late pause end lands on the real time', async () => {
+  const clock = { now: 0 };
+  // 44.1 kHz: sampleRate / g = 7350, so a 10 ms-ish window is 0.010068 s, not
+  // 0.01. A late silence makes the difference between the exact math and a
+  // naive /100 exceed 30 ms, so the reported end must use window seconds.
+  const rate = 44100;
+  const srIndex = 4;
+  const speech = Array(96).fill(200); // ~2.23 s
+  const amps = [...speech, ...speech, ...Array(8).fill(0), ...Array(20).fill(200)]; // silence ~frames 192..199
+  const frames = adtsFrames(amps, { srIndex });
+  const codecs = fakeAudioCodecs(clock, { sampleRate: rate });
+  const app = loadInterceptor(async () => streamedResponse(frames, 1), {
+    MediaSource: fakeMediaSource({ sampleRate: rate }).MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  const ends = partialsOf(app).flatMap((p) => p.pauses).map(([, end]) => end);
+  // The silence ends when speech resumes at frame 200: 200 × 1024 / 44100 ≈ 4.644 s.
+  const expected = (200 * 1024) / rate;
+  assert.ok(ends.some((e) => Math.abs(e - expected) < 0.03), `a pause should end near ${expected.toFixed(3)} s: ${ends}`);
+});
+
+test('the quiet threshold sits ~6% of speech: a 4%-of-speech dip is a pause, a 9% one is not', async () => {
+  const clock = { now: 0 };
+  const mse = fakeMediaSource();
+  const codecs = fakeAudioCodecs(clock);
+  // Speech 200/255 ≈ 0.78. Quiet = 6% of the 70th percentile ≈ 0.047. A dip to
+  // 4% of speech (byte 8 ≈ 0.031) is below it → a pause; 9% (byte 18 ≈ 0.071)
+  // is above it → not a pause. This pins QUIET_RATIO between ~4% and ~9%.
+  const loud = Array(80).fill(200);
+  const amps = [...loud, ...Array(10).fill(8), ...Array(20).fill(200), ...Array(10).fill(18), ...Array(20).fill(200)];
+  const app = loadInterceptor(async () => streamedResponse(adtsFrames(amps), 1), {
+    MediaSource: mse.MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  const ends = partialsOf(app).flatMap((p) => p.pauses).map(([, end]) => end);
+  const frame = 1024 / 24000;
+  const quietDipEnd = 90 * frame; // the 4% dip ends when speech resumes at frame 90 (~3.84 s)
+  assert.ok(ends.some((e) => Math.abs(e - quietDipEnd) < 0.1), `the 4% dip is a pause ending ~${quietDipEnd.toFixed(2)} s: ${ends}`);
+  // The 9% dip (frames 110..119, would end ~frame 120 ≈ 5.12 s) must NOT be a pause.
+  assert.ok(!ends.some((e) => e > 4.8 && e < 5.4), `the 9% dip must not be a pause: ${ends}`);
 });

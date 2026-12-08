@@ -19,7 +19,8 @@ interface SynthesizeMessage {
     | 'SYNTHESIZE_REQUEST_COMPLETED'
     | 'REPLAY_UNAVAILABLE'
     | 'SYNTHESIZE_REQUEST_FAILED'
-    | 'PAUSES';
+    | 'PAUSES'
+    | 'PAUSES_PARTIAL';
   requestId: string;
   statusCode?: number;
   error?: string;
@@ -29,8 +30,11 @@ interface SynthesizeMessage {
   // COMPLETED: the clip plays from a plain Blob, so its timeline is only
   // approximate — the seek map and phrase snapping are turned off for it
   approximateTimeline?: boolean;
-  // PAUSES: silent stretches in the clip, [start, end] in seconds
+  // PAUSES / PAUSES_PARTIAL: silent stretches in the clip, [start, end] in
+  // seconds. PAUSES_PARTIAL carries only the pauses closed since the last post.
   pauses?: unknown;
+  // PAUSES_PARTIAL: analysed audio time so far (seconds); only ever advances
+  to?: number;
 }
 
 // Set to true for verbose console diagnostics during development; the
@@ -640,6 +644,14 @@ class ChatGPTReadAloudController {
   // Where phrases begin in the current clip (ends of its pauses), for skips
   private phraseStarts: number[] = [];
   private pauses: number[][] = [];
+  // Provisional phrase starts/pauses from PAUSES_PARTIAL while the clip is
+  // still streaming, so skips can phrase-snap before the final PAUSES arrives.
+  // The final PAUSES (which sets pausesKnown) replaces these.
+  private provisionalPhraseStarts: number[] = [];
+  private provisionalPauses: number[][] = [];
+  // Highest analysed time (seconds) seen in a PAUSES_PARTIAL for this clip;
+  // partials must only move forward, so a smaller value is stale or forged.
+  private lastPartialTo = -1;
   // The clip plays from a plain Blob (RT-89): its timeline is approximate, so
   // the seek map and phrase snapping, which need exact times, are off for it
   private approximateTimeline = false;
@@ -878,6 +890,33 @@ class ChatGPTReadAloudController {
             this.buildSeekMap();
           }
           break;
+
+        case 'PAUSES_PARTIAL': {
+          // Provisional pauses while the clip streams. Only for the current
+          // request, and only until the final PAUSES (which replaces them).
+          const current =
+            message.requestId === this.audioPlayer?.dataset.requestId ||
+            message.requestId === this.pendingRequestId;
+          if (!current || this.pausesKnown) break;
+          const to = Number(message.to);
+          // `to` only ever advances; a smaller or non-numeric value is stale or
+          // forged, so ignore it and the pauses that came with it.
+          if (!Number.isFinite(to) || to < this.lastPartialTo) break;
+          // Don't clamp `to` to the duration: while streaming, audio.duration is
+          // the buffered end and lags the decoder, so clamping would drop real
+          // pauses. Only an absurd value (well past the whole clip) is a forged
+          // message — ignore it without advancing lastPartialTo (RT, Fable).
+          const duration = this.audioPlayer?.duration || this.currentState.duration || Infinity;
+          if (to > duration + 60) break;
+          this.lastPartialTo = to;
+          // A pause can never end after the analysed time; drop any that claim to.
+          const incoming = pausePairs(message.pauses).filter(([, end]) => end <= to + 0.03);
+          if (incoming.length) {
+            this.provisionalPauses = pausePairs(this.provisionalPauses.concat(incoming));
+            this.provisionalPhraseStarts = phraseStartsFrom(this.provisionalPauses);
+          }
+          break;
+        }
 
         case 'SYNTHESIZE_REQUEST_COMPLETED':
           // Set before binding, so buildSeekMap sees it; only in the branch
@@ -4340,6 +4379,9 @@ class ChatGPTReadAloudController {
   private resetToInitialState(): void {
     this.phraseStarts = []; // they belong to the clip being replaced
     this.pauses = [];
+    this.provisionalPhraseStarts = [];
+    this.provisionalPauses = [];
+    this.lastPartialTo = -1;
     this.approximateTimeline = false;
     this.warnedNoReply = false;
     this.seekMap = null;
@@ -4780,8 +4822,9 @@ class ChatGPTReadAloudController {
     if (!this.audioPlayer) return;
 
     const now = this.audioPlayer.currentTime;
-    // No phrase snapping on an approximate timeline: the move is exactly 10 s
-    const starts = this.approximate() ? [] : this.phraseStarts;
+    // No phrase snapping on an approximate timeline: the move is exactly 10 s.
+    // Before the final PAUSES, snap to the provisional pauses from streaming.
+    const starts = this.approximate() ? [] : this.pausesKnown ? this.phraseStarts : this.provisionalPhraseStarts;
     const newTime = Math.max(0, snapToPhrase(starts, now - 10, (t) => t < now - 2));
     this.audioPlayer.currentTime = newTime;
     debugLog('[ChatGPT Read Aloud Controller]: Skipped backward 10 seconds to:', newTime);
@@ -4803,8 +4846,9 @@ class ChatGPTReadAloudController {
       maxTime = end - 0.25;
       if (!(maxTime > now + 1)) return; // nothing useful buffered ahead yet
     }
-    // No phrase snapping on an approximate timeline: the move is exactly 10 s
-    const starts = this.approximate() ? [] : this.phraseStarts;
+    // No phrase snapping on an approximate timeline: the move is exactly 10 s.
+    // Before the final PAUSES, snap to the provisional pauses from streaming.
+    const starts = this.approximate() ? [] : this.pausesKnown ? this.phraseStarts : this.provisionalPhraseStarts;
     const newTime = Math.min(maxTime, snapToPhrase(starts, now + 10, (t) => t > now + 2));
     audio.currentTime = newTime;
     debugLog('[ChatGPT Read Aloud Controller]: Skipped forward 10 seconds to:', newTime);

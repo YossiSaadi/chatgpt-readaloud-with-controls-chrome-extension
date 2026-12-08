@@ -1420,9 +1420,9 @@ test('Alt+click outside the reply being read does nothing', async (t) => {
 });
 
 // A clip bound while it streams in (the interceptor marks the element)
-async function streamClip(app, requestId = 'ra-1') {
+async function streamClip(app, requestId = 'ra-1', { duration } = {}) {
   await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', requestId, { fromClick: true });
-  const audio = app.addAudio(requestId);
+  const audio = app.addAudio(requestId, duration ? { duration } : undefined);
   audio.dataset.streaming = 'true';
   await app.send('SYNTHESIZE_REQUEST_STREAMING', requestId);
   return audio;
@@ -2996,4 +2996,127 @@ test('a missed pointer release does not wedge following off (pointermove with no
   s.reply.dispatchEvent(new app.window.MouseEvent('pointermove', { bubbles: true, buttons: 0 }));
   await tick(200);
   assert.ok(s.scrolls.length > 0, 'following resumes after the flag is cleared');
+});
+
+// ---- PAUSES_PARTIAL: provisional pauses while the clip streams (PR 1) ----
+// These bind a streaming element (dataset.streaming === 'true'), the state the
+// clip is actually in while partials arrive.
+
+test('PAUSES_PARTIAL: ±10s skips snap to provisional pauses while streaming, and the final PAUSES replaces them', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await streamClip(app, 'ra-1', { duration: 60 });
+  // While streaming (no final PAUSES yet), a partial supplies a pause near 18s
+  await app.send('PAUSES_PARTIAL', 'ra-1', { to: 20, pauses: [[18.2, 18.6]] });
+  audio.currentTime = 30;
+  await app.command('rewind');
+  assert.ok(Math.abs(audio.currentTime - 18.55) < 0.01, `snapped to the provisional phrase start: ${audio.currentTime}`);
+
+  // The final PAUSES (a different pause) replaces the provisional ones
+  await app.send('PAUSES', 'ra-1', { pauses: [[41.5, 42.3]] });
+  audio.currentTime = 30;
+  await app.command('forward');
+  assert.ok(Math.abs(audio.currentTime - 42.25) < 0.01, `snapped to the final phrase start: ${audio.currentTime}`);
+  // ...and the old provisional pause is gone: a rewind near 18s no longer snaps
+  audio.currentTime = 30;
+  await app.command('rewind');
+  assert.equal(audio.currentTime, 20, 'the provisional pause was replaced, so this is an exact 10 s move');
+});
+
+test('PAUSES_PARTIAL for another request is ignored', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await streamClip(app, 'ra-1', { duration: 60 });
+  await app.send('PAUSES_PARTIAL', 'ra-other', { to: 20, pauses: [[18.2, 18.6]] });
+  audio.currentTime = 30;
+  await app.command('rewind');
+  assert.equal(audio.currentTime, 20, "another request's partial must not affect this clip");
+});
+
+test('PAUSES_PARTIAL that goes backwards, is non-numeric, or ends past `to` is ignored/clamped', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await streamClip(app, 'ra-1', { duration: 60 });
+  await app.send('PAUSES_PARTIAL', 'ra-1', { to: 20, pauses: [[18.2, 18.6]] }); // accepted
+  await app.send('PAUSES_PARTIAL', 'ra-1', { to: 10, pauses: [[41.5, 42.3]] }); // to went backwards: ignored
+  await app.send('PAUSES_PARTIAL', 'ra-1', { to: 'x', pauses: [[50.0, 50.5]] }); // non-numeric: ignored
+  // `to` advances, but a pause ending after it (impossible honestly) is dropped
+  await app.send('PAUSES_PARTIAL', 'ra-1', { to: 25, pauses: [[26.0, 26.5]] });
+
+  audio.currentTime = 30;
+  await app.command('rewind');
+  assert.ok(Math.abs(audio.currentTime - 18.55) < 0.01, 'the first (valid) partial was accepted');
+  audio.currentTime = 36;
+  await app.command('rewind'); // target 26: only snaps if the out-of-range pause was (wrongly) kept
+  assert.equal(audio.currentTime, 26, 'a pause ending past `to` was dropped, so this is an exact 10 s move');
+  audio.currentTime = 30;
+  await app.command('forward');
+  assert.equal(audio.currentTime, 40, 'the stale/forged pauses near 42/50 were never merged in');
+});
+
+test('PAUSES_PARTIAL: `to` past the (lagging) streamed duration is kept; an absurd `to` is ignored without advancing', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  // While streaming, audio.duration is the buffered end and lags the decoder,
+  // so a `to` ahead of it is normal and its pauses must NOT be dropped.
+  const audio = await streamClip(app, 'ra-1', { duration: 10 });
+  await app.send('PAUSES_PARTIAL', 'ra-1', { to: 12, pauses: [[11.2, 11.6]] });
+  audio.currentTime = 20;
+  await app.command('rewind'); // target 10, snaps to 11.55 only if the pause was kept
+  assert.ok(Math.abs(audio.currentTime - 11.55) < 0.01, `a pause past the lagging duration is kept: ${audio.currentTime}`);
+
+  // An absurd `to` (well past the whole clip) is a forged message: ignored, and
+  // it must NOT advance lastPartialTo, so a later honest partial still lands.
+  await app.send('PAUSES_PARTIAL', 'ra-1', { to: 1e12, pauses: [[30.0, 30.4]] });
+  await app.send('PAUSES_PARTIAL', 'ra-1', { to: 13, pauses: [[12.2, 12.6]] });
+  audio.currentTime = 22.5;
+  await app.command('rewind'); // target 12.5, snaps to 12.55: the honest partial after the absurd was accepted
+  assert.ok(Math.abs(audio.currentTime - 12.55) < 0.01, `the honest partial after an absurd one was accepted: ${audio.currentTime}`);
+  audio.currentTime = 40;
+  await app.command('rewind'); // target 30: the absurd pause at 30.35 must not be reachable
+  assert.equal(audio.currentTime, 30, 'the absurd message was ignored entirely');
+});
+
+test('PAUSES_PARTIAL after the final PAUSES is ignored (final wins)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await streamClip(app, 'ra-1', { duration: 60 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[41.5, 42.3]] }); // final arrives
+  await app.send('PAUSES_PARTIAL', 'ra-1', { to: 99, pauses: [[18.2, 18.6]] }); // a late partial
+  audio.currentTime = 30;
+  await app.command('rewind'); // target 20: must not snap to the late partial's 18.55
+  assert.equal(audio.currentTime, 20, 'once pausesKnown, the final list wins and late partials are ignored');
+});
+
+test('PAUSES_PARTIAL: provisional pauses accumulate across posts (delta-merged)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await streamClip(app, 'ra-1', { duration: 60 });
+  // Each post carries only the pauses closed since the last one; the player
+  // must keep the earlier ones, not replace them.
+  await app.send('PAUSES_PARTIAL', 'ra-1', { to: 15, pauses: [[12.2, 12.6]] });
+  await app.send('PAUSES_PARTIAL', 'ra-1', { to: 30, pauses: [[18.2, 18.6]] });
+  audio.currentTime = 24;
+  await app.command('rewind');
+  assert.ok(Math.abs(audio.currentTime - 12.55) < 0.01, `the earlier provisional pause is still there: ${audio.currentTime}`);
+  audio.currentTime = 30;
+  await app.command('rewind');
+  assert.ok(Math.abs(audio.currentTime - 18.55) < 0.01, `the later provisional pause is there too: ${audio.currentTime}`);
+});
+
+test('PAUSES_PARTIAL: provisional pauses are cleared when a new clip starts', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await streamClip(app, 'ra-1', { duration: 60 });
+  await app.send('PAUSES_PARTIAL', 'ra-1', { to: 20, pauses: [[18.2, 18.6]] });
+  // A new read-aloud: INTERCEPTED resets the player (resetToInitialState)
+  const audio2 = await streamClip(app, 'ra-2', { duration: 60 });
+  audio2.currentTime = 30;
+  await app.command('rewind');
+  assert.equal(audio2.currentTime, 20, "clip 1's provisional pauses must not leak into clip 2");
+  // ...and a lower `to` is now accepted again (lastPartialTo was reset)
+  await app.send('PAUSES_PARTIAL', 'ra-2', { to: 19, pauses: [[18.2, 18.6]] });
+  audio2.currentTime = 30;
+  await app.command('rewind');
+  assert.ok(Math.abs(audio2.currentTime - 18.55) < 0.01, 'the new clip accepts its own partials');
 });
