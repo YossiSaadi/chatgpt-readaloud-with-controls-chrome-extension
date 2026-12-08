@@ -256,11 +256,15 @@ interface Sentence {
   start: number; // character offsets in the joined text
   end: number;
   time: number; // when it starts in the audio, in seconds
-  // Streaming only: false while the clip is still being aligned and this
-  // boundary has no committed, confident time yet. The highlight, auto-scroll
-  // and Alt+click never cross a sentence that is not decided (design B/D/F). A
-  // finished clip's sentences are all decided (undefined is treated as decided).
+  // Streaming only: `decided` is false until the boundary is frozen (the
+  // playhead has passed it and it is confident) — the HIGHLIGHT and auto-scroll
+  // never cross an undecided boundary (I1/I2/I4). `analysed` is false until the
+  // boundary has a solved time inside the analysed audio — Alt+click, the hover
+  // preview and Next act on an analysed boundary even before the playhead
+  // reaches it (design item 1). A finished clip leaves both undefined, which is
+  // treated as true.
   decided?: boolean;
+  analysed?: boolean;
 }
 
 interface SeekMap {
@@ -475,7 +479,16 @@ function align(
   weights.reduce((sum, weight) => (before.push(sum), sum + weight), 0);
   const usable = pauses.filter(([start, end]) => end - start >= SEEK_PAUSE_MIN_S);
   const result = alignDetailed(before, usable, opts.rate, opts.duration, opts.anchorTime ?? 0, opts.analysedTo ?? Infinity);
-  return result ? result.times : null;
+  if (!result) return null;
+  // The finished whole-clip path logs how many interior boundaries landed on a
+  // real pause (RT-91): a diagnostic, never a reason to refuse. (Only for that
+  // path, so the incremental streaming solves don't spam it.)
+  if (opts.anchorTime === undefined && opts.analysedTo === undefined) {
+    const interior = weights.length - 1;
+    const matched = result.chosen.reduce((n, option, i) => n + (i > 0 && option.length > 0 ? 1 : 0), 0);
+    debugLog('[ChatGPT Read Aloud Controller]: alignment matched', matched, 'of', interior, 'interior boundaries');
+  }
+  return result.times;
 }
 
 // Sentence start times for the finished clip. Splits the text, gates the
@@ -527,6 +540,9 @@ const STREAM_LOST_MIN_MATCHED = 3;
 const STREAM_LOST_PACE_ERROR = 0.4;
 // Tracking refreshes the pace from the last few matched boundaries.
 const STREAM_PACE_SAMPLE = 8;
+// Cap the boundaries considered per acquisition pass, so a very long reply does
+// not run an unbounded DP each partial (the window slides forward with the audio).
+const STREAM_ACQUIRE_WINDOW = 24;
 // Reconcile (design E): if the final map lands the playhead in an earlier
 // sentence than the streaming map was showing, keep showing the streaming one
 // until playback catches up, but no longer than this.
@@ -563,12 +579,10 @@ class StreamAligner {
   private readonly before: number[]; // cumulative weight before each boundary
   private readonly total: number;
   private readonly n: number;
-  private readonly time: number[]; // committed time per boundary (NaN = none)
-  private readonly decidedAt: number[]; // analysedTo when a boundary first froze
-  private readonly isMatched: boolean[]; // froze on a real pause (vs an estimate)
+  private readonly time: number[]; // provisional time per boundary (NaN = none)
+  private readonly isMatched: boolean[]; // solved to a real pause (vs an estimate)
   private readonly pauseLen: number[]; // the matched pause's length (0 = estimate)
-  private readonly show: boolean[]; // may the highlight cross this boundary (I4)
-  private readonly locked: boolean[]; // the playhead has passed it: frozen (I1)
+  private readonly locked: boolean[]; // the playhead passed it AND it was confident: frozen (I1/I4)
   private state: 'acquiring' | 'tracking' | 'lost' = 'acquiring';
   private isRefused = false;
   private pace = 0;
@@ -584,13 +598,10 @@ class StreamAligner {
     weights.reduce((sum, weight) => (this.before.push(sum), sum + weight), 0);
     this.total = this.before[this.n - 1] + weights[this.n - 1];
     this.time = new Array(this.n).fill(NaN);
-    this.decidedAt = new Array(this.n).fill(NaN);
     this.isMatched = new Array(this.n).fill(false);
     this.pauseLen = new Array(this.n).fill(0);
-    this.show = new Array(this.n).fill(false);
     this.locked = new Array(this.n).fill(false);
     this.time[0] = 0;
-    this.show[0] = true;
     this.locked[0] = true;
   }
 
@@ -624,22 +635,11 @@ class StreamAligner {
 
   // Advance the playhead between partials (called from the 100 ms poll). Locks
   // the boundaries the playhead has now passed using the provisional times from
-  // the last re-solve — no DP work, so it is cheap to call every tick (I1/I2).
+  // the last re-solve — no DP work, so it is cheap to call every tick (I1/I2/I4).
   advance(playhead: number): void {
     if (this.isRefused || this.state !== 'tracking') return;
     this.furthestPlayhead = Math.max(this.furthestPlayhead, playhead, 0);
-    let anchor = 0;
-    for (let i = this.n - 1; i >= 1; i--) if (this.locked[i]) { anchor = i; break; }
-    for (let i = anchor + 1; i < this.n; i++) {
-      if (this.locked[i]) continue;
-      if (Number.isNaN(this.time[i])) break;
-      if (this.time[i] > this.furthestPlayhead) break;
-      this.locked[i] = true;
-      this.decidedAt[i] = this.analysedTo;
-      if (Number.isNaN(this.firstDecidedAnalysed)) this.firstDecidedAnalysed = this.analysedTo;
-    }
-    this.refreshShow(this.analysedTo);
-    this.checkLost();
+    this.lockPassed(this.analysedTo);
   }
 
   // State 2: find a speaking rate that explains the pauses heard so far.
@@ -650,14 +650,17 @@ class StreamAligner {
       const rate =
         STREAM_RATE_LO *
         Math.pow(STREAM_RATE_HI / STREAM_RATE_LO, c / (STREAM_RATE_CANDIDATES - 1));
-      // Boundaries whose estimate falls inside the analysed audio.
+      // Boundaries whose estimate falls inside the analysed audio, capped so a
+      // long reply's acquisition stays bounded (the window slides forward as
+      // more audio is analysed).
       let m = 0;
       for (let i = 1; i < this.n; i++) if (this.before[i] * rate <= analysedTo) m = i;
+      m = Math.min(m, STREAM_ACQUIRE_WINDOW);
       if (m < 1) {
         scored.push({ rate, score: Infinity });
         continue;
       }
-      const result = alignDetailed(this.before.slice(0, m + 1), usable, rate, analysedTo, 0, analysedTo);
+      const result = alignDetailed(this.before.slice(0, m + 1), usable, rate, Infinity, 0, analysedTo);
       if (!result) {
         scored.push({ rate, score: Infinity });
         continue;
@@ -686,10 +689,9 @@ class StreamAligner {
       if (!(cand.score >= best.score + STREAM_SCORE_MARGIN)) return; // ambiguous: wait
     }
     const pace = best.pace;
-    if (!(pace >= SEEK_RATE_MIN && pace <= SEEK_RATE_MAX)) {
-      this.isRefused = true;
-      return;
-    }
+    // A pace outside the band is not a refusal — just wait (the final map will
+    // handle the clip). Only the up-front text gates mark Follow unavailable.
+    if (!(pace >= SEEK_RATE_MIN && pace <= SEEK_RATE_MAX)) return;
     this.pace = pace;
     this.state = 'tracking';
     this.track(usable, analysedTo);
@@ -714,10 +716,13 @@ class StreamAligner {
     let anchor = 0;
     for (let i = this.n - 1; i >= 1; i--) if (this.locked[i]) { anchor = i; break; }
     const anchorTime = this.time[anchor];
-    const result = alignDetailed(this.before.slice(anchor), usable, this.pace, analysedTo, anchorTime, analysedTo);
+    // Pass Infinity for the duration: streaming times must not be clamped to the
+    // analysed frontier (the seek clamps already); only matching is bounded.
+    const result = alignDetailed(this.before.slice(anchor), usable, this.pace, Infinity, anchorTime, analysedTo);
     if (!result) return;
-    // Provisional times for the unlocked tail (contiguous decided prefix only;
-    // once undecided, this boundary and every later one get no time).
+    // Provisional times for the unlocked tail (contiguous solved prefix only;
+    // once a boundary is past the analysed frontier, it and every later one get
+    // no time).
     for (let j = 1; j < result.chosen.length; j++) {
       const i = anchor + j;
       if (this.locked[i]) continue;
@@ -729,7 +734,7 @@ class StreamAligner {
         this.isMatched[i] = true;
         this.pauseLen[i] = option.length;
       } else if (analysedTo > estimate + reach) {
-        this.time[i] = Math.max(0, Math.min(estimate, analysedTo - 0.25));
+        this.time[i] = Math.max(0, estimate);
         this.isMatched[i] = false;
         this.pauseLen[i] = 0;
       } else {
@@ -739,41 +744,37 @@ class StreamAligner {
         break;
       }
     }
-    // Lock the boundaries the playhead has now passed (I1); they never move again.
-    for (let i = anchor + 1; i < this.n; i++) {
+    this.lockPassed(analysedTo);
+  }
+
+  // Lock the contiguous prefix of boundaries the playhead has passed, but only
+  // while each is confident (I4): a long pause, a small pace error, or at least
+  // STREAM_CONFIRM_AHEAD_S of audio analysed past it. A boundary the playhead
+  // has reached but that is not yet confident stays unlocked and re-solvable, so
+  // the highlight holds at the previous sentence rather than jumping to a guess.
+  private lockPassed(analysedTo: number): void {
+    for (let i = 1; i < this.n; i++) {
       if (this.locked[i]) continue;
-      if (Number.isNaN(this.time[i])) break;
-      if (this.time[i] > this.furthestPlayhead) break; // not reached yet: still revisable
+      if (Number.isNaN(this.time[i])) break; // past the analysed frontier
+      if (this.time[i] > this.furthestPlayhead) break; // the playhead has not reached it
+      let prev = 0;
+      for (let a = i - 1; a >= 0; a--) if (this.locked[a]) { prev = a; break; }
+      const err = this.boundaryPaceError(i, prev);
+      const confident = this.pauseLen[i] >= STREAM_CONFIDENT_PAUSE_S || err <= STREAM_PACE_ERROR_OK;
+      if (!confident && analysedTo < this.time[i] + STREAM_CONFIRM_AHEAD_S) break; // hold; confirm later
       this.locked[i] = true;
-      this.decidedAt[i] = analysedTo;
       if (Number.isNaN(this.firstDecidedAnalysed)) this.firstDecidedAnalysed = analysedTo;
     }
-    this.refreshShow(analysedTo);
     this.checkLost();
   }
 
-  // I4: a boundary may advance the highlight only once it is confident (a long
-  // pause, or small pace error) or after enough extra analysed audio confirms it.
-  private refreshShow(analysedTo: number): void {
-    for (let i = 1; i < this.n; i++) {
-      if (this.show[i] || !this.locked[i]) continue; // only a locked boundary can show
-      const estimate = this.estimateOf(i);
-      const paceError = Math.abs(this.time[i] - estimate) / Math.max(1, estimate);
-      const confident = this.pauseLen[i] >= STREAM_CONFIDENT_PAUSE_S || paceError <= STREAM_PACE_ERROR_OK;
-      if (confident || analysedTo >= this.decidedAt[i] + STREAM_CONFIRM_AHEAD_S) this.show[i] = true;
-    }
-  }
-
-  // The current pace estimate of boundary i's time, anchored at the last locked,
-  // matched boundary at or before it (for the pace-error / confidence check).
-  private estimateOf(i: number): number {
-    let anchor = 0;
-    for (let a = i - 1; a >= 0; a--)
-      if (this.locked[a] && (a === 0 || this.isMatched[a])) {
-        anchor = a;
-        break;
-      }
-    return this.time[anchor] + (this.before[i] - this.before[anchor]) * this.pace;
+  // The relative pace error of boundary i measured from the previous locked
+  // boundary: |segment − expected| / max(1, expected) (design I4, same as the
+  // DP's pace term and checkLost).
+  private boundaryPaceError(i: number, prev: number): number {
+    const expected = (this.before[i] - this.before[prev]) * this.pace;
+    const segment = this.time[i] - this.time[prev];
+    return Math.abs(segment - expected) / Math.max(1, expected);
   }
 
   private checkLost(): void {
@@ -781,32 +782,49 @@ class StreamAligner {
     const window: number[] = [];
     for (let i = this.n - 1; i >= 1 && window.length < STREAM_LOST_WINDOW; i--) if (this.locked[i]) window.push(i);
     if (window.length < STREAM_LOST_WINDOW) return; // not enough history yet
-    const matched = window.filter((i) => this.isMatched[i]).length;
-    const errors = window.filter((i) => this.isMatched[i]).map((i) => Math.abs(this.time[i] - this.estimateOf(i)) / Math.max(1, this.estimateOf(i)));
-    if (matched < STREAM_LOST_MIN_MATCHED || median(errors) > STREAM_LOST_PACE_ERROR) {
+    const matched = window.filter((i) => this.isMatched[i]);
+    const errors = matched.map((i) => {
+      let prev = 0;
+      for (let a = i - 1; a >= 0; a--) if (this.locked[a]) { prev = a; break; }
+      return this.boundaryPaceError(i, prev);
+    });
+    if (matched.length < STREAM_LOST_MIN_MATCHED || (errors.length > 0 && median(errors) > STREAM_LOST_PACE_ERROR)) {
       this.state = 'lost';
       this.lostCount++;
     }
   }
 
-  // Per-sentence times for the controller's seek map. Undecided boundaries get
-  // their best current estimate but are flagged not-decided, so nothing crosses
-  // them. Clamped to the analysed frontier (I3).
+  // Per-sentence times for the controller's seek map. A boundary with no solved
+  // time yet gets a cheap running estimate (single pass, no rescan). Not clamped
+  // to the analysed frontier — the seek guards clamp (design item 6).
   times(): number[] {
     const out = new Array(this.n);
+    let lastTime = 0;
+    let lastBefore = 0;
     for (let i = 0; i < this.n; i++) {
-      out[i] = Number.isNaN(this.time[i]) ? Math.min(this.estimateOf(i), this.analysedTo) : this.time[i];
+      if (!Number.isNaN(this.time[i])) {
+        out[i] = this.time[i];
+        lastTime = this.time[i];
+        lastBefore = this.before[i];
+      } else {
+        out[i] = lastTime + (this.before[i] - lastBefore) * this.pace;
+      }
     }
     return out;
   }
 
+  // Which boundaries the highlight may be on: the locked (frozen) ones (I1/I4).
   decided(): boolean[] {
-    // Before the pace is acquired, show nothing at all — not even sentence 0
-    // (design F: no highlight/scroll/chip before tracking).
-    if (this.state === 'acquiring') return new Array(this.n).fill(false);
-    // A boundary is usable by the highlight only if it is frozen AND allowed to
-    // show (I4). Boundary 0 is always decided once tracking.
-    return this.show.map((show, i) => show && (i === 0 || !Number.isNaN(this.time[i])));
+    if (this.state !== 'tracking') return new Array(this.n).fill(false);
+    return this.locked.slice();
+  }
+
+  // Which boundaries the user may Alt+click / preview / Next to: any with a
+  // solved time inside the analysed audio, even if the playhead has not reached
+  // them yet (design item 1). A seek there locks through the target next tick.
+  available(): boolean[] {
+    if (this.state !== 'tracking') return new Array(this.n).fill(false);
+    return this.time.map((t, i) => i === 0 || !Number.isNaN(t));
   }
 
   metrics(): { status: string; frozen: number; firstDecidedAnalysed: number; lostCount: number } {
@@ -1141,9 +1159,15 @@ class ChatGPTReadAloudController {
   private streamUnsynced = false;
   // Diagnostics logged once when a streamed clip's final map is built (design E).
   private streamMetricsLogged = false;
-  // Reconcile hold: while now < this, the highlight may not move backward (keeps
-  // the streaming sentence shown until the final map catches up, design E).
-  private reconcileHoldUntil = 0;
+  // Reconcile hold (design E): the index of the streaming sentence to keep shown
+  // until the final map catches up to it (-1 = no hold). Cleared on a user seek.
+  private reconcileHoldIndex = -1;
+  // Throttle the streaming DP re-solve to ≤ 1/s unless a new usable pause closed.
+  private lastStreamSolveAt = 0;
+  private lastStreamUsablePauses = 0;
+  // Throttle the per-poll reply-discovery probe while a streaming clip's reply
+  // is not yet in the DOM (design nit: don't query every 100 ms).
+  private lastStreamProbeAt = 0;
   // Set once PAUSES has arrived for the current clip (even if empty), so the
   // Follow button can tell "still waiting" from "no pauses, no highlight" (RT-84)
   private pausesKnown = false;
@@ -1700,6 +1724,9 @@ class ChatGPTReadAloudController {
     this.syncContinuousButton();
     if (on) {
       this.streamRefused = false; // re-evaluate the streaming gates for this clip
+      this.lastStreamProbeAt = 0; // don't let the probe throttle delay the rebuild
+      this.lastStreamSolveAt = 0;
+      this.lastStreamUsablePauses = 0;
       this.buildSeekMap();
       this.pumpStreamFollow(); // if a clip is streaming in, start the aligner now
     } else {
@@ -2410,6 +2437,17 @@ class ChatGPTReadAloudController {
       { passive: true },
     );
 
+    // A user seek cancels a reconcile hold (design E): the held streaming
+    // sentence should give way to wherever they jumped.
+    this.audioPlayer.addEventListener(
+      'seeking',
+      () => {
+        if (this.audioPlayer !== boundAudio) return;
+        this.reconcileHoldIndex = -1;
+      },
+      { passive: true },
+    );
+
     this.audioPlayer.addEventListener(
       'ended',
       () => {
@@ -2563,6 +2601,9 @@ class ChatGPTReadAloudController {
   // retries; when there can be no map (Follow along off, approximate timeline,
   // code/table/math, timing refused) it is cleared so the poll gives up.
   private buildSeekMap(): void {
+    // The sentence the streaming map was showing, captured before anything
+    // clears it, so the reconcile can hold it until the final map catches up (E).
+    const shownBefore = this.highlighted;
     // Streaming follow-along (design E): the clip has finished downloading but
     // its final PAUSES has not arrived yet. Keep the streaming map alive so the
     // highlight does not blink off in the gap; the final PAUSES rebuilds here
@@ -2570,6 +2611,12 @@ class ChatGPTReadAloudController {
     if (this.streamAligner && this.seekMap && !this.pausesKnown && streamFollowEnabled() && loadPrefs().followAlong) {
       return this.refreshFollowButton();
     }
+    // We are (re)building the finished-clip map now, so the streaming aligner is
+    // done. Snapshot what the reconcile needs, then clear it, so every early
+    // return below drops the stale aligner (design nit).
+    const streamed = this.streamSentences;
+    const streamAligner = this.streamAligner;
+    this.clearStreamFollow();
     this.seekMap = null;
     this.seekMapWanted = null;
     this.clearSentenceHighlight();
@@ -2656,17 +2703,21 @@ class ChatGPTReadAloudController {
     }
     if (sentences) {
       // Reconcile with the streaming map this clip was showing (design E): if
-      // the final map would move the highlight backward, hold the shown
-      // sentence until playback catches up (<= RECONCILE_HOLD_MS). A user seek
-      // (force recompute) cancels the hold. Log the per-clip diagnostics once.
-      if (this.streamAligner) this.reconcileFinalMap(sentences);
+      // the final map would move the highlight backward, hold the shown sentence
+      // until playback catches up (while it is <= RECONCILE_HOLD_MS ahead). Log
+      // the per-clip diagnostics once. Then swap the map and repaint in the same
+      // tick, so the highlight never blinks off between maps.
+      if (streamAligner && streamed) this.reconcileFinalMap(sentences, shownBefore, streamed, streamAligner);
       this.seekMap = { root, spans, sentences, messageId: id };
-      this.clearStreamFollow();
+      // Repaint now so the highlight never blinks off between maps. NOT forced:
+      // a forced recompute would cancel the reconcile hold this call just set
+      // (force is for user seeks). highlighted was cleared to -1 above, so the
+      // paint happens anyway.
+      this.updateSentenceHighlight();
       this.onSeekMapAvailable();
     } else {
       debugLog('[ChatGPT Read Aloud Controller]: no seek map (sentence timing did not add up)');
       this.seekMapWanted = null; // timing refused: no map, stop retrying
-      this.clearStreamFollow();
     }
     this.refreshFollowButton();
   }
@@ -2674,20 +2725,21 @@ class ChatGPTReadAloudController {
   // Compare the final map with the streaming map that was on screen, set the
   // reconcile hold if the final would jump the highlight backward, and log the
   // per-clip streaming diagnostics once (design E).
-  private reconcileFinalMap(finalSentences: Sentence[]): void {
-    const streamed = this.streamSentences;
-    const aligner = this.streamAligner;
-    if (!streamed || !aligner || streamed.length !== finalSentences.length) return;
-    const shown = this.highlighted;
-    if (shown > 0 && streamed[shown]?.decided !== false) {
+  private reconcileFinalMap(finalSentences: Sentence[], shown: number, streamed: Sentence[], aligner: StreamAligner): void {
+    if (streamed.length !== finalSentences.length) return;
+    this.reconcileHoldIndex = -1;
+    if (shown > 0 && shown < finalSentences.length && streamed[shown]?.decided !== false) {
       const audio = this.audioPlayer;
       const now = audio ? audio.currentTime : 0;
       let finalIndex = 0;
       finalSentences.forEach((s, i) => {
         if (s.time <= now + 0.05) finalIndex = i;
       });
-      if (finalIndex < shown) {
-        this.reconcileHoldUntil = Date.now() + RECONCILE_HOLD_MS;
+      // Hold only if the final would step the highlight back AND playback will
+      // reach the shown sentence's final start within RECONCILE_HOLD_MS — else
+      // the streaming map was simply wrong, so switch at once (design E).
+      if (finalIndex < shown && finalSentences[shown].time <= now + RECONCILE_HOLD_MS / 1000) {
+        this.reconcileHoldIndex = shown;
         debugLog('[ChatGPT Read Aloud Controller]: reconcile hold — final map is behind the shown sentence', { shown, finalIndex });
       }
     }
@@ -2734,9 +2786,16 @@ class ChatGPTReadAloudController {
       this.refreshFollowButton();
     }
     // Streaming follow-along: (re)discover the reply and keep the streaming map
-    // bound to it across remounts, reusing the aligner's frozen boundaries. The
-    // final-map rebuild below is for the finished clip only.
-    if (this.audioPlayer && isStreaming(this.audioPlayer)) return this.pumpStreamFollow();
+    // bound to it across remounts, reusing the aligner's frozen boundaries. Also
+    // keep advancing in the COMPLETED→final-PAUSES gap (an aligner still exists
+    // and the final pauses have not arrived, design item 7). The final-map
+    // rebuild below is for the finished clip once its pauses are known.
+    if (
+      (this.audioPlayer && isStreaming(this.audioPlayer)) ||
+      (this.streamAligner && !this.pausesKnown)
+    ) {
+      return this.pumpStreamFollow();
+    }
     const want = this.seekMapWanted;
     if (!want || this.seekMap) return; // nothing wanted, or already healthy
     if (want.page !== location.pathname) return; // switched away: rebuild on return
@@ -2762,8 +2821,18 @@ class ChatGPTReadAloudController {
   private pumpStreamFollow(): void {
     if (!streamFollowEnabled() || !loadPrefs().followAlong) return;
     const audio = this.audioPlayer;
-    if (!audio || !isStreaming(audio) || this.approximate() || this.streamRefused) return;
-    if (!this.streamAligner) return this.startStreamFollow();
+    if (!audio || this.approximate() || this.streamRefused) return;
+    // Act while the clip streams, or in the COMPLETED→final-PAUSES gap (an
+    // aligner exists and the final pauses have not arrived yet, design item 7).
+    const streaming = isStreaming(audio);
+    if (!streaming && !(this.streamAligner && !this.pausesKnown)) return;
+    if (!this.streamAligner) {
+      if (!streaming) return;
+      // Throttle the reply-discovery DOM probe to ~1/s (design nit).
+      if (Date.now() - this.lastStreamProbeAt < 1000) return;
+      this.lastStreamProbeAt = Date.now();
+      return this.startStreamFollow();
+    }
     // Aligner exists and the map is healthy: advance the playhead and repaint
     // (the poll runs this every tick; the DP only re-runs on a partial).
     if (this.seekMap && this.seekMap.root.isConnected) return this.reflectStream();
@@ -2796,7 +2865,11 @@ class ChatGPTReadAloudController {
     const { text } = readReplyText(root);
     if (textSeekShare(text) > SEEK_SYMBOLIC_MAX) return this.refuseStream(); // number/URL-heavy
     const parts = splitSentences(text);
-    if (parts.length < 2) return this.refuseStream();
+    // A remount can be seen mid-render with fewer than two sentences: don't
+    // refuse permanently — leave seekMapWanted set and retry (settle like the
+    // final path). A genuinely one-sentence reply stays "loading", then the
+    // final map resolves it (design nit).
+    if (parts.length < 2) return;
     const sentences: Sentence[] = parts.map((p) => ({ start: p.start, end: p.end, time: 0, decided: false }));
     sentences[0].decided = true;
     const weights = parts.map((p) => speechWeight(text.slice(p.start, p.end)));
@@ -2828,11 +2901,19 @@ class ChatGPTReadAloudController {
   }
 
   // On a PAUSES_PARTIAL: feed the aligner the new analysed frontier and all
-  // provisional pauses (the DP re-runs here, ≤ 1/s), then repaint the map.
+  // provisional pauses (the DP re-runs here). Throttled to ≤ 1/s unless a new
+  // pause ≥ SEEK_PAUSE_MIN_S has closed since the last re-solve (design item 5),
+  // so a burst of partials can't re-run the DP many times a second.
   private refreshStreamAligner(): void {
     const aligner = this.streamAligner;
     if (!aligner || !this.streamSentences) return;
     if (this.approximate()) return this.dropStreamOnApproximate();
+    const now = Date.now();
+    const usableNow = this.provisionalPauses.filter(([s, e]) => e - s >= SEEK_PAUSE_MIN_S).length;
+    const newPause = usableNow > this.lastStreamUsablePauses;
+    if (!newPause && now - this.lastStreamSolveAt < 1000) return this.reflectStream();
+    this.lastStreamSolveAt = now;
+    this.lastStreamUsablePauses = usableNow;
     aligner.update(this.provisionalPauses, this.lastPartialTo, this.audioPlayer?.currentTime ?? 0);
     this.reflectStream();
   }
@@ -2849,9 +2930,11 @@ class ChatGPTReadAloudController {
     if (aligner.refused) return this.refuseStream();
     const times = aligner.times();
     const decided = aligner.decided();
+    const analysed = aligner.available();
     sentences.forEach((s, i) => {
       s.time = times[i];
       s.decided = decided[i];
+      s.analysed = analysed[i];
     });
     this.streamUnsynced = aligner.status === 'lost';
     if (this.streamUnsynced) {
@@ -2893,9 +2976,11 @@ class ChatGPTReadAloudController {
         // even on a part that has not been analysed yet (design F).
         event.preventDefault();
         event.stopPropagation();
-        // Streaming: that sentence is past the analysed/confident frontier. Never
-        // seek there and never queue the jump — say so instead (design F, I3).
-        if (sentence.decided === false) {
+        // Streaming: a sentence is seekable once it has been ANALYSED (has a
+        // solved time in the analysed audio), even if the playhead has not
+        // reached it yet (design item 1). A part past the analysed frontier is
+        // not — never seek there and never queue the jump, just say so (F, I3).
+        if (sentence.analysed === false) {
           this.announceNotLoaded();
           return;
         }
@@ -2907,8 +2992,11 @@ class ChatGPTReadAloudController {
           const end = buffered && buffered.length ? buffered.end(buffered.length - 1) : this.lastPartialTo;
           if (end > 0) target = Math.min(target, end - 0.25);
         }
+        if (!Number.isFinite(target)) return; // never seek to a non-finite time
         audio.currentTime = Math.max(0, target);
         if (audio.paused) void audio.play().catch(() => {});
+        // Lock through the target so the highlight lands on it now, then repaint.
+        this.reflectStream();
         this.updateSentenceHighlight(true);
       },
       { capture: true },
@@ -2945,8 +3033,9 @@ class ChatGPTReadAloudController {
       const map = this.seekMap;
       if (!armed || !map || !map.root.isConnected || typeof Highlight === 'undefined' || !CSS.highlights) return;
       const index = this.sentenceAtPoint(map, lastX, lastY);
-      // No preview over a streaming part that has not been analysed yet (F).
-      const range = index >= 0 && map.sentences[index].decided !== false ? this.rangeFor(map, map.sentences[index]) : null;
+      // No preview over a streaming part that has not been analysed yet (F) —
+      // analysed parts preview even before the playhead reaches them (item 1).
+      const range = index >= 0 && map.sentences[index].analysed !== false ? this.rangeFor(map, map.sentences[index]) : null;
       if (range) CSS.highlights.set(PREVIEW_HIGHLIGHT, new Highlight(range));
       else this.clearPreview();
     };
@@ -3057,13 +3146,14 @@ class ChatGPTReadAloudController {
       return;
     }
     // During playback the highlight only ever advances (I2): streaming frozen
-    // times are monotonic, so the computed index never drops on its own. The
-    // one case it could is the final map replacing the streaming map with the
-    // playhead in an earlier final sentence — hold the shown one until playback
-    // catches up, but no longer than RECONCILE_HOLD_MS, then switch (design E).
-    // A deliberate recompute (a seek, force=true) cancels the hold.
-    if (!force && this.highlighted >= 0 && index < this.highlighted && Date.now() < this.reconcileHoldUntil) {
-      index = this.highlighted;
+    // times are monotonic, so the computed index never drops on its own. The one
+    // case it could is the final map replacing the streaming map with the
+    // playhead in an earlier final sentence — hold the shown one until the final
+    // index catches up to it (design E). A deliberate recompute (a seek,
+    // force=true) cancels the hold, as does the audio's `seeking` event.
+    if (this.reconcileHoldIndex >= 0) {
+      if (force || index >= this.reconcileHoldIndex) this.reconcileHoldIndex = -1; // caught up / seek
+      else index = this.reconcileHoldIndex;
     }
     if (index === this.highlighted && !force) return;
     this.highlighted = index;
@@ -3215,7 +3305,10 @@ class ChatGPTReadAloudController {
   // if the sentence has gone off screen (owner 2026-12-07).
   private onUserScrollIntent(): void {
     if (!loadPrefs().followAlong) return;
-    if (!this.seekMap) {
+    // No map, or a streaming map with nothing highlighted yet (acquiring): a
+    // scroll arms scrolledBeforeMap so the map arriving never jumps the page
+    // the user moved (design item 4).
+    if (!this.seekMap || this.highlighted < 0) {
       if (this.audioPlayer) this.scrolledBeforeMap = true;
       return;
     }
@@ -3400,9 +3493,11 @@ class ChatGPTReadAloudController {
     this.currentScroller = scroller; // for the scoped intent listeners
     if (!scroller) return this.setBackToReading(false);
 
-    // Streaming lost the pace (design D state 4): keep the map and any hold so
-    // auto-scroll does not jump the page, but do not follow or chase anything.
-    if (this.streamUnsynced) return;
+    // Streaming lost the pace (design D state 4), or no sentence is highlighted
+    // yet (still acquiring the pace): keep the map and any hold so auto-scroll
+    // does not jump the page, but do not follow or chase sentence 0 (design item
+    // 4). A user scroll meanwhile arms scrolledBeforeMap (onUserScrollIntent).
+    if (this.streamUnsynced || this.highlighted < 0) return;
 
     const chipShown = this.backToReadingShown();
     // Cheap idle gate: nothing to do while paused/ended and nothing is on hold
@@ -3415,7 +3510,7 @@ class ChatGPTReadAloudController {
     ) {
       return;
     }
-    const index = this.highlighted >= 0 ? this.highlighted : 0;
+    const index = this.highlighted;
 
     const range = this.rangeFor(map, map.sentences[index]);
     const placement = range ? this.sentencePlacement(range, map.root) : null;
@@ -3496,10 +3591,12 @@ class ChatGPTReadAloudController {
     const audio = this.audioPlayer;
     if (map && audio && map.root.isConnected) {
       this.updateSentenceHighlight(true);
-      const index = this.highlighted >= 0 ? this.highlighted : 0;
-      const range = this.rangeFor(map, map.sentences[index]);
-      const placement = range ? this.sentencePlacement(range, map.root) : null;
-      if (placement && !placement.inBand) this.performAutoScroll(placement.scroller, placement.delta);
+      // Nothing highlighted yet (streaming, acquiring): no sentence to bring back.
+      if (this.highlighted >= 0) {
+        const range = this.rangeFor(map, map.sentences[this.highlighted]);
+        const placement = range ? this.sentencePlacement(range, map.root) : null;
+        if (placement && !placement.inBand) this.performAutoScroll(placement.scroller, placement.delta);
+      }
     }
     this.setBackToReading(false);
   }
@@ -5660,7 +5757,10 @@ class ChatGPTReadAloudController {
     this.streamRefused = false;
     this.streamUnsynced = false;
     this.streamMetricsLogged = false;
-    this.reconcileHoldUntil = 0;
+    this.reconcileHoldIndex = -1;
+    this.lastStreamSolveAt = 0;
+    this.lastStreamUsablePauses = 0;
+    this.lastStreamProbeAt = 0;
     this.warnedNoReply = false;
     this.seekMap = null;
     this.seekMapWanted = null;
@@ -6062,7 +6162,9 @@ class ChatGPTReadAloudController {
     const sentences = this.currentSentences();
     if (!sentences || !sentences.length) return false;
     if (this.audioPlayer && isStreaming(this.audioPlayer) && this.streamAligner) {
-      return sentences.some((s, i) => i > 0 && s.decided !== false);
+      // Step by sentence once at least one interior boundary has been analysed
+      // (Next can move to it); before that, fall back to ±10 s (design F/item 1).
+      return sentences.some((s, i) => i > 0 && s.analysed !== false);
     }
     return true;
   }
@@ -6080,9 +6182,10 @@ class ChatGPTReadAloudController {
   // lead-in). A second Previous within PREVIOUS_SENTENCE_WINDOW_MS (wall clock)
   // of the last one goes to the sentence before; otherwise Previous restarts the
   // current sentence (RT fix 8). No next sentence (or no alignment): nothing.
-  // Streaming (design F): Next only crosses decided boundaries — at the analysed
-  // frontier it does nothing and says the part has not loaded; Previous uses the
-  // frozen (decided) boundaries.
+  // Streaming (design F / item 1): Next moves to the next ANALYSED sentence
+  // (even one the playhead has not reached) — at the analysed frontier it does
+  // nothing and says the part has not loaded; Previous uses the frozen
+  // (decided) boundaries behind the playhead.
   private stepSentence(direction: -1 | 1): void {
     const sentences = this.currentSentences();
     const audio = this.audioPlayer;
@@ -6090,15 +6193,16 @@ class ChatGPTReadAloudController {
     const now = audio.currentTime;
     let target: number;
     if (direction > 0) {
-      const next = sentences.find((s) => s.time > now + SENTENCE_STEP_EPSILON_S && s.decided !== false);
+      const next = sentences.find((s) => s.time > now + SENTENCE_STEP_EPSILON_S && s.analysed !== false);
       if (!next) {
-        // No decided sentence ahead. If later ones merely are not analysed yet
-        // (streaming frontier), say so; otherwise we are in the last sentence.
-        if (this.streamAligner && isStreaming(audio) && sentences.some((s) => s.decided === false)) {
+        // Nothing analysed ahead. If later ones are merely past the streaming
+        // frontier, say so; otherwise we are in the last sentence.
+        if (this.streamAligner && isStreaming(audio) && sentences.some((s) => s.analysed === false)) {
           this.announceNotLoaded();
         }
         return;
       }
+      if (!Number.isFinite(next.time)) return;
       target = next.time;
     } else {
       let current = 0;
@@ -6114,6 +6218,7 @@ class ChatGPTReadAloudController {
     this.currentState.currentTime = target;
     this.updateProgress();
     this.updateTimeDisplay();
+    this.reflectStream(); // lock through the target so the highlight lands on it
     this.updateSentenceHighlight(true);
     debugLog('[ChatGPT Read Aloud Controller]: Stepped to sentence start at:', target);
   }

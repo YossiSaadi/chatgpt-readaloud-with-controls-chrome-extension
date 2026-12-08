@@ -276,14 +276,20 @@ test('flag on: a text change mid-stream resets the aligner (I6)', async (t) => {
   await app.partial(plan.trueTime[3] + 0.4, plan.pauses.slice(0, 3));
   audio.currentTime = plan.trueTime[2] + 0.2;
   await tick(150);
-  assert.ok(app.highlight(), 'highlighted before the text changed');
-  // ChatGPT rewrites the reply with different text.
-  reply.holder.innerHTML = '<p>A completely different reply. With other words entirely. And a third clause.</p>';
+  assert.ok(app.highlight()?.startsWith('Then a third sentence'), 'highlighted the old text');
+  // ChatGPT rewrites the reply's text (the same clip keeps streaming, so the
+  // pauses are unchanged). The aligner must re-split the new text (I6): the old
+  // sentence offsets must never keep highlighting the new text's nodes.
+  reply.holder.innerHTML = '<p>A short new reply. With two clauses only.</p>';
   await tick(250); // let the poll notice and reset
-  await app.partial(plan.trueTime[4] + 0.4, plan.pauses.slice(0, 4));
-  await tick(150);
-  // The old alignment must not keep highlighting stale offsets of new text.
-  assert.ok(!(app.highlight() || '').startsWith('Then a third sentence'), 'the stale alignment was reset on text change');
+  await app.partial(plan.trueTime[5] + 0.4, plan.pauses.slice(0, 5));
+  audio.currentTime = plan.trueTime[3] + 0.2;
+  await tick(200);
+  // Whatever (if anything) is highlighted belongs to the NEW text, never a
+  // stale slice of the old one.
+  const hl = app.highlight();
+  if (hl) assert.ok('A short new reply. With two clauses only.'.includes(hl.trim()), `highlight is new-text content: ${hl}`);
+  assert.ok(!(hl || '').startsWith('Then a third sentence'), 'the stale old alignment is gone');
 });
 
 test('flag on: a clip that completes while still acquiring gets today’s offline map', async (t) => {
@@ -364,23 +370,26 @@ test('flag on: a remount mid-stream keeps the frozen boundaries (no re-acquire)'
   assert.equal(app.followState(), 'active', 'still tracking (did not re-acquire)');
 });
 
-test('flag on: Alt+click only ever seeks to a finite, in-buffer time (no seek to non-finite)', async (t) => {
+test('flag on: Alt+click an ANALYSED sentence ahead of the playhead seeks to it (forward works, item 1)', async (t) => {
   const app = await loadPlayer();
   t.after(app.close);
   const { button, holder, at } = app.addReply(`<p>${PARAGRAPH}</p>`);
   button.click();
-  const audio = await app.streamClip({ bufferedEnd: 0 }); // nothing buffered reported, duration Infinity-like
+  const audio = await app.streamClip('ra-1', { bufferedEnd: 1000 }); // plenty buffered, so the clamp never bites
   audio.duration = Infinity;
   const plan = app.planFrom(PARAGRAPH);
-  await app.partial(plan.trueTime[4] + 0.4, plan.pauses.slice(0, 4));
-  audio.currentTime = 0.2;
+  await app.partial(plan.trueTime[4] + 0.4, plan.pauses.slice(0, 4)); // analyses boundaries 1..4
+  audio.currentTime = 0.2; // the playhead is still in sentence 0, well behind sentence 2
   await tick(150);
-  // Alt+click a decided (analysed) sentence: the seek target must be finite.
+  const idx = 2; // "Then a third sentence ..." — analysed but NOT yet played
   const p = holder.querySelector('p').firstChild;
-  at(p, p.data.indexOf('Then a third'));
+  at(p, p.data.indexOf('Then a third') + 1);
   app.altClick(holder.querySelector('p'));
   assert.ok(Number.isFinite(audio.currentTime), `seek is finite: ${audio.currentTime}`);
-  assert.ok(audio.currentTime > 0, 'seeked into the analysed region');
+  // It jumped forward to that sentence's start, not nowhere and not sentence 0.
+  assert.ok(Math.abs(audio.currentTime - plan.trueTime[idx]) < 0.2, `jumped to sentence ${idx} (${plan.trueTime[idx]}), got ${audio.currentTime}`);
+  await tick(150);
+  assert.ok(app.highlight()?.startsWith('Then a third sentence'), `and the highlight landed on it: ${app.highlight()}`);
 });
 
 // An auto-scroll-capable scroller (mirrors tests/player.test.mjs), for the
@@ -432,4 +441,39 @@ test('flag on: lost → final never scrolls a page the user scrolled away from',
   await app.finalPauses(plan.pauses);
   await tick(200);
   assert.equal(s.scrolls.length, before, 'no auto-scroll jumped the page the user had scrolled away from');
+});
+
+test('flag on: reconcile holds the shown sentence when the final map lands behind, and a seek releases it (E)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { button, holder, at } = app.addReply(`<p>${PARAGRAPH}</p>`);
+  button.click();
+  const audio = await app.streamClip('ra-1', { bufferedEnd: 1000 });
+  audio.duration = Infinity;
+  // Provisional (streaming) pauses run FAST (0.06 s/weight); the final pauses run
+  // slower (0.09), so at completion the final map puts the playhead an earlier
+  // sentence than the streaming map was showing — the hold case.
+  const prov = app.planFrom(PARAGRAPH, 0.06);
+  const fin = app.planFrom(PARAGRAPH, 0.09);
+  await app.partial(prov.trueTime[5] + 0.3, prov.pauses.slice(0, 5));
+  audio.currentTime = prov.trueTime[3] + 0.1; // inside streaming sentence 3
+  await tick(150);
+  assert.ok(app.highlight()?.startsWith('The fourth sentence'), `streaming shows sentence 3: ${app.highlight()}`);
+
+  delete audio.dataset.streaming;
+  audio.duration = fin.trueTime[6] + 1;
+  await app.completed();
+  await app.finalPauses(fin.pauses); // final sentence 3 starts later than the playhead
+  await tick(150);
+  // Held: the highlight stays on sentence 3 rather than snapping back, even
+  // though the final map would place the playhead in an earlier sentence.
+  assert.ok(app.highlight()?.startsWith('The fourth sentence'), `held on sentence 3 after the final map: ${app.highlight()}`);
+
+  // A user seek backward releases the hold: the highlight follows the seek.
+  audio.currentTime = fin.trueTime[1] + 0.1;
+  audio.dispatchEvent(new app.window.Event('seeking'));
+  await tick(150);
+  assert.ok(!(app.highlight() || '').startsWith('The fourth sentence'), `seek released the hold: ${app.highlight()}`);
+  void holder;
+  void at;
 });

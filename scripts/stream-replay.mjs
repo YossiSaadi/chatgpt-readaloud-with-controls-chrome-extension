@@ -55,6 +55,9 @@ function replay(fixture, lookahead) {
   let prevIndex = -1;
   let backwardMoves = 0;
   let firstHighlightAt = NaN;
+  let steps = 0; // playback steps once the clip is actually playing (p <= duration)
+  let wrongSteps = 0; // the highlighted sentence differs from the offline-correct one
+  let missingSteps = 0; // nothing highlighted while the offline map would show a sentence
   for (let p = 0; p <= duration + DT; p += DT) {
     const analysedTo = Math.min(duration, p + lookahead);
     const fed = pauses.filter(([, end]) => end <= analysedTo + 0.03);
@@ -66,23 +69,52 @@ function replay(fixture, lookahead) {
     if (index >= 0 && Number.isNaN(firstHighlightAt)) firstHighlightAt = p;
     if (index >= 0 && prevIndex >= 0 && index < prevIndex) backwardMoves++;
     if (index >= 0) prevIndex = Math.max(prevIndex, index);
+    if (p <= duration) {
+      let correct = 0; // the sentence the finished-clip map would highlight here
+      for (let i = 0; i < finalTimes.length; i++) if (finalTimes[i] <= p + 0.05) correct = i;
+      steps++;
+      if (index < 0) {
+        if (correct >= 1) missingSteps++; // playing a real sentence but showing nothing
+      } else if (index !== correct) {
+        wrongSteps++; // showing a different sentence than the finished map would
+      }
+    }
   }
   const times = Array.from(aligner.times());
   const decided = Array.from(aligner.decided());
   let frozen = 0;
   let within = 0;
   let badPaceLocks = 0;
+  let early = 0; // froze earlier than the finished map
+  let late = 0; // froze later than the finished map
   for (let i = 1; i < times.length; i++) {
     if (!decided[i]) continue;
     frozen++;
-    const diff = Math.abs(times[i] - finalTimes[i]);
-    if (diff <= 0.5) within++;
-    if (finalTimes[i] > 0 && diff / finalTimes[i] > PACE_LOCK_TOLERANCE) badPaceLocks++;
+    const diff = times[i] - finalTimes[i];
+    if (Math.abs(diff) <= 0.5) within++;
+    if (finalTimes[i] > 0 && Math.abs(diff) / finalTimes[i] > PACE_LOCK_TOLERANCE) badPaceLocks++;
+    if (diff < -0.05) early++;
+    else if (diff > 0.05) late++;
   }
-  const pctWithin = frozen ? within / frozen : 1;
+  // A run that never acquired (froze nothing) scores 0%, not 100% — it fails.
+  const pctWithin = frozen ? within / frozen : 0;
   const m = aligner.metrics();
-  const pass = pctWithin >= GATE_WITHIN && backwardMoves === 0 && badPaceLocks === 0;
-  return { frozen, interior: times.length - 1, pctWithin, backwardMoves, badPaceLocks, firstHighlightAt, status: m.status, lostCount: m.lostCount, pass };
+  const pass = frozen > 0 && pctWithin >= GATE_WITHIN && backwardMoves === 0 && badPaceLocks === 0;
+  return {
+    frozen,
+    interior: times.length - 1,
+    pctWithin,
+    backwardMoves,
+    badPaceLocks,
+    early,
+    late,
+    wrongShare: steps ? wrongSteps / steps : 0,
+    missingShare: steps ? missingSteps / steps : 0,
+    firstHighlightAt,
+    status: m.status,
+    lostCount: m.lostCount,
+    pass,
+  };
 }
 
 const results = [];
@@ -100,25 +132,30 @@ if (asJson) {
   console.log(JSON.stringify(results, null, 2));
 } else {
   const pct = (x) => (x * 100).toFixed(0) + '%';
-  console.log('| fixture | look-ahead | frozen/interior | within 0.5s | backward moves | bad pace locks | status | gate |');
-  console.log('|---|---|---|---|---|---|---|---|');
+  console.log('| fixture | look-ahead | frozen/interior | within 0.5s | backward | bad pace locks | early/late | wrong | missing | gate |');
+  console.log('|---|---|---|---|---|---|---|---|---|---|');
   for (const r of results) {
     if (r.skipped) {
-      console.log(`| ${r.fixture} | ${r.lookahead}s | — | — | — | — | ${r.skipped} | n/a |`);
+      console.log(`| ${r.fixture} | ${r.lookahead}s | — | — | — | — | — | — | — | ${r.skipped} |`);
       continue;
     }
     console.log(
-      `| ${r.fixture} | ${r.lookahead}s | ${r.frozen}/${r.interior} | ${pct(r.pctWithin)} | ${r.backwardMoves} | ${r.badPaceLocks} | ${r.status} | ${r.pass ? 'PASS' : 'FAIL'} |`,
+      `| ${r.fixture} | ${r.lookahead}s | ${r.frozen}/${r.interior} | ${pct(r.pctWithin)} | ${r.backwardMoves} | ${r.badPaceLocks} | ${r.early}/${r.late} | ${pct(r.wrongShare)} | ${pct(r.missingShare)} | ${r.pass ? 'PASS' : 'FAIL'} |`,
     );
   }
-  console.log(`\n${allPass ? 'ALL FIXTURES PASS' : 'NOTE'}: gate is >=95% within 0.5s, 0 backward moves, 0 pace locks >15%.`);
+  console.log(`\n${allPass ? 'ALL FIXTURES PASS' : 'SOME FIXTURES FAILED'} the gate (>=95% within 0.5s, 0 backward moves, 0 pace locks >15%).`);
   console.log(
-    'Look-ahead is how far the analysed frontier leads the playhead. The real decoder always\n' +
+    'Columns: early/late = frozen boundaries that landed before/after the finished map;\n' +
+      'wrong = share of playback time the highlighted sentence differed from the finished map;\n' +
+      'missing = share of playback time nothing was highlighted while a sentence was playing\n' +
+      '(includes the pre-acquisition warm-up, which shows nothing by design).\n' +
+      'Look-ahead is how far the analysed frontier leads the playhead. The real decoder always\n' +
       'leads by seconds, so look-ahead 0 (frontier == playhead) is a pessimistic floor with no\n' +
       'downstream context to disambiguate comma vs sentence pauses; look-ahead >=2 is representative.',
   );
 }
 window.close();
-// This is a report, not a required gate (the gates are pnpm test / type-check /
-// lint / build+check_release / lane). Always exit 0 so it never blocks.
-process.exit(0);
+// A diagnostic/regression tool: exit non-zero if any fixture misses the gate,
+// so a regression is caught, while the required CI gates stay pnpm test /
+// type-check / lint / build+check_release / lane.
+process.exit(allPass ? 0 : 1);

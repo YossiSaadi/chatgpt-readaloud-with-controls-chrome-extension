@@ -69,6 +69,44 @@ const GOLDEN = {
   },
   'rate-too-slow': { text: 'Short one. Another short.', duration: 60, pauses: [[1, 2]], expected: null },
   'one-sentence': { text: 'Only a single sentence here.', duration: 3, pauses: [], expected: null },
+  // CJK (Japanese): Intl.Segmenter splits on 。; ideographs/kana weigh 3× a
+  // letter. Captured from base 47ba0b2.
+  cjk: {
+    text: '猫が好きです。犬も好きです。鳥も大好きです。',
+    duration: 4.5,
+    pauses: [[1.0, 1.55], [2.6, 3.15]],
+    expected: [{ start: 0, end: 7, time: 0 }, { start: 7, end: 14, time: 1.5 }, { start: 14, end: 22, time: 3.1 }],
+  },
+  // Multiple paragraphs (a '\n' between blocks). Captured from base 47ba0b2.
+  'multi-paragraph': {
+    text: 'First paragraph has a sentence. And a second one here.\nSecond paragraph starts now. It wraps things up.',
+    duration: 12,
+    pauses: [[2.6, 3.2], [5.8, 6.4], [8.9, 9.5]],
+    expected: [
+      { start: 0, end: 32, time: 0 },
+      { start: 32, end: 54, time: 3.1500000000000004 },
+      { start: 55, end: 84, time: 6.3500000000000005 },
+      { start: 84, end: 103, time: 9.45 },
+    ],
+  },
+  // A long (10-sentence) reply. Captured from base 47ba0b2.
+  long: {
+    text: 'Sentence one is here. Sentence two follows it. Sentence three keeps going. Sentence four adds more. Sentence five is halfway. Sentence six continues on. Sentence seven is next. Sentence eight nears the end. Sentence nine is almost there. Sentence ten finishes up.',
+    duration: 20,
+    pauses: [[1.8, 2.2], [3.8, 4.2], [5.8, 6.2], [7.8, 8.2], [9.8, 10.2], [11.8, 12.2], [13.8, 14.2], [15.8, 16.2], [17.8, 18.2]],
+    expected: [
+      { start: 0, end: 22, time: 0 },
+      { start: 22, end: 47, time: 2.1500000000000004 },
+      { start: 47, end: 75, time: 4.15 },
+      { start: 75, end: 100, time: 6.15 },
+      { start: 100, end: 126, time: 8.149999999999999 },
+      { start: 126, end: 153, time: 10.149999999999999 },
+      { start: 153, end: 177, time: 12.149999999999999 },
+      { start: 177, end: 207, time: 14.149999999999999 },
+      { start: 207, end: 238, time: 16.15 },
+      { start: 238, end: 263, time: 18.15 },
+    ],
+  },
 };
 
 test('golden: the split + align refactor keeps timeSentences byte-identical', (t) => {
@@ -207,4 +245,146 @@ test('stream: goes quiet (lost) when the pauses stop matching the text', (t) => 
   const bad = pauses.slice(0, 3); // keep only the early good ones; no new matches
   for (let to = 9; to <= trueTime[13] + 2; to += 2) a.update(bad, to);
   assert.equal(a.status, 'lost', 'drifted alignment goes quiet until the final map');
+});
+
+// ---- I4 confidence gate (locking), with a real playhead and look-ahead ----
+
+// Feed the clip through at a given look-ahead and playback step, with a real
+// playhead, like the live poll. Returns the aligner.
+function playThrough(a, pauses, duration, { lookahead = 2, step = 0.25 } = {}) {
+  for (let p = 0; p <= duration + step; p += step) {
+    const to = Math.min(duration, p + lookahead);
+    a.update(pauses.filter(([, e]) => e <= to + 0.03), to, p);
+  }
+  return a;
+}
+
+test('I4: a boundary matched to a long pace-consistent pause locks as soon as the playhead passes', (t) => {
+  const app = loadModule();
+  t.after(app.close);
+  const weights = equalWeights(9);
+  const { pauses } = synth({ weights, pace: 0.08, pauseLen: 0.7 }); // long, on-pace pauses
+  const a = app.window.makeStreamAligner(weights);
+  // Acquire with the first few boundaries analysed, playhead still at the start.
+  a.update(pauses.filter(([, e]) => e <= 7), 7, 0);
+  assert.equal(a.status, 'tracking');
+  // Playhead just past boundary 1 (time 2); analysed only a hair past it, well
+  // under the 1.5 s confirm window — a long/on-pace pause still locks at once.
+  a.update(pauses.filter(([, e]) => e <= 2.2), 2.2, 2.1);
+  assert.equal(Array.from(a.decided())[1], true, 'confident boundary locks immediately (no 1.5 s wait)');
+});
+
+test('I4: a low-confidence boundary (short, displaced pause) waits ~1.5 s of extra audio before locking', (t) => {
+  const app = loadModule();
+  t.after(app.close);
+  const weights = equalWeights(6); // trueTime 0,2,4,6,8,10 — boundary 5 is the LAST
+  // Normal 0.6 s pauses for boundaries 1–4; boundary 5 (the last, so nothing
+  // downstream pulls it onto pace) has only a SHORT (0.3 s) pause displaced a
+  // second early (ends 9.05 => time 9.0, expected 10.0): low confidence, so its
+  // highlight must wait for confirmation.
+  const pauses = [
+    [1.45, 2.05],
+    [3.45, 4.05],
+    [5.45, 6.05],
+    [7.45, 8.05],
+    [8.75, 9.05],
+  ];
+  const a = app.window.makeStreamAligner(weights);
+  a.update(pauses.filter(([, e]) => e <= 8.2), 8.2, 0); // acquire on boundaries 1–4
+  assert.equal(a.status, 'tracking');
+  a.update(pauses.filter(([, e]) => e <= 8.2), 8.2, 7.5); // lock boundaries 1–3
+  // Playhead just past boundary 5's displaced time (9.0); analysed only to 9.2,
+  // under 9.0 + 1.5 — the short, off-pace boundary must NOT lock yet.
+  a.update(pauses.filter(([, e]) => e <= 9.2), 9.2, 9.1);
+  assert.equal(Array.from(a.decided())[5], false, 'held: short + off-pace boundary waits');
+  // 1.5 s more audio analysed past it: it locks (confirmed).
+  a.update(pauses.filter(([, e]) => e <= 10.6), 10.6, 9.1);
+  assert.equal(Array.from(a.decided())[5], true, 'locks once ~1.5 s of extra audio confirms it');
+});
+
+test('I4: an estimate-committed boundary (no pause, on-pace) locks at once via the pace-error arm', (t) => {
+  const app = loadModule();
+  t.after(app.close);
+  const weights = equalWeights(9);
+  // Drop boundary 2's pause entirely: it is committed at its on-pace estimate
+  // (pace error ~0), so it is confident and locks the moment the playhead passes.
+  const { pauses } = synth({ weights, pace: 0.08 });
+  const without2 = pauses.filter((_, i) => i !== 1); // pauses are for boundaries 1..8; drop #2
+  const a = app.window.makeStreamAligner(weights);
+  a.update(without2.filter(([, e]) => e <= 13), 13, 0); // acquire on a wide window (5 matched of 6)
+  assert.equal(a.status, 'tracking');
+  a.update(without2.filter(([, e]) => e <= 13), 13, 4.1); // playhead just past boundary 2 (time 4)
+  assert.equal(Array.from(a.decided())[2], true, 'on-pace estimate boundary locks immediately');
+});
+
+test('lost: the median pace-error arm trips even when enough boundaries still match', (t) => {
+  const app = loadModule();
+  t.after(app.close);
+  const weights = equalWeights(14);
+  // Every boundary has a matchable pause (so the match-count arm stays happy),
+  // but they alternate a full second early/late, so the pace error stays high
+  // and no single pace can fit them — the >40% pace arm must trip.
+  const pace = 0.08;
+  const pauses = [];
+  for (let i = 1; i < weights.length; i++) {
+    const base = i * 25 * pace; // 2,4,6,...
+    const jitter = i % 2 ? -1 : 1;
+    const end = base + jitter + 0.05;
+    pauses.push([end - 0.6, end]);
+  }
+  pauses.sort((x, y) => x[1] - y[1]);
+  const a = app.window.makeStreamAligner(weights);
+  playThrough(a, pauses, 14 * 25 * pace + 1, { lookahead: 2 });
+  assert.equal(a.status, 'lost', 'inconsistent pace (high median error) goes quiet');
+});
+
+test('noisy data, real playhead, look-ahead 2 s: frozen boundaries are close and never move backward', (t) => {
+  const app = loadModule();
+  t.after(app.close);
+  const weights = equalWeights(12);
+  const pace = 0.08;
+  // Realistic noise: each sentence pause jittered up to ±0.12 s, plus a comma
+  // pause roughly mid-sentence.
+  const rand = (() => { let s = 99; return () => ((s = (s * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff); })();
+  const trueTime = weights.map((_, i) => i * 25 * pace);
+  const pauses = [];
+  for (let i = 1; i < weights.length; i++) {
+    const end = trueTime[i] + (rand() - 0.5) * 0.24 + 0.05;
+    pauses.push([end - 0.6, end]);
+    if (rand() > 0.5) { const m = (trueTime[i - 1] + trueTime[i]) / 2; pauses.push([m - 0.3, m]); } // comma
+  }
+  pauses.sort((x, y) => x[1] - y[1]);
+  const duration = trueTime[11] + 1;
+  const a = app.window.makeStreamAligner(weights);
+  // Step like the poll, tracking the highlighted index for backward moves.
+  let prev = -1;
+  for (let p = 0; p <= duration + 0.25; p += 0.25) {
+    const to = Math.min(duration, p + 2);
+    a.update(pauses.filter(([, e]) => e <= to + 0.03), to, p);
+    const times = Array.from(a.times());
+    const decided = Array.from(a.decided());
+    let idx = -1;
+    for (let i = 0; i < times.length; i++) if (decided[i] && times[i] <= p + 0.05) idx = i;
+    if (idx >= 0 && prev >= 0) assert.ok(idx >= prev, `highlight never goes backward (${idx} >= ${prev})`);
+    if (idx >= 0) prev = Math.max(prev, idx);
+  }
+  const t2 = Array.from(a.times());
+  const d2 = Array.from(a.decided());
+  // Reference: the OFFLINE final-map alignment of the same weights/pauses (what
+  // the completed clip would show) — the same target the replay gate uses.
+  const total = weights.reduce((x, y) => x + y, 0);
+  const offline = Array.from(app.window.align(weights, pauses, { rate: duration / total, duration }));
+  let frozen = 0;
+  let close = 0;
+  for (let i = 1; i < weights.length; i++) {
+    if (!d2[i]) continue;
+    frozen++;
+    if (Math.abs(t2[i] - offline[i]) <= 0.5) close++;
+  }
+  assert.ok(frozen >= 8, `most boundaries froze (${frozen})`);
+  // No backward move is the hard guarantee (asserted in the loop above). With
+  // only a 2 s lead over the playhead and comma noise, the frozen positions
+  // track the offline map closely but not perfectly (they converge as the lead
+  // grows — see the replay gate at look-ahead 10).
+  assert.ok(close / frozen >= 0.8, `>=80% of frozen boundaries within 0.5 s of the offline map at a 2 s lead (${close}/${frozen})`);
 });
