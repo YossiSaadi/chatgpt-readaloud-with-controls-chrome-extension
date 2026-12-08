@@ -185,6 +185,14 @@
     "message": "अनुसरण थांबवले",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "आवाजाशी समक्रमित करत आहे",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "तो भाग अद्याप लोड झालेला नाही",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "mr",
     "description": "Player UI. English: en"

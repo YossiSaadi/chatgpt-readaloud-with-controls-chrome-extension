@@ -185,6 +185,14 @@
     "message": "دنبال کردن متوقف شد",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "در حال هماهنگ‌سازی با صدا",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "آن بخش هنوز بارگذاری نشده است",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "fa",
     "description": "Player UI. English: en"

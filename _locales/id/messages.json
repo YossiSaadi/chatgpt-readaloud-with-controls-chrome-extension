@@ -185,6 +185,14 @@
     "message": "Mengikuti dijeda",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "Menyinkronkan dengan suara",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "Bagian itu belum dimuat",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "id",
     "description": "Player UI. English: en"

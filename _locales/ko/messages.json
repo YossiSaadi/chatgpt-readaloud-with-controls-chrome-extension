@@ -185,6 +185,14 @@
     "message": "따라가기 일시정지됨",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "음성과 동기화하는 중",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "그 부분은 아직 로드되지 않았습니다",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "ko",
     "description": "Player UI. English: en"

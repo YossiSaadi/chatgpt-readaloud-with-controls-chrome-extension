@@ -185,6 +185,14 @@
     "message": "Стеження призупинено",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "Синхронізація з голосом…",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "Ця частина ще не завантажена",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "uk",
     "description": "Player UI. English: en"

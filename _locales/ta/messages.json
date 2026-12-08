@@ -185,6 +185,14 @@
     "message": "பின்தொடர்தல் இடைநிறுத்தப்பட்டது",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "குரலுடன் ஒத்திசைக்கிறது",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "அந்தப் பகுதி இன்னும் ஏற்றப்படவில்லை",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "ta",
     "description": "Player UI. English: en"

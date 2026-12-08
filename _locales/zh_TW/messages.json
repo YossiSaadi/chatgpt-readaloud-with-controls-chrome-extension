@@ -185,6 +185,14 @@
     "message": "已暫停跟隨捲動",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "正在與語音同步",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "該部分尚未載入",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "zh-TW",
     "description": "Player UI. English: en"

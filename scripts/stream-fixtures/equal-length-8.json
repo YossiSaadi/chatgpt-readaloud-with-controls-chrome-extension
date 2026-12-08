@@ -1,0 +1,35 @@
+{
+  "name": "equal-length-8",
+  "text": "Sentence number one keeps a very steady even length throughout. Sentence number two keeps a very steady even length throughout. Sentence number three keeps a very steady even length throughout. Sentence number four keeps a very steady even length throughout. Sentence number five keeps a very steady even length throughout. Sentence number six keeps a very steady even length throughout. Sentence number seven keeps a very steady even length throughout. Sentence number eight keeps a very steady even length throughout.",
+  "duration": 38.099,
+  "pauses": [
+    [
+      3.667,
+      4.539
+    ],
+    [
+      8.836,
+      9.34
+    ],
+    [
+      13.057,
+      13.876
+    ],
+    [
+      17.938,
+      18.532
+    ],
+    [
+      22.481,
+      23.019
+    ],
+    [
+      27.105,
+      28.049
+    ],
+    [
+      32.814,
+      33.692
+    ]
+  ]
+}

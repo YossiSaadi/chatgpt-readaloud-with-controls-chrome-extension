@@ -185,6 +185,14 @@
     "message": "പിന്തുടരൽ താൽക്കാലികമായി നിർത്തി",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "ശബ്ദവുമായി സമന്വയിപ്പിക്കുന്നു",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "ആ ഭാഗം ഇതുവരെ ലോഡ് ആയിട്ടില്ല",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "ml",
     "description": "Player UI. English: en"

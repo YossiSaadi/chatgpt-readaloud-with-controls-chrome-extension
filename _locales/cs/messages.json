@@ -185,6 +185,14 @@
     "message": "Sledování pozastaveno",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "Synchronizace s hlasem…",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "Tato část se zatím nenačetla",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "cs",
     "description": "Player UI. English: en"

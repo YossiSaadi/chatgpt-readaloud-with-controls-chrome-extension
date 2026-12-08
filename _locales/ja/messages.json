@@ -185,6 +185,14 @@
     "message": "追従を一時停止しました",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "音声と同期しています",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "その部分はまだ読み込まれていません",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "ja",
     "description": "Player UI. English: en"

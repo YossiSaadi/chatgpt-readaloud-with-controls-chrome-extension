@@ -1,0 +1,55 @@
+{
+  "name": "commas-heavy",
+  "text": "First, we gather the ingredients, carefully, one at a time. Next, we measure them, weighing each, before we begin. Then, slowly, we combine the dry parts with the wet. After that, we rest the mixture, covered, for an hour. Finally, we bake it, watching closely, until it is done.",
+  "duration": 19.016,
+  "pauses": [
+    [
+      1.624,
+      1.901
+    ],
+    [
+      1.754,
+      2.118
+    ],
+    [
+      3.459,
+      4.114
+    ],
+    [
+      7.254,
+      7.788
+    ],
+    [
+      8.895,
+      9.186
+    ],
+    [
+      8.843,
+      9.203
+    ],
+    [
+      8.886,
+      9.243
+    ],
+    [
+      9.942,
+      10.861
+    ],
+    [
+      12.248,
+      12.63
+    ],
+    [
+      12.434,
+      12.779
+    ],
+    [
+      12.455,
+      12.826
+    ],
+    [
+      13.807,
+      14.673
+    ]
+  ]
+}

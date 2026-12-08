@@ -185,6 +185,14 @@
     "message": "ಅನುಸರಣೆ ವಿರಾಮಗೊಂಡಿದೆ",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "ಧ್ವನಿಯೊಂದಿಗೆ ಸಿಂಕ್ ಆಗುತ್ತಿದೆ",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "ಆ ಭಾಗ ಇನ್ನೂ ಲೋಡ್ ಆಗಿಲ್ಲ",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "kn",
     "description": "Player UI. English: en"

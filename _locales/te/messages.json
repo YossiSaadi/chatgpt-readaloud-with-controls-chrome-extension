@@ -185,6 +185,14 @@
     "message": "అనుసరణ పాజ్ చేయబడింది",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "వాయిస్‌తో సమకాలీకరిస్తోంది",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "ఆ భాగం ఇంకా లోడ్ కాలేదు",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "te",
     "description": "Player UI. English: en"

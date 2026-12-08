@@ -185,6 +185,14 @@
     "message": "Naka-pause ang pagsunod",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "Sinisinkronisa sa boses",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "Hindi pa na-load ang bahaging iyon",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "fil",
     "description": "Player UI. English: en"

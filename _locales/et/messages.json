@@ -185,6 +185,14 @@
     "message": "Jälgimine peatatud",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "Häälega sünkroonimine…",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "See osa pole veel laaditud",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "et",
     "description": "Player UI. English: en"
