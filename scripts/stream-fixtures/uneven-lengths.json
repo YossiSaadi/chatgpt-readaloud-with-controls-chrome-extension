@@ -1,0 +1,35 @@
+{
+  "name": "uneven-lengths",
+  "text": "The morning started slowly for everyone in the small coastal town. A single gull cried out over the harbour. Fishermen checked their nets one last time before the long trip. Rain threatened from the grey horizon but never quite arrived. By noon the market stalls were busy with chatter and trade. Children chased each other between the crates of fresh fish. It was, in every ordinary way, a perfectly good day.",
+  "duration": 32.442,
+  "pauses": [
+    [
+      2.33,
+      2.635
+    ],
+    [
+      4.611,
+      5.271
+    ],
+    [
+      7.55,
+      8.301
+    ],
+    [
+      12.345,
+      13.237
+    ],
+    [
+      17.262,
+      18.057
+    ],
+    [
+      21.68,
+      22.522
+    ],
+    [
+      26.679,
+      27.31
+    ]
+  ]
+}

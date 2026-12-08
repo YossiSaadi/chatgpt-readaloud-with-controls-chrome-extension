@@ -568,11 +568,12 @@ class StreamAligner {
   private readonly isMatched: boolean[]; // froze on a real pause (vs an estimate)
   private readonly pauseLen: number[]; // the matched pause's length (0 = estimate)
   private readonly show: boolean[]; // may the highlight cross this boundary (I4)
-  private frozenCount = 1; // boundary 0 (time 0) is always frozen
+  private readonly locked: boolean[]; // the playhead has passed it: frozen (I1)
   private state: 'acquiring' | 'tracking' | 'lost' = 'acquiring';
   private isRefused = false;
   private pace = 0;
   private analysedTo = 0;
+  private furthestPlayhead = 0; // the furthest the playhead has reached (I1)
   // Diagnostics (design E): metrics logged once per clip.
   private firstDecidedAnalysed = NaN;
   private lostCount = 0;
@@ -587,8 +588,10 @@ class StreamAligner {
     this.isMatched = new Array(this.n).fill(false);
     this.pauseLen = new Array(this.n).fill(0);
     this.show = new Array(this.n).fill(false);
+    this.locked = new Array(this.n).fill(false);
     this.time[0] = 0;
     this.show[0] = true;
+    this.locked[0] = true;
   }
 
   get status(): 'acquiring' | 'tracking' | 'lost' {
@@ -598,12 +601,16 @@ class StreamAligner {
     return this.isRefused;
   }
 
-  // Feed the latest analysed-audio frontier and every usable provisional pause
-  // so far ([start,end], sorted by end). Idempotent-ish: safe to call repeatedly.
-  update(pauses: number[][], analysedTo: number): void {
+  // Feed the latest analysed-audio frontier, every usable provisional pause so
+  // far ([start,end], sorted by end), and the current playhead (seconds). The
+  // playhead governs freezing: a boundary the playhead has passed is locked
+  // (I1); boundaries ahead of it keep being re-solved with more context until it
+  // reaches them. Defaults to the frontier when the caller does not track it.
+  update(pauses: number[][], analysedTo: number, playhead = analysedTo): void {
     if (this.isRefused || this.state === 'lost') return;
     if (!(analysedTo > 0) || this.n < 2) return;
     this.analysedTo = analysedTo;
+    this.furthestPlayhead = Math.max(this.furthestPlayhead, playhead, 0);
     const usable = pauses.filter(([start, end]) => end - start >= SEEK_PAUSE_MIN_S && end <= analysedTo + 0.03);
     // Early refusal: if the audio heard so far already outruns the text
     // (seconds per weight over the band ceiling), the whole clip cannot align.
@@ -613,6 +620,26 @@ class StreamAligner {
     }
     if (this.state === 'acquiring') this.tryAcquire(usable, analysedTo);
     if (this.state === 'tracking') this.track(usable, analysedTo);
+  }
+
+  // Advance the playhead between partials (called from the 100 ms poll). Locks
+  // the boundaries the playhead has now passed using the provisional times from
+  // the last re-solve — no DP work, so it is cheap to call every tick (I1/I2).
+  advance(playhead: number): void {
+    if (this.isRefused || this.state !== 'tracking') return;
+    this.furthestPlayhead = Math.max(this.furthestPlayhead, playhead, 0);
+    let anchor = 0;
+    for (let i = this.n - 1; i >= 1; i--) if (this.locked[i]) { anchor = i; break; }
+    for (let i = anchor + 1; i < this.n; i++) {
+      if (this.locked[i]) continue;
+      if (Number.isNaN(this.time[i])) break;
+      if (this.time[i] > this.furthestPlayhead) break;
+      this.locked[i] = true;
+      this.decidedAt[i] = this.analysedTo;
+      if (Number.isNaN(this.firstDecidedAnalysed)) this.firstDecidedAnalysed = this.analysedTo;
+    }
+    this.refreshShow(this.analysedTo);
+    this.checkLost();
   }
 
   // State 2: find a speaking rate that explains the pauses heard so far.
@@ -668,43 +695,57 @@ class StreamAligner {
     this.track(usable, analysedTo);
   }
 
-  // State 3: keep the frozen head, refresh the pace from the last few matched
-  // boundaries, and extend the decided prefix of the tail.
+  // State 3: re-solve the tail from the last locked boundary over ALL the
+  // analysed pauses (global context, like the final map), then lock the
+  // boundaries the playhead has now passed (I1). Re-solving the not-yet-passed
+  // tail each partial — rather than freezing greedily at the frontier — lets a
+  // boundary near a comma pause be disambiguated by the sentence pause that
+  // only appears once more audio is analysed.
   private track(usable: number[][], analysedTo: number): void {
     // Refresh pace: median of (boundary time / weight-before) over the last few
-    // matched frozen boundaries.
+    // locked, matched boundaries.
     const ratios: number[] = [];
     for (let i = this.n - 1; i >= 1 && ratios.length < STREAM_PACE_SAMPLE; i--) {
-      if (this.isMatched[i] && this.before[i] > 0) ratios.push(this.time[i] / this.before[i]);
+      if (this.locked[i] && this.isMatched[i] && this.before[i] > 0) ratios.push(this.time[i] / this.before[i]);
     }
     if (ratios.length) this.pace = median(ratios);
 
-    const anchor = this.frozenCount - 1; // last frozen boundary index
+    // Anchor at the last locked boundary; solve the rest with the analysed pauses.
+    let anchor = 0;
+    for (let i = this.n - 1; i >= 1; i--) if (this.locked[i]) { anchor = i; break; }
     const anchorTime = this.time[anchor];
-    const tailBefore = this.before.slice(anchor);
-    const result = alignDetailed(tailBefore, usable, this.pace, analysedTo, anchorTime, analysedTo);
+    const result = alignDetailed(this.before.slice(anchor), usable, this.pace, analysedTo, anchorTime, analysedTo);
     if (!result) return;
-    // Walk the tail from the anchor; freeze the contiguous decided prefix.
+    // Provisional times for the unlocked tail (contiguous decided prefix only;
+    // once undecided, this boundary and every later one get no time).
     for (let j = 1; j < result.chosen.length; j++) {
       const i = anchor + j;
+      if (this.locked[i]) continue;
       const estimate = anchorTime + (this.before[i] - this.before[anchor]) * this.pace;
       const reach = Math.max(2.5, 0.15 * (estimate - anchorTime));
       const option = result.chosen[j];
-      let froze = false;
       if (option.length > 0) {
         this.time[i] = result.times[j];
         this.isMatched[i] = true;
         this.pauseLen[i] = option.length;
-        froze = true;
       } else if (analysedTo > estimate + reach) {
         this.time[i] = Math.max(0, Math.min(estimate, analysedTo - 0.25));
         this.isMatched[i] = false;
         this.pauseLen[i] = 0;
-        froze = true;
+      } else {
+        this.time[i] = NaN;
+        this.isMatched[i] = false;
+        for (let k = i; k < this.n; k++) if (!this.locked[k]) this.time[k] = NaN;
+        break;
       }
-      if (!froze) break; // undecided: this boundary and all later get no time
+    }
+    // Lock the boundaries the playhead has now passed (I1); they never move again.
+    for (let i = anchor + 1; i < this.n; i++) {
+      if (this.locked[i]) continue;
+      if (Number.isNaN(this.time[i])) break;
+      if (this.time[i] > this.furthestPlayhead) break; // not reached yet: still revisable
+      this.locked[i] = true;
       this.decidedAt[i] = analysedTo;
-      this.frozenCount = i + 1;
       if (Number.isNaN(this.firstDecidedAnalysed)) this.firstDecidedAnalysed = analysedTo;
     }
     this.refreshShow(analysedTo);
@@ -715,7 +756,7 @@ class StreamAligner {
   // pause, or small pace error) or after enough extra analysed audio confirms it.
   private refreshShow(analysedTo: number): void {
     for (let i = 1; i < this.n; i++) {
-      if (this.show[i] || Number.isNaN(this.time[i])) continue;
+      if (this.show[i] || !this.locked[i]) continue; // only a locked boundary can show
       const estimate = this.estimateOf(i);
       const paceError = Math.abs(this.time[i] - estimate) / Math.max(1, estimate);
       const confident = this.pauseLen[i] >= STREAM_CONFIDENT_PAUSE_S || paceError <= STREAM_PACE_ERROR_OK;
@@ -723,12 +764,12 @@ class StreamAligner {
     }
   }
 
-  // The current pace estimate of boundary i's time, anchored at the last frozen
-  // boundary at or before it (for the pace-error / confidence check).
+  // The current pace estimate of boundary i's time, anchored at the last locked,
+  // matched boundary at or before it (for the pace-error / confidence check).
   private estimateOf(i: number): number {
     let anchor = 0;
     for (let a = i - 1; a >= 0; a--)
-      if (!Number.isNaN(this.time[a]) && (a === 0 || this.isMatched[a])) {
+      if (this.locked[a] && (a === 0 || this.isMatched[a])) {
         anchor = a;
         break;
       }
@@ -736,9 +777,9 @@ class StreamAligner {
   }
 
   private checkLost(): void {
-    // The last window of frozen interior boundaries.
+    // The last window of locked interior boundaries.
     const window: number[] = [];
-    for (let i = this.frozenCount - 1; i >= 1 && window.length < STREAM_LOST_WINDOW; i--) window.push(i);
+    for (let i = this.n - 1; i >= 1 && window.length < STREAM_LOST_WINDOW; i--) if (this.locked[i]) window.push(i);
     if (window.length < STREAM_LOST_WINDOW) return; // not enough history yet
     const matched = window.filter((i) => this.isMatched[i]).length;
     const errors = window.filter((i) => this.isMatched[i]).map((i) => Math.abs(this.time[i] - this.estimateOf(i)) / Math.max(1, this.estimateOf(i)));
@@ -769,7 +810,7 @@ class StreamAligner {
   }
 
   metrics(): { status: string; frozen: number; firstDecidedAnalysed: number; lostCount: number } {
-    return { status: this.state, frozen: this.frozenCount, firstDecidedAnalysed: this.firstDecidedAnalysed, lostCount: this.lostCount };
+    return { status: this.state, frozen: this.locked.filter(Boolean).length, firstDecidedAnalysed: this.firstDecidedAnalysed, lostCount: this.lostCount };
   }
 }
 
@@ -2723,8 +2764,9 @@ class ChatGPTReadAloudController {
     const audio = this.audioPlayer;
     if (!audio || !isStreaming(audio) || this.approximate() || this.streamRefused) return;
     if (!this.streamAligner) return this.startStreamFollow();
-    // Aligner exists: ensure the map points at the live reply (remount).
-    if (this.seekMap && this.seekMap.root.isConnected) return;
+    // Aligner exists and the map is healthy: advance the playhead and repaint
+    // (the poll runs this every tick; the DP only re-runs on a partial).
+    if (this.seekMap && this.seekMap.root.isConnected) return this.reflectStream();
     const want = this.seekMapWanted;
     if (!want || want.page !== location.pathname) return;
     const root = findReplyById(want);
@@ -2737,6 +2779,7 @@ class ChatGPTReadAloudController {
       return;
     }
     this.bindStreamMap(root, want);
+    this.reflectStream(); // advance the playhead and repaint the rebound map
   }
 
   // Build the streaming aligner after the text-side gates (design C state 1).
@@ -2784,21 +2827,25 @@ class ChatGPTReadAloudController {
     this.seekMap = { root, spans, sentences: this.streamSentences, messageId: id };
   }
 
-  // Feed the aligner the analysed frontier and all provisional pauses, then
-  // reflect its times/decided flags onto the live map (design C states 2–4).
+  // On a PAUSES_PARTIAL: feed the aligner the new analysed frontier and all
+  // provisional pauses (the DP re-runs here, ≤ 1/s), then repaint the map.
   private refreshStreamAligner(): void {
+    const aligner = this.streamAligner;
+    if (!aligner || !this.streamSentences) return;
+    if (this.approximate()) return this.dropStreamOnApproximate();
+    aligner.update(this.provisionalPauses, this.lastPartialTo, this.audioPlayer?.currentTime ?? 0);
+    this.reflectStream();
+  }
+
+  // Advance the playhead and copy the aligner's times/decided flags onto the
+  // live map. Cheap (no DP), so the 100 ms poll runs it every tick to keep the
+  // highlight moving with playback between partials (design C states 3–4).
+  private reflectStream(): void {
     const aligner = this.streamAligner;
     const sentences = this.streamSentences;
     if (!aligner || !sentences) return;
-    if (this.approximate()) {
-      // Failed over to a plain Blob mid-stream: the timeline is approximate, so
-      // drop the streaming map entirely (design test: failover drops the map).
-      this.clearStreamFollow();
-      this.seekMap = null;
-      this.clearSentenceHighlight();
-      return this.refreshFollowButton();
-    }
-    aligner.update(this.provisionalPauses, this.lastPartialTo);
+    if (this.approximate()) return this.dropStreamOnApproximate();
+    aligner.advance(this.audioPlayer?.currentTime ?? 0);
     if (aligner.refused) return this.refuseStream();
     const times = aligner.times();
     const decided = aligner.decided();
@@ -2814,6 +2861,15 @@ class ChatGPTReadAloudController {
     } else if (aligner.status === 'tracking') {
       this.onSeekMapAvailable(); // coach / seek tip, once per clip
     }
+    this.refreshFollowButton();
+  }
+
+  // Failed over to a plain Blob mid-stream: the timeline is approximate, so drop
+  // the streaming map entirely (design test: failover drops the map).
+  private dropStreamOnApproximate(): void {
+    this.clearStreamFollow();
+    this.seekMap = null;
+    this.clearSentenceHighlight();
     this.refreshFollowButton();
   }
 
