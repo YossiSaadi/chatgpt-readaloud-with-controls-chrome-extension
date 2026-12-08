@@ -9,7 +9,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/interceptor.ts', im
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;
 
-function loadInterceptor(fetch, { MediaSource, OfflineAudioContext } = {}) {
+function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder, EncodedAudioChunk, clock = { now: 0 } } = {}) {
   const messages = [];
   const elements = [];
   const blobs = [];
@@ -60,10 +60,9 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext } = {}) {
     constructor() { this.id = ''; this.tagName = 'AUDIO'; this.srcObject = null; }
     play() { titlesAtPlay.push(mediaSession.metadata?.title ?? null); return Promise.resolve(); }
   }
-  const clock = { now: 0 };
   const warnings = [];
   vm.runInNewContext(code, {
-    window, document, URL: TestURL, Response, Request, AbortController, DOMException, Uint8Array, Float32Array, Blob, atob, exports: {}, MediaSource, OfflineAudioContext,
+    window, document, URL: TestURL, Response, Request, AbortController, DOMException, Uint8Array, Int16Array, Float32Array, Blob, atob, exports: {}, MediaSource, OfflineAudioContext, AudioDecoder, EncodedAudioChunk,
     localStorage: { getItem: () => null },
     console: { warn: (message) => warnings.push(message), log: () => {} }, setTimeout,
     HTMLMediaElement: TestMediaElement, Date: { now: () => clock.now },
@@ -110,10 +109,11 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext } = {}) {
 const audioResponse = () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/aac' } });
 const synthesizeUrl = (messageId) => `/backend-api/synthesize?message_id=${messageId}&format=aac`;
 const types = (messages) => messages.map((message) => message.type);
-// Messages other than PAUSES: the interceptor now always reports pauses once
-// per completed clip (empty when it has none), so protocol-sequence and count
-// assertions look past it (RT-84).
-const settled = (app) => app.messages.filter((message) => message.type !== 'PAUSES');
+// Messages other than the pause reports: the interceptor now always reports
+// pauses once per completed clip (empty when it has none), and may post
+// PAUSES_PARTIAL while a fresh clip streams, so protocol-sequence and count
+// assertions look past both (RT-84, live analysis).
+const settled = (app) => app.messages.filter((message) => message.type !== 'PAUSES' && message.type !== 'PAUSES_PARTIAL');
 
 test('finishes downloading audio before the caller can finish playback and abort its request', async () => {
   const abort = new AbortController();
@@ -1131,4 +1131,262 @@ test('RT-68/76: a replay whose saved clip cannot be read fails cleanly and warns
   assert.equal(types(app.messages).at(-1), 'SYNTHESIZE_REQUEST_FAILED');
   assert.ok(app.warnings.some((w) => /could not replay the saved clip/.test(w)), app.warnings.join('|'));
   assert.equal(app.elements.length, 0, 'the half-made replay element was removed');
+});
+
+// ---- Live pause analysis while a fresh clip streams (PAUSES_PARTIAL) ----
+
+// A fake WebCodecs AudioDecoder. Each decoded frame becomes 1024 constant
+// samples whose level the test encoded in the frame body (byte 7, 0..255). The
+// decoder advances the mocked clock as it works, so the real-time (4/s) post
+// throttle lets several posts through in a test, as it would over a real
+// download. (Chrome's real decoder was exercised with real ChatGPT audio.)
+function fakeAudioCodecs(clock, { supported = true, msPerFrame = 30, sampleRate = 24000, format = 'f32-planar' } = {}) {
+  const decoders = [];
+  const checkedConfigs = [];
+  class FakeEncodedAudioChunk {
+    constructor({ type, timestamp, data }) {
+      this.type = type;
+      this.timestamp = timestamp;
+      this.byteLength = data.length;
+      this._level = (data[7] ?? 0) / 255; // the amplitude the test put in the frame
+    }
+  }
+  class FakeAudioData {
+    constructor(level, { close } = {}) {
+      this.format = format;
+      this.sampleRate = sampleRate;
+      this.numberOfFrames = 1024;
+      this.numberOfChannels = 1;
+      this._onClose = close;
+      if (format.startsWith('s16')) this._samples = new Int16Array(1024).fill(Math.round(level * 32768));
+      else this._samples = new Float32Array(1024).fill(level);
+    }
+    allocationSize() { return this._samples.length * this._samples.BYTES_PER_ELEMENT; }
+    copyTo(dest) { dest.set(this._samples); }
+    close() { this.closed = true; this._onClose?.(); }
+  }
+  class FakeAudioDecoder {
+    static async isConfigSupported(config) { checkedConfigs.push(config); return { supported, config }; }
+    constructor({ output, error }) { this.output = output; this.error = error; this.state = 'configured'; decoders.push(this); }
+    configure(config) { this.config = config; }
+    decode(chunk) {
+      clock.now += msPerFrame; // wall time passes as the stream is decoded
+      this.output(new FakeAudioData(chunk._level, { close: () => { this._closedData = (this._closedData ?? 0) + 1; } }));
+    }
+    async flush() {}
+    close() { this.state = 'closed'; }
+  }
+  return { AudioDecoder: FakeAudioDecoder, EncodedAudioChunk: FakeEncodedAudioChunk, decoders, checkedConfigs };
+}
+
+// Whole 16-byte ADTS frames at 24 kHz mono (sr index 6), each carrying the
+// amplitude the fake decoder reads from byte 7.
+function adtsFrames(levels, { srIndex = 6, rdb = 0 } = {}) {
+  return levels.map((level) => {
+    const length = 16;
+    const f = new Uint8Array(length);
+    f[0] = 0xff;
+    f[1] = 0xf1; // MPEG-4, no CRC → a 7-byte header
+    f[2] = (1 << 6) | ((srIndex & 15) << 2); // profile AAC-LC, sample-rate index, channel MSB 0
+    f[3] = (1 << 6) | ((length >> 11) & 3); // channel config LSB = 1 (mono), frame-length high bits
+    f[4] = (length >> 3) & 0xff;
+    f[5] = ((length & 7) << 5) | 0x1f;
+    f[6] = 0xfc | (rdb & 3); // buffer fullness low + number_of_raw_data_blocks_in_frame
+    f[7] = level;
+    return f;
+  });
+}
+
+// Loud then silent then loud: two inner pauses the analysis should find, with
+// > 3 s of audio up front so posting is allowed (nothing is emitted before 3 s).
+const twoPauseFrames = () =>
+  adtsFrames([...Array(80).fill(200), ...Array(6).fill(0), ...Array(20).fill(200), ...Array(6).fill(0), ...Array(20).fill(200)]);
+// Loud throughout, long enough to cross the 3 s mark and start posting
+const loudFrames = (n = 120) => adtsFrames(Array(n).fill(200));
+
+const partialsOf = (app) => app.messages.filter((m) => m.type === 'PAUSES_PARTIAL');
+
+test('live analysis posts PAUSES_PARTIAL that are monotonic, delta-only, and silent for the first 3 s', async () => {
+  const clock = { now: 0 };
+  const mse = fakeMediaSource();
+  const codecs = fakeAudioCodecs(clock);
+  const app = loadInterceptor(async () => streamedResponse(twoPauseFrames(), 1), {
+    MediaSource: mse.MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+
+  const partials = partialsOf(app);
+  assert.ok(partials.length >= 2, `expected several partials, got ${partials.length}`);
+  // Nothing before 3 s of audio
+  assert.ok(partials.every((p) => p.to >= 3), `a partial was posted before 3 s: ${partials.map((p) => p.to)}`);
+  // `to` only ever advances
+  for (let i = 1; i < partials.length; i++) {
+    assert.ok(partials[i].to >= partials[i - 1].to, `to went backwards: ${partials[i - 1].to} -> ${partials[i].to}`);
+  }
+  // Delta-only: each closed pause is carried in exactly one post (no repeats)
+  const all = partials.flatMap((p) => p.pauses);
+  const starts = all.map(([start]) => start);
+  assert.equal(new Set(starts).size, starts.length, 'a pause was repeated across posts (not delta-only)');
+  assert.ok(all.length >= 2, `expected both pauses to be reported, got ${all.length}`);
+  // The decoder was configured for ADTS (no description) at the stream's rate
+  const cfg = codecs.checkedConfigs.at(0);
+  assert.equal(cfg.codec, 'mp4a.40.2');
+  assert.equal(cfg.sampleRate, 24000);
+  assert.equal(cfg.numberOfChannels, 1);
+  assert.equal(cfg.description, undefined, 'no description → ADTS framing');
+});
+
+test('the final whole-clip PAUSES is identical whether or not live analysis ran', async () => {
+  const run = async (withAnalysis) => {
+    const clock = { now: 0 };
+    const codecs = fakeAudioCodecs(clock);
+    const app = loadInterceptor(async () => streamedResponse(twoPauseFrames(), 1), {
+      MediaSource: fakeMediaSource().MediaSource,
+      OfflineAudioContext: fakeDecoder(speechWithPause()),
+      clock,
+      ...(withAnalysis ? { AudioDecoder: codecs.AudioDecoder, EncodedAudioChunk: codecs.EncodedAudioChunk } : {}),
+    });
+    await app.window.fetch(synthesizeUrl('m1'));
+    for (let i = 0; i < 30 && !types(app.messages).includes('PAUSES'); i++) await setImmediate();
+    return app;
+  };
+  const withAnalysis = await run(true);
+  const without = await run(false);
+  const finalOf = (app) => JSON.stringify(app.messages.find((m) => m.type === 'PAUSES').pauses);
+  assert.equal(finalOf(withAnalysis), finalOf(without), 'the final PAUSES must not change');
+  assert.ok(partialsOf(withAnalysis).length > 0, 'analysis ran when the decoder was present');
+  assert.equal(partialsOf(without).length, 0, 'no partials without a decoder');
+});
+
+test('no partials after the player closes mid-stream', async () => {
+  const clock = { now: 0 };
+  const mse = fakeMediaSource();
+  const codecs = fakeAudioCodecs(clock);
+  const app = loadInterceptor(async () => streamedResponse(loudFrames(140), 1), {
+    MediaSource: mse.MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  const done = app.window.fetch(synthesizeUrl('m1'));
+  await waitFor(() => partialsOf(app).length > 0);
+  const before = partialsOf(app).length;
+  app.cancel('ra-1'); // the user closes the player while it streams
+  await done;
+  await settle();
+  assert.equal(partialsOf(app).length, before, 'no PAUSES_PARTIAL posted after the player closed');
+});
+
+test('no partials after a newer read-aloud supersedes the stream', async () => {
+  const clock = { now: 0 };
+  const responses = [streamedResponse(loudFrames(140), 1), audioResponse()];
+  const codecs = fakeAudioCodecs(clock);
+  const app = loadInterceptor(async () => responses.shift(), {
+    MediaSource: fakeMediaSource().MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  const first = app.window.fetch(synthesizeUrl('m1'));
+  await waitFor(() => partialsOf(app).length > 0);
+  const before = partialsOf(app).length;
+  await app.window.fetch(synthesizeUrl('m2')); // a newer click supersedes m1
+  await first;
+  await settle();
+  assert.equal(partialsOf(app).length, before, 'the superseded stream stops posting partials');
+});
+
+test('the timeline canary stops partials when analysed time and the buffered end disagree', async () => {
+  const clock = { now: 0 };
+  const mse = fakeMediaSource();
+  const codecs = fakeAudioCodecs(clock);
+  const app = loadInterceptor(async () => streamedResponse(loudFrames(140), 1), {
+    MediaSource: mse.MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  const done = app.window.fetch(synthesizeUrl('m1'));
+  await waitFor(() => app.elements.length > 0);
+  // A buffered end far from the analysed time: the first post attempt (at 3 s)
+  // trips the canary and stops, so no partials are ever posted.
+  app.elements[0].buffered = { length: 1, end: () => 999 };
+  await done;
+  await settle();
+  assert.ok(types(app.messages).includes('SYNTHESIZE_REQUEST_STREAMING'), 'the clip still streamed and played');
+  assert.equal(partialsOf(app).length, 0, 'the canary stopped partials on the mismatch');
+});
+
+test('an unsupported decoder config posts no partials and raises no errors', async () => {
+  const clock = { now: 0 };
+  const mse = fakeMediaSource();
+  const codecs = fakeAudioCodecs(clock, { supported: false });
+  const app = loadInterceptor(async () => streamedResponse(loudFrames(120), 1), {
+    MediaSource: mse.MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.equal(partialsOf(app).length, 0, 'no partials when the config is unsupported');
+  // The clip still played and completed normally (no SYNTHESIZE_REQUEST_FAILED)
+  assert.ok(!types(app.messages).includes('SYNTHESIZE_REQUEST_FAILED'));
+  assert.equal(types(app.messages).filter((t) => t !== 'PAUSES' && t !== 'PAUSES_PARTIAL').at(-1), 'SYNTHESIZE_REQUEST_COMPLETED');
+  assert.equal(codecs.decoders.length, 0, 'the decoder is never constructed for an unsupported config');
+});
+
+test('an unexpected sample format fails closed (one warning, no partials)', async () => {
+  const clock = { now: 0 };
+  const codecs = fakeAudioCodecs(clock, { format: 'u8-planar' }); // a format we do not handle
+  const app = loadInterceptor(async () => streamedResponse(loudFrames(120), 1), {
+    MediaSource: fakeMediaSource().MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.equal(partialsOf(app).length, 0, 'no partials for a sample format we do not handle');
+  const analysisWarnings = app.warnings.filter((w) => /analyse audio while it streamed/.test(w));
+  assert.equal(analysisWarnings.length, 1, 'warned exactly once');
+});
+
+test('a replay from memory never posts partials', async () => {
+  const clock = { now: 0 };
+  const mse = fakeMediaSource();
+  const codecs = fakeAudioCodecs(clock);
+  const app = loadInterceptor(async () => streamedResponse(loudFrames(120), 1), {
+    MediaSource: mse.MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1')); // fresh stream: analysis may post
+  await settle();
+  app.messages.length = 0;
+  app.clickInMessage('m1');
+  await app.chatGPTPlays(); // replay from memory
+  await settle();
+  assert.equal(partialsOf(app).length, 0, 'replays take the whole-blob path and post no partials');
+  assert.equal(types(app.messages).filter((t) => t !== 'PAUSES').at(-1), 'SYNTHESIZE_REQUEST_COMPLETED');
+});
+
+test('analysis is disabled when a frame declares more than one raw data block', async () => {
+  const clock = { now: 0 };
+  const codecs = fakeAudioCodecs(clock);
+  const app = loadInterceptor(async () => streamedResponse(adtsFrames(Array(120).fill(200), { rdb: 1 }), 1), {
+    MediaSource: fakeMediaSource().MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.equal(partialsOf(app).length, 0, 'multiple raw data blocks disable live analysis');
+  assert.equal(codecs.decoders.length, 0, 'the decoder is never configured for such a clip');
 });
