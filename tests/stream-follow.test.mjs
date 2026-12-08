@@ -341,3 +341,95 @@ test('flag off: streaming shows no highlight and no sync note (1.7.0 behaviour)'
   assert.equal(app.window.CSS.highlights.size, 0, 'no streaming highlight with the flag off');
   assert.equal(app.followState(), 'loading', 'plain loading, no streaming state');
 });
+
+test('flag on: a remount mid-stream keeps the frozen boundaries (no re-acquire)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { button, holder } = app.addReply(`<p>${PARAGRAPH}</p>`);
+  button.click();
+  const audio = await app.streamClip();
+  const plan = app.planFrom(PARAGRAPH);
+  await app.partial(plan.trueTime[4] + 0.4, plan.pauses.slice(0, 4));
+  audio.currentTime = plan.trueTime[3] + 0.2;
+  await tick(150);
+  assert.ok(app.highlight().startsWith('The fourth sentence'), `4th sentence before remount: ${app.highlight()}`);
+  // ChatGPT remounts the reply node (same id, same text, new text nodes).
+  const clone = holder.cloneNode(true);
+  holder.replaceWith(clone);
+  await tick(250); // the poll notices the detach and rebinds to the clone
+  // No new partial: the frozen boundaries must survive and keep highlighting.
+  audio.currentTime = plan.trueTime[3] + 0.3;
+  await tick(150);
+  assert.ok(app.highlight()?.startsWith('The fourth sentence'), `still the 4th sentence after remount: ${app.highlight()}`);
+  assert.equal(app.followState(), 'active', 'still tracking (did not re-acquire)');
+});
+
+test('flag on: Alt+click only ever seeks to a finite, in-buffer time (no seek to non-finite)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { button, holder, at } = app.addReply(`<p>${PARAGRAPH}</p>`);
+  button.click();
+  const audio = await app.streamClip({ bufferedEnd: 0 }); // nothing buffered reported, duration Infinity-like
+  audio.duration = Infinity;
+  const plan = app.planFrom(PARAGRAPH);
+  await app.partial(plan.trueTime[4] + 0.4, plan.pauses.slice(0, 4));
+  audio.currentTime = 0.2;
+  await tick(150);
+  // Alt+click a decided (analysed) sentence: the seek target must be finite.
+  const p = holder.querySelector('p').firstChild;
+  at(p, p.data.indexOf('Then a third'));
+  app.altClick(holder.querySelector('p'));
+  assert.ok(Number.isFinite(audio.currentTime), `seek is finite: ${audio.currentTime}`);
+  assert.ok(audio.currentTime > 0, 'seeked into the analysed region');
+});
+
+// An auto-scroll-capable scroller (mirrors tests/player.test.mjs), for the
+// lost→final hold check. jsdom has no layout, so rects are stubbed.
+function scrollable(app, html) {
+  const doc = app.window.document;
+  const state = { rect: { top: 700, bottom: 740, height: 40, left: 10, right: 110, width: 100 } }; // off-screen
+  const scroller = doc.createElement('div');
+  Object.defineProperty(scroller, 'scrollHeight', { configurable: true, get: () => 5000 });
+  Object.defineProperty(scroller, 'clientHeight', { configurable: true, get: () => 600 });
+  let topPos = 0;
+  Object.defineProperty(scroller, 'scrollTop', { configurable: true, get: () => topPos, set: (v) => { topPos = v; } });
+  scroller.getBoundingClientRect = () => ({ top: 0, bottom: 600, left: 0, right: 800, width: 800, height: 600 });
+  const scrolls = [];
+  scroller.scrollBy = (o) => { scrolls.push({ ...o }); scroller.dispatchEvent(new app.window.Event('scroll')); };
+  scroller.scrollTo = (o) => scrolls.push({ ...o });
+  const turn = doc.createElement('div');
+  turn.innerHTML = `<div data-dil-message-id="m1">${html}</div><button aria-label="Read aloud">Read aloud</button>`;
+  scroller.appendChild(turn);
+  doc.body.insertBefore(scroller, app.$('#custom-chatgpt-audio-player'));
+  app.window.Range.prototype.getBoundingClientRect = function () { return state.rect; };
+  doc.elementFromPoint = () => null;
+  app.window.scrollBy = () => scrolls.push({ window: true });
+  return { scroller, scrolls, turn, button: turn.querySelector('button') };
+}
+
+test('flag on: lost → final never scrolls a page the user scrolled away from', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, `<p>${PARAGRAPH}</p>`);
+  s.button.click();
+  const audio = await app.streamClip();
+  const plan = app.planFrom(PARAGRAPH);
+  // Track a few boundaries, then feed only stale pauses so the aligner goes lost.
+  await app.partial(plan.trueTime[6] + 0.4, plan.pauses.slice(0, 6));
+  audio.currentTime = plan.trueTime[3];
+  await tick(150);
+  // The user scrolls away (the sentence is off-screen per the stub): hold.
+  app.window.dispatchEvent(new app.window.Event('wheel', { bubbles: true }));
+  await tick(50);
+  const before = s.scrolls.length;
+  // Drift: no new matching pauses → lost.
+  for (let to = plan.trueTime[6] + 2; to < plan.trueTime[6] + 10; to += 1.5) await app.partial(to, plan.pauses.slice(0, 6));
+  await tick(150);
+  // The clip finishes and the final map arrives.
+  delete audio.dataset.streaming;
+  audio.duration = plan.trueTime[6] + 1;
+  await app.completed();
+  await app.finalPauses(plan.pauses);
+  await tick(200);
+  assert.equal(s.scrolls.length, before, 'no auto-scroll jumped the page the user had scrolled away from');
+});
