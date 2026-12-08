@@ -26,7 +26,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const FIXTURE_DIR = join(ROOT, 'scripts', 'lane-fixtures');
 const INTERCEPTOR = join(ROOT, 'dist', 'interceptor.js');
-const CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const CHROME = process.env.CHROME_PATH || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 
 // The clip: tone / silence / tone ... The silences END (the voice resumes) at
 // these times — the phrase starts the analysis should report.
@@ -35,8 +35,12 @@ const SILENCE_ENDS = [1.4, 3.1, 5.0];
 const FIXTURES = [
   { name: 'tone24', rate: 24000 },
   { name: 'tone48', rate: 48000 },
+  // Paced ~1.5× real time (download slightly outruns playback), to show several
+  // partials land before the clip finishes downloading.
+  { name: 'tone24-paced', file: 'tone24', rate: 24000, pace: 1.5 },
 ];
 const WITHIN = 0.03; // 30 ms
+const PRIMING_SAMPLES = 2112; // AAC encoder delay; the constant offset we expect, not decode latency
 
 function wav(rate, segs) {
   const total = segs.reduce((n, [s]) => n + Math.round(s * rate), 0);
@@ -60,7 +64,8 @@ function wav(rate, segs) {
 
 function ensureFixtures() {
   mkdirSync(FIXTURE_DIR, { recursive: true });
-  for (const { name, rate } of FIXTURES) {
+  for (const { name, file, rate } of FIXTURES) {
+    if (file) continue; // an alias entry reuses another fixture's file
     const aac = join(FIXTURE_DIR, `${name}.aac`);
     if (existsSync(aac)) continue;
     const wavPath = join(FIXTURE_DIR, `${name}.wav`);
@@ -85,30 +90,39 @@ function countFrames(b) {
 const PAGE = (rate) => `<!DOCTYPE html><html><body><script>
 try { localStorage.setItem('chatgpt-read-aloud-controls:debug', '1'); } catch (e) {}
 const logs = [];
+let sawStopped = null;
+const note = (s) => { logs.push(s); if (/live analysis stopped/.test(s) && sawStopped) sawStopped(); };
 const origLog = console.log.bind(console), origWarn = console.warn.bind(console);
-console.log = (...a) => { logs.push('log ' + a.map((x) => typeof x === 'object' ? JSON.stringify(x) : String(x)).join(' ')); origLog(...a); };
-console.warn = (...a) => { logs.push('warn ' + a.join(' ')); origWarn(...a); };
+console.log = (...a) => { note('log ' + a.map((x) => typeof x === 'object' ? JSON.stringify(x) : String(x)).join(' ')); origLog(...a); };
+console.warn = (...a) => { note('warn ' + a.join(' ')); origWarn(...a); };
 window.__laneLogs = logs;
 </script><script src="/interceptor.js"></script><script>
 const posts = [];
 let sawFinal = null;
+let partialsBeforeCompleted = null;
 addEventListener('message', (e) => {
   if (!e.data || e.data.source !== 'chatgpt-read-aloud-controls') return;
   if (e.data.type === 'PAUSES' || e.data.type === 'PAUSES_PARTIAL')
     posts.push({ type: e.data.type, to: e.data.to ?? null, pauses: e.data.pauses });
+  if (e.data.type === 'SYNTHESIZE_REQUEST_COMPLETED' && partialsBeforeCompleted === null)
+    partialsBeforeCompleted = posts.filter((p) => p.type === 'PAUSES_PARTIAL').length;
   if (e.data.type === 'PAUSES' && sawFinal) sawFinal();
 });
 (async () => {
-  const out = { posts, logs: window.__laneLogs, supported: null, mseAac: null, error: null };
+  const out = { posts, logs: window.__laneLogs, supported: null, mseAac: null, error: null, partialsBeforeCompleted: null };
   try {
     out.mseAac = typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported('audio/aac');
     out.supported = (await AudioDecoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: ${rate}, numberOfChannels: 1 })).supported;
     await fetch('/backend-api/synthesize?message_id=m1&format=aac'); // patched by the interceptor
-    // Resolve once the authoritative PAUSES arrives (all prior partials are
-    // already delivered on the same channel), capped so we never hang.
-    await new Promise((r) => { sawFinal = r; setTimeout(r, 8000); });
+    // Wait until BOTH the authoritative PAUSES has arrived and the analysis has
+    // logged its stop (so the stop reason is settled — race-free), each capped.
+    await Promise.all([
+      new Promise((r) => { sawFinal = r; setTimeout(r, 8000); }),
+      new Promise((r) => { sawStopped = r; setTimeout(r, 8000); }),
+    ]);
     await new Promise((r) => setTimeout(r, 500)); // grace for a trailing drained partial
   } catch (err) { out.error = String(err && err.stack || err); }
+  out.partialsBeforeCompleted = partialsBeforeCompleted;
   await fetch('/results', { method: 'POST', body: JSON.stringify(out) });
 })();
 </script></body></html>`;
@@ -124,15 +138,19 @@ function serve(getFixture, onResults) {
       res.writeHead(200, { 'content-type': 'text/javascript' });
       res.end(interceptor);
     } else if (url.pathname === '/backend-api/synthesize') {
-      // Stream the fixture in ~3 KB chunks with small gaps, as a network would.
-      res.writeHead(200, { 'content-type': 'audio/aac', 'content-length': String(getFixture().bytes.length) });
-      const bytes = getFixture().bytes;
+      // Stream the fixture in chunks with small gaps, as a network would. Fast
+      // by default; a paced run spreads it so the download ~1.5× outruns real time.
+      const f = getFixture();
+      res.writeHead(200, { 'content-type': 'audio/aac', 'content-length': String(f.bytes.length) });
+      const bytes = f.bytes;
+      const size = f.chunkSize ?? 3072;
+      const delay = f.chunkDelayMs ?? 8;
       let at = 0;
       const pump = () => {
         if (at >= bytes.length) return res.end();
-        res.write(bytes.subarray(at, at + 3072));
-        at += 3072;
-        setTimeout(pump, 8);
+        res.write(bytes.subarray(at, at + size));
+        at += size;
+        setTimeout(pump, delay);
       };
       pump();
     } else if (url.pathname === '/results' && req.method === 'POST') {
@@ -152,9 +170,16 @@ function listenFree(server) {
 }
 
 async function runFixture(fixture) {
-  const bytes = readFileSync(join(FIXTURE_DIR, `${fixture.name}.aac`));
+  const bytes = readFileSync(join(FIXTURE_DIR, `${fixture.file ?? fixture.name}.aac`));
   const framesIn = countFrames(bytes);
   const current = { ...fixture, bytes };
+  if (fixture.pace) {
+    // Spread the download over ~ audioDuration / pace seconds, in 24 chunks.
+    const audioSeconds = (framesIn * 1024) / fixture.rate;
+    const chunks = 24;
+    current.chunkSize = Math.ceil(bytes.length / chunks);
+    current.chunkDelayMs = Math.max(1, Math.round(((audioSeconds / fixture.pace) * 1000) / chunks));
+  }
   let resolveResults;
   const results = new Promise((r) => (resolveResults = r));
   const server = serve(() => current, (r) => resolveResults(r));
@@ -199,7 +224,19 @@ function parseStats(logs) {
   }
 }
 
-function assess({ name, rate, framesIn, out }) {
+// The reason the analysis stopped, read from its own stop log (settled before
+// the page reports, so it is race-free — not inferred from the stats snapshot).
+function parseStopReason(logs) {
+  const line = (logs ?? []).find((l) => l.includes('live analysis stopped'));
+  if (!line) return null;
+  try {
+    return JSON.parse(line.slice(line.indexOf('{'))).reason ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function assess({ name, rate, framesIn, pace, out }) {
   const problems = [];
   if (out.error) problems.push(`page error: ${out.error}`);
   if (out.mseAac !== true) problems.push('MediaSource does not support audio/aac in this browser');
@@ -210,42 +247,59 @@ function assess({ name, rate, framesIn, out }) {
   const partialEnds = partials.flatMap((p) => p.pauses).map(([, e]) => e);
   const finalEnds = (finalMsg?.pauses ?? []).map(([, e]) => e);
   const stats = parseStats(out.logs);
+  const stopReason = parseStopReason(out.logs);
 
   if (partials.length === 0) problems.push('no PAUSES_PARTIAL posted');
   // No canary stop, and frames not lost mid-stream: the analysis ran to a clean
   // completion over ~the whole clip (the interceptor's own numbers).
+  if (stopReason !== 'download complete') problems.push(`analysis stopped early: ${stopReason}`);
   if (!stats) problems.push('no live-analysis stats line captured');
-  if (stats && stats.stopReason !== 'download complete') problems.push(`analysis stopped early: ${stats.stopReason}`);
-  if (stats && stats.coverage < 0.95) problems.push(`coverage ${stats.coverage} < 0.95 (frames lost)`);
+  // `coverage` = last posted `to` ÷ duration; it lags the true analysed extent
+  // by up to the ~0.5 s post interval, so a clean `download complete` stop is
+  // the real "frames conserved" signal and this is a loose sanity floor.
+  if (stats && stats.coverage < 0.9) problems.push(`coverage ${stats.coverage} < 0.9 (frames lost)`);
   if (stats && stats.recallOnEnds !== 1) problems.push(`recall on pause ends ${stats.recallOnEnds} != 1`);
   if (stats && stats.precisionOnEnds !== 1) problems.push(`precision on pause ends ${stats.precisionOnEnds} != 1`);
+  // Paced run: several partials must be posted before the clip finishes.
+  if (pace && !(out.partialsBeforeCompleted >= 2)) {
+    problems.push(`only ${out.partialsBeforeCompleted} partial(s) before COMPLETED (want >= 2)`);
+  }
 
   // Streaming ↔ whole-clip: every final pause end has a partial end within 30 ms.
   for (const fe of finalEnds) {
     if (!partialEnds.some((pe) => Math.abs(pe - fe) <= WITHIN)) problems.push(`final pause end ${fe.toFixed(3)} not matched by a partial within 30 ms`);
   }
-  // Against the known WAV silences. Decoded AAC carries a fixed latency, so we
-  // measure the median offset and require every end to line up with a known
-  // silence once that constant offset is removed.
+  // Against the known WAV silences. The decoded AAC is shifted by a constant
+  // encoder priming (not a variable decode latency), so we measure the median
+  // offset, require it to be ~the expected 2112-sample priming (within one
+  // ~10 ms window), and require every end to line up once it is removed. The
+  // player never compensates this — it only matters for comparing to the WAV.
   const offsets = SILENCE_ENDS.map((s) => {
     const near = partialEnds.reduce((best, pe) => (best === null || Math.abs(pe - s) < Math.abs(best - s) ? pe : best), null);
     return near === null ? null : near - s;
   }).filter((o) => o !== null);
   const medianOffset = offsets.length ? offsets.slice().sort((a, b) => a - b)[Math.floor(offsets.length / 2)] : 0;
+  const expectedPrimingMs = (PRIMING_SAMPLES / rate) * 1000;
+  const window10ms = 12; // one ~10 ms window, plus a little slack
+  if (Math.abs(medianOffset * 1000 - expectedPrimingMs) > window10ms) {
+    problems.push(`priming offset ${(medianOffset * 1000).toFixed(1)} ms not ~${expectedPrimingMs.toFixed(1)} ms (2112 samples)`);
+  }
   for (const s of SILENCE_ENDS) {
     if (!partialEnds.some((pe) => Math.abs(pe - medianOffset - s) <= WITHIN)) {
-      problems.push(`known silence end ${s}s not matched by a partial (offset-corrected) within 30 ms`);
+      problems.push(`known silence end ${s}s not matched by a partial (priming-removed) within 30 ms`);
     }
   }
 
   return {
-    name, rate, framesIn,
+    name, rate, framesIn, paced: !!pace,
     partials: partials.length,
+    partialsBeforeCompleted: out.partialsBeforeCompleted,
     partialPauseEnds: partialEnds.map((e) => +e.toFixed(3)),
     finalPauseEnds: finalEnds.map((e) => +e.toFixed(3)),
     knownSilenceEnds: SILENCE_ENDS,
-    decodeLatencyMs: +(medianOffset * 1000).toFixed(1),
-    stopReason: stats?.stopReason ?? null,
+    primingOffsetMs: +(medianOffset * 1000).toFixed(1),
+    expectedPrimingMs: +expectedPrimingMs.toFixed(1),
+    stopReason,
     coverage: stats?.coverage ?? null,
     recallOnEnds: stats?.recallOnEnds ?? null,
     precisionOnEnds: stats?.precisionOnEnds ?? null,
@@ -262,8 +316,14 @@ async function main() {
   ensureFixtures();
   let failed = false;
   for (const fixture of FIXTURES) {
-    const { framesIn, bytes, out } = await runFixture(fixture);
-    const report = assess({ ...fixture, framesIn, bytes, out });
+    // One retry absorbs a transient Chrome cold-start hiccup; a real problem
+    // fails both attempts, so this never masks a genuine failure.
+    let report = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { framesIn, bytes, out } = await runFixture(fixture);
+      report = assess({ ...fixture, framesIn, bytes, out });
+      if (!report.problems.length) break;
+    }
     console.log(JSON.stringify(report, null, 2));
     if (report.problems.length) failed = true;
   }

@@ -898,15 +898,18 @@ class ChatGPTReadAloudController {
             message.requestId === this.audioPlayer?.dataset.requestId ||
             message.requestId === this.pendingRequestId;
           if (!current || this.pausesKnown) break;
-          let to = Number(message.to);
+          const to = Number(message.to);
           // `to` only ever advances; a smaller or non-numeric value is stale or
           // forged, so ignore it and the pauses that came with it.
           if (!Number.isFinite(to) || to < this.lastPartialTo) break;
-          // A pause can never end past the analysed time, nor past the clip; a
-          // forged message claiming otherwise is clamped/dropped.
+          // Don't clamp `to` to the duration: while streaming, audio.duration is
+          // the buffered end and lags the decoder, so clamping would drop real
+          // pauses. Only an absurd value (well past the whole clip) is a forged
+          // message — ignore it without advancing lastPartialTo (RT, Fable).
           const duration = this.audioPlayer?.duration || this.currentState.duration || Infinity;
-          to = Math.min(to, duration);
+          if (to > duration + 60) break;
           this.lastPartialTo = to;
+          // A pause can never end after the analysed time; drop any that claim to.
           const incoming = pausePairs(message.pauses).filter(([, end]) => end <= to + 0.03);
           if (incoming.length) {
             this.provisionalPauses = pausePairs(this.provisionalPauses.concat(incoming));

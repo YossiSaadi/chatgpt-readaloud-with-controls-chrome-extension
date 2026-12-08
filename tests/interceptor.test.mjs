@@ -1651,3 +1651,28 @@ test('44.1 kHz uses exact window seconds, so a late pause end lands on the real 
   const expected = (200 * 1024) / rate;
   assert.ok(ends.some((e) => Math.abs(e - expected) < 0.03), `a pause should end near ${expected.toFixed(3)} s: ${ends}`);
 });
+
+test('the quiet threshold sits ~6% of speech: a 4%-of-speech dip is a pause, a 9% one is not', async () => {
+  const clock = { now: 0 };
+  const mse = fakeMediaSource();
+  const codecs = fakeAudioCodecs(clock);
+  // Speech 200/255 ≈ 0.78. Quiet = 6% of the 70th percentile ≈ 0.047. A dip to
+  // 4% of speech (byte 8 ≈ 0.031) is below it → a pause; 9% (byte 18 ≈ 0.071)
+  // is above it → not a pause. This pins QUIET_RATIO between ~4% and ~9%.
+  const loud = Array(80).fill(200);
+  const amps = [...loud, ...Array(10).fill(8), ...Array(20).fill(200), ...Array(10).fill(18), ...Array(20).fill(200)];
+  const app = loadInterceptor(async () => streamedResponse(adtsFrames(amps), 1), {
+    MediaSource: mse.MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  const ends = partialsOf(app).flatMap((p) => p.pauses).map(([, end]) => end);
+  const frame = 1024 / 24000;
+  const quietDipEnd = 90 * frame; // the 4% dip ends when speech resumes at frame 90 (~3.84 s)
+  assert.ok(ends.some((e) => Math.abs(e - quietDipEnd) < 0.1), `the 4% dip is a pause ending ~${quietDipEnd.toFixed(2)} s: ${ends}`);
+  // The 9% dip (frames 110..119, would end ~frame 120 ≈ 5.12 s) must NOT be a pause.
+  assert.ok(!ends.some((e) => e > 4.8 && e < 5.4), `the 9% dip must not be a pause: ${ends}`);
+});

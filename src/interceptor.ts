@@ -391,7 +391,12 @@ function startStream(
           if (inFlightFrames > 0) {
             appendedFrames += inFlightFrames;
             inFlightFrames = 0;
-            onBufferedUpdate?.(appendedFrames, bufferedEnd());
+            // The live analysis must never throw into playback's updateend.
+            try {
+              onBufferedUpdate?.(appendedFrames, bufferedEnd());
+            } catch {
+              // analysis is best-effort; never let it disturb the stream
+            }
           }
           pump();
         });
@@ -533,12 +538,15 @@ function logStreamDebug(debug: StreamDebug, finalPauses: number[][], durationSec
   const partialEnds = partials.map(([, end]) => end);
   const matchedFinal = finalEnds.filter((fe) => partialEnds.some((pe) => Math.abs(pe - fe) <= WITHIN));
   const matchedPartial = partialEnds.filter((pe) => finalEnds.some((fe) => Math.abs(pe - fe) <= WITHIN));
-  // Signed median end offset (partial − final, ms) over the nearest matched pairs
+  // Signed median end offset (partial − final, ms) over the nearest pairs. A
+  // wider ~150 ms window than the match tolerance, so the offset still surfaces
+  // when the streaming and whole-clip timelines sit a little apart.
+  const OFFSET_WINDOW = 0.15;
   const offsets: number[] = [];
   for (const fe of finalEnds) {
     let best: number | null = null;
     for (const pe of partialEnds) if (best === null || Math.abs(pe - fe) < Math.abs(best)) best = pe - fe;
-    if (best !== null && Math.abs(best) <= WITHIN) offsets.push(best * 1000);
+    if (best !== null && Math.abs(best) <= OFFSET_WINDOW) offsets.push(best * 1000);
   }
   offsets.sort((x, y) => x - y);
   debugLog('live analysis stats', {
@@ -1331,7 +1339,11 @@ window.fetch = async function (
           }
         }
         if (streaming && carry.length) stream.append(carry);
-        analysis?.finish();
+        try {
+          analysis?.finish();
+        } catch {
+          // analysis is best-effort; never let it break the download
+        }
         blob = new Blob(chunks as BlobPart[], { type: contentType });
       } else {
         blob = await new Response(response.body).blob();

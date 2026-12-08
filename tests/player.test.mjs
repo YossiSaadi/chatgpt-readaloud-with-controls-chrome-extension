@@ -3054,6 +3054,40 @@ test('PAUSES_PARTIAL that goes backwards, is non-numeric, or ends past `to` is i
   assert.equal(audio.currentTime, 40, 'the stale/forged pauses near 42/50 were never merged in');
 });
 
+test('PAUSES_PARTIAL: `to` past the (lagging) streamed duration is kept; an absurd `to` is ignored without advancing', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  // While streaming, audio.duration is the buffered end and lags the decoder,
+  // so a `to` ahead of it is normal and its pauses must NOT be dropped.
+  const audio = await streamClip(app, 'ra-1', { duration: 10 });
+  await app.send('PAUSES_PARTIAL', 'ra-1', { to: 12, pauses: [[11.2, 11.6]] });
+  audio.currentTime = 20;
+  await app.command('rewind'); // target 10, snaps to 11.55 only if the pause was kept
+  assert.ok(Math.abs(audio.currentTime - 11.55) < 0.01, `a pause past the lagging duration is kept: ${audio.currentTime}`);
+
+  // An absurd `to` (well past the whole clip) is a forged message: ignored, and
+  // it must NOT advance lastPartialTo, so a later honest partial still lands.
+  await app.send('PAUSES_PARTIAL', 'ra-1', { to: 1e12, pauses: [[30.0, 30.4]] });
+  await app.send('PAUSES_PARTIAL', 'ra-1', { to: 13, pauses: [[12.2, 12.6]] });
+  audio.currentTime = 22.5;
+  await app.command('rewind'); // target 12.5, snaps to 12.55: the honest partial after the absurd was accepted
+  assert.ok(Math.abs(audio.currentTime - 12.55) < 0.01, `the honest partial after an absurd one was accepted: ${audio.currentTime}`);
+  audio.currentTime = 40;
+  await app.command('rewind'); // target 30: the absurd pause at 30.35 must not be reachable
+  assert.equal(audio.currentTime, 30, 'the absurd message was ignored entirely');
+});
+
+test('PAUSES_PARTIAL after the final PAUSES is ignored (final wins)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await streamClip(app, 'ra-1', { duration: 60 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[41.5, 42.3]] }); // final arrives
+  await app.send('PAUSES_PARTIAL', 'ra-1', { to: 99, pauses: [[18.2, 18.6]] }); // a late partial
+  audio.currentTime = 30;
+  await app.command('rewind'); // target 20: must not snap to the late partial's 18.55
+  assert.equal(audio.currentTime, 20, 'once pausesKnown, the final list wins and late partials are ignored');
+});
+
 test('PAUSES_PARTIAL: provisional pauses accumulate across posts (delta-merged)', async (t) => {
   const app = await loadPlayer();
   t.after(app.close);
