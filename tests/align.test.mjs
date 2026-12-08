@@ -317,25 +317,25 @@ test('I4: an estimate-committed boundary (no pause, on-pace) locks at once via t
   assert.equal(Array.from(a.decided())[2], true, 'on-pace estimate boundary locks immediately');
 });
 
-test('lost: the median pace-error arm trips even when enough boundaries still match', (t) => {
+test('lost: a clip whose pauses stop fitting the text goes quiet mid-stream', (t) => {
   const app = loadModule();
   t.after(app.close);
   const weights = equalWeights(14);
-  // Every boundary has a matchable pause (so the match-count arm stays happy),
-  // but they alternate a full second early/late, so the pace error stays high
-  // and no single pace can fit them — the >40% pace arm must trip.
+  // Pauses that lurch a full second early/late every sentence: the DP can match
+  // too few of them to stay confident (the lost gate trips). (The separate pace-
+  // error arm of the gate is defensive — see the aligner comment — and the DP's
+  // estimate fallback pre-empts it before a >40%-off pause is ever committed.)
   const pace = 0.08;
   const pauses = [];
   for (let i = 1; i < weights.length; i++) {
-    const base = i * 25 * pace; // 2,4,6,...
-    const jitter = i % 2 ? -1 : 1;
-    const end = base + jitter + 0.05;
+    const base = i * 25 * pace;
+    const end = base + (i % 2 ? -1 : 1) + 0.05;
     pauses.push([end - 0.6, end]);
   }
   pauses.sort((x, y) => x[1] - y[1]);
   const a = app.window.makeStreamAligner(weights);
   playThrough(a, pauses, 14 * 25 * pace + 1, { lookahead: 2 });
-  assert.equal(a.status, 'lost', 'inconsistent pace (high median error) goes quiet');
+  assert.equal(a.status, 'lost', 'an alignment it cannot keep confident goes quiet');
 });
 
 test('noisy data, real playhead, look-ahead 2 s: frozen boundaries are close and never move backward', (t) => {
