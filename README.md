@@ -151,6 +151,14 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 - No leftover data from previous audio sessions
 - Consistent, predictable behavior
 
+#### **Autoplay**
+
+- Turn on the Autoplay switch in the player and it keeps reading: when a clip ends, the next reply on the page starts by itself
+- It also reads brand-new replies — send a prompt and, once ChatGPT finishes generating the reply (including the very first reply of a new chat), the extension starts reading it automatically (a new reply that arrives while a clip is still playing simply waits its turn, so your current audio is never cut off)
+- It reads a reply only when it actually saw ChatGPT generate it in the conversation you're in — so it never re-reads a reply that was already on the page, a reply that loads when you switch chats, or one you reach with the branch arrows
+- Only ever clicks ChatGPT's own Read aloud (never a Copy or feedback button), and works if Read aloud is under the "More actions" menu
+- Off by default; your choice is remembered
+
 ## 🔧 **Development**
 
 ### Scripts
@@ -258,7 +266,7 @@ The extension holds **no API permissions at all** — only host access to `chatg
 
 ### **Security Guarantees**
 
-- **No Data Collection**: Extension doesn't collect any personal data; it stores only the player's on-screen position, the rating prompt's play counter, and your speed, volume, mute, Autoplay and Follow along settings, in chatgpt.com's site storage in your browser (never leaves your browser)
+- **No Data Collection**: Extension doesn't collect any personal data; it stores only the player's on-screen position, the rating prompt's play counter, your speed, volume, mute, Autoplay and Follow along settings, and (while Autoplay is on) the wording of ChatGPT's own Read aloud button so Autoplay can find it on a new reply — all in chatgpt.com's site storage in your browser (never leaves your browser)
 - **Local Processing**: All audio capture and control happens locally in your browser tab
 - **Minimal Permissions**: No `webRequest`, no `storage`, no `tabs` — only chatgpt.com host access. The background worker only forwards keyboard shortcuts and reports which keys are assigned
 - **Open Source**: Code is fully auditable - you can verify exactly what it does

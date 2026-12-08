@@ -14,10 +14,21 @@ const code = ts.transpileModule(readFileSync(new URL('../src/index.ts', import.m
 const SOURCE = 'chatgpt-read-aloud-controls';
 const AUDIO_ID = 'chatgpt-read-aloud-controls-audio';
 const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+// Must match ADVANCE_TIMEOUT_MS in src/index.ts
+const ADVANCE_TIMEOUT = 4000;
 
-async function loadPlayer({ getMessage = () => '', geometry, runtimeId = 'test', uiLanguage = 'en' } = {}) {
-  const dom = new JSDOM('<!DOCTYPE html><body><textarea id="composer"></textarea></body>', {
-    url: 'https://chatgpt.com/c/test',
+async function loadPlayer({
+  getMessage = () => '',
+  geometry,
+  runtimeId = 'test',
+  uiLanguage = 'en',
+  url = 'https://chatgpt.com/c/test',
+  storage = {},
+  html = '<!DOCTYPE html><body><textarea id="composer"></textarea></body>',
+  locks,
+} = {}) {
+  const dom = new JSDOM(html, {
+    url,
     runScripts: 'outside-only',
     pretendToBeVisual: true,
   });
@@ -50,6 +61,8 @@ async function loadPlayer({ getMessage = () => '', geometry, runtimeId = 'test',
   const postMessage = window.postMessage.bind(window);
   window.postMessage = (data, origin) => { posted.push(data); postMessage(data, origin); };
   if (geometry) window.localStorage.setItem('chatgpt-read-aloud-controls:geometry', geometry);
+  for (const [k, v] of Object.entries(storage)) window.localStorage.setItem(k, v);
+  if (locks) Object.defineProperty(window.navigator, 'locks', { value: locks, configurable: true });
   window.eval(code);
   // The page is still loading here; the script starts on DOMContentLoaded
   while (!window.document.getElementById('custom-chatgpt-audio-player')) await tick(1);
@@ -482,6 +495,818 @@ test('continuous listening follows a change made in another tab', async (t) => {
   app.window.localStorage.setItem('chatgpt-read-aloud-controls:prefs', JSON.stringify({ continuous: false }));
   await end(app, audio);
   assert.deepEqual(clicked, ['1']);
+});
+
+// ---- Autoplay: read a brand-new reply once ChatGPT finishes generating ----
+
+// Shared localStorage for a tab that loads with Autoplay already on and a
+// remembered Read aloud label.
+const PREFS_ON = {
+  'chatgpt-read-aloud-controls:prefs': JSON.stringify({ speed: 1, volume: 1, muted: false, continuous: true, followAlong: true }),
+  'chatgpt-read-aloud-controls:readaloud': JSON.stringify({ label: 'Read aloud' }),
+};
+
+// A reply turn carrying a message id and ChatGPT's own Read aloud button (the
+// label is in the page's language; the player never hard-codes it). With
+// menu:true, Read aloud lives under a "More actions" button that opens a menu
+// (a body-level portal, outside the message, closing on Escape or on choosing
+// an item) — the path the extension also supports. With withButton:false the
+// toolbar starts empty, so a test can add the Read aloud button later (the
+// action bar appearing when generation ends). Clicks are recorded as read:<id>
+// (and more:<id> for the menu trigger).
+function addReplyWithId(app, id, { label = 'Read aloud', menu = false, moreLabel = 'More actions', clicks = [], withButton = true } = {}) {
+  const doc = app.window.document;
+  const turn = doc.createElement('div');
+  turn.setAttribute('data-message-id', id); // the id holder is an ancestor of the toolbar
+  const toolbar = doc.createElement('div');
+  const copy = doc.createElement('button');
+  copy.setAttribute('aria-label', 'Copy'); // a decoy toolbar button
+  toolbar.append(copy);
+  const trigger = doc.createElement('button');
+  if (menu) {
+    trigger.setAttribute('aria-label', moreLabel);
+    trigger.addEventListener('click', () => {
+      clicks.push('more:' + id);
+      const panel = doc.createElement('div');
+      panel.setAttribute('role', 'menu');
+      const item = doc.createElement('div');
+      item.setAttribute('role', 'menuitem');
+      item.setAttribute('aria-label', label);
+      item.addEventListener('click', () => {
+        clicks.push('read:' + id);
+        panel.remove(); // a menu closes once an item is chosen
+      });
+      panel.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') panel.remove(); // ...or on Escape
+      });
+      panel.append(item);
+      doc.body.append(panel);
+    });
+  } else {
+    trigger.setAttribute('aria-label', label);
+    trigger.addEventListener('click', () => clicks.push('read:' + id));
+  }
+  if (withButton) toolbar.append(trigger);
+  turn.append(toolbar);
+  doc.body.insertBefore(turn, app.player());
+  return { turn, trigger, toolbar, clicks };
+}
+
+// ChatGPT's Stop control while it generates.
+function addStop(app, label = 'Stop streaming') {
+  const stop = app.window.document.createElement('button');
+  stop.setAttribute('data-testid', 'stop-button');
+  stop.setAttribute('aria-label', label);
+  app.window.document.body.append(stop);
+  return stop;
+}
+
+// Simulate ChatGPT generating a brand-new reply: the Stop control appears, the
+// reply node streams in, then the Stop control goes and the reply's own action
+// bar (its Read aloud button) appears. The caller settles the thread afterward.
+//   outcome 'reply' (normal), 'none' (error: no assistant node at all),
+//   'nobutton' (assistant node, never gets a Read aloud button), 'userstop'
+//   (the user clicks Stop; the partial reply still gets its action bar).
+//   onMid runs halfway through streaming (e.g. a URL commit).
+async function generateReply(app, id, { clicks = [], menu = false, outcome = 'reply', streamMs = 300, onMid, sendClick = false } = {}) {
+  const doc = app.window.document;
+  if (sendClick) {
+    // The user presses Send: a recent click, in a button outside any message.
+    let send = doc.querySelector('button[aria-label="Send prompt"]');
+    if (!send) {
+      send = doc.createElement('button');
+      send.setAttribute('aria-label', 'Send prompt');
+      doc.body.append(send);
+    }
+    send.click();
+  }
+  const stop = addStop(app);
+  const reply = outcome === 'none' ? null : addReplyWithId(app, id, { clicks, menu, withButton: false });
+  const steps = Math.max(1, Math.round(streamMs / 100));
+  for (let i = 0; i < steps; i++) {
+    if (reply) reply.turn.appendChild(doc.createTextNode('tok '));
+    else app.player().before(doc.createTextNode('tok ')); // streaming text with no assistant node
+    await tick(100);
+    if (onMid && i === Math.floor(steps / 2)) await onMid();
+  }
+  if (outcome === 'userstop') stop.click();
+  stop.remove();
+  if (reply && outcome !== 'nobutton') reply.toolbar.appendChild(reply.trigger); // the action bar appears
+  return reply;
+}
+
+// Read a reply the way the user would (records the button label so Autoplay can
+// find a new reply's own Read aloud), then end the clip and let the player
+// close so the watch is idle. Autoplay is turned on while the clip is still
+// visible so the toggle isn't clicked on the hidden (inert) player.
+async function primeAutoplay(app, reply, { requestId = 'ra-1' } = {}) {
+  reply.trigger.click();
+  if (reply.trigger.getAttribute('aria-label') === 'More actions') {
+    app.window.document.querySelector('[role="menuitem"]').click(); // pick Read aloud from the opened menu
+  }
+  const audio = await app.loadClip(requestId);
+  app.$('.continuous-button').click(); // Autoplay on; the existing reply is pre-existing
+  await end(app, audio);
+  await tick(1100); // the chain finds no next reply yet, so the player closes: idle
+}
+
+test('Autoplay: a brand-new reply is read once ChatGPT finishes generating it', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  await generateReply(app, 'b', { clicks }); // ChatGPT generates a brand-new reply
+  await tick(1200); // the thread settles
+  assert.deepEqual(clicks, ['read:a', 'read:b']);
+});
+
+test('Autoplay off: a brand-new reply is not auto-read', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  a.trigger.click();
+  await end(app, await app.loadClip('ra-1')); // Autoplay never turned on
+  await tick(1100);
+  await generateReply(app, 'b', { clicks });
+  await tick(1200);
+  assert.deepEqual(clicks, ['read:a'], 'nothing is auto-read while Autoplay is off');
+});
+
+test('Autoplay: a node appearing without a generation is not read; one with a generation is', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  // A reply node simply appears (lazy mount / re-render), no Stop control
+  addReplyWithId(app, 'b', { clicks });
+  await tick(1200);
+  assert.deepEqual(clicks, ['read:a'], 'no generation observed: not read');
+  // A reply that actually streamed from a generation is read
+  await generateReply(app, 'c', { clicks });
+  await tick(1200);
+  assert.deepEqual(clicks, ['read:a', 'read:c'], 'a generated reply is read');
+});
+
+test('Autoplay: replies that render after the content script starts (load-time hydration) are not auto-read', async (t) => {
+  // Autoplay already on, label remembered; the conversation fetches and renders
+  // after the script is running — no generation, so nothing is read.
+  const app = await loadPlayer({ storage: PREFS_ON });
+  t.after(app.close);
+  const clicks = [];
+  await tick(300);
+  addReplyWithId(app, 'old-1', { clicks });
+  addReplyWithId(app, 'old-2', { clicks });
+  await tick(1300);
+  assert.deepEqual(clicks, [], 'late-hydrated replies are not auto-read');
+});
+
+test('Autoplay: a slow chat switch with a late mount is not auto-read', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  app.window.history.pushState({}, '', '/c/other');
+  a.turn.remove(); // the old thread unmounts; a skeleton shows
+  await tick(1300); // quiet while the new conversation loads (an empty thread)
+  addReplyWithId(app, 'x1', { clicks }); // its pre-existing turns mount, no generation
+  addReplyWithId(app, 'x2', { clicks });
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a'], 'the other conversation is not auto-read');
+});
+
+test('Autoplay: a branch switch (sibling reply, no generation) is not auto-read', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  a.turn.remove();
+  addReplyWithId(app, 'a-older-branch', { clicks }); // "previous response": a pre-existing sibling, no generation
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a'], 'a branch swap is not auto-read');
+});
+
+test('Autoplay: the first reply of a brand-new chat (/ → /c/<id> mid-stream) is read', async (t) => {
+  const app = await loadPlayer({ url: 'https://chatgpt.com/', storage: PREFS_ON });
+  t.after(app.close);
+  const clicks = [];
+  await tick(200);
+  const doc = app.window.document;
+  // The user sends a prompt: the prompt node appears, generation starts, and the
+  // URL commits from / to /c/<id> while the first reply streams.
+  const stop = addStop(app);
+  const prompt = doc.createElement('div');
+  prompt.setAttribute('data-message-id', 'u1');
+  doc.body.insertBefore(prompt, app.player());
+  await tick(100);
+  app.window.history.replaceState({}, '', '/c/brand-new');
+  const r = addReplyWithId(app, 'r1', { clicks, withButton: false });
+  r.turn.appendChild(doc.createTextNode('streaming…'));
+  await tick(300);
+  stop.remove();
+  r.toolbar.appendChild(r.trigger);
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:r1'], 'the first reply of a new chat is read');
+});
+
+test('Autoplay: a new reply is not read while still generating; read once it ends', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  const stop = addStop(app);
+  const b = addReplyWithId(app, 'b', { clicks, withButton: false });
+  b.turn.appendChild(app.window.document.createTextNode('streaming…'));
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a'], 'not read while the Stop control is present');
+  stop.remove();
+  b.toolbar.appendChild(b.trigger);
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a', 'read:b'], 'read once generation ends');
+});
+
+test('Autoplay: after generation ends, a reply whose text is still changing is not read until it settles', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  const stop = addStop(app);
+  const b = addReplyWithId(app, 'b', { clicks, withButton: false });
+  await tick(300); // generation seen
+  stop.remove();
+  b.toolbar.appendChild(b.trigger);
+  // Text keeps arriving (a trailing render) within the settle window: the timer resets
+  for (let i = 0; i < 4; i++) {
+    b.turn.appendChild(app.window.document.createTextNode('t' + i));
+    await tick(400);
+  }
+  assert.deepEqual(clicks, ['read:a'], 'not read while the text is still changing');
+  await tick(1200);
+  assert.deepEqual(clicks, ['read:a', 'read:b'], 'read once it settles');
+});
+
+test('Autoplay: a new reply arriving while a clip is in progress is queued, played on ended, not interrupting', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  a.trigger.click();
+  const audio = await app.loadClip('ra-1'); // reply a is bound and in progress
+  app.$('.continuous-button').click(); // Autoplay on
+  audio.pause(); // the user pauses mid-clip (the player stays bound)
+  await tick(1600); // the user's Read aloud click ages past the "own click" window
+  await generateReply(app, 'b', { clicks }); // a reply is generated while the clip is bound
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a'], 'the current clip is not interrupted');
+  assert.equal(app.player().classList.contains('hidden'), false, 'the player stays open');
+  await end(app, audio);
+  assert.deepEqual(clicks, ['read:a', 'read:b'], 'the queued reply plays when the clip ends');
+});
+
+test('Autoplay: a queued reply is dropped when the user closes the player', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  a.trigger.click();
+  const audio = await app.loadClip('ra-1');
+  app.$('.continuous-button').click();
+  audio.pause();
+  await tick(1600); // the user's Read aloud click ages past the "own click" window
+  await generateReply(app, 'b', { clicks }); // queued while the clip is bound
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a'], 'still queued, not read');
+  app.$('.close-button').click(); // the user closes: wants silence
+  await end(app, audio); // the clip's ended still fires
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a'], 'the queued reply is dropped');
+  // The drop must be durable: a later, unrelated clip's ended must not resurrect it.
+  const c = addReplyWithId(app, 'c', { clicks });
+  c.trigger.click();
+  const audio2 = await app.loadClip('ra-2');
+  await end(app, audio2);
+  await tick(300);
+  assert.ok(!clicks.includes('read:b'), 'the stale queued reply is never resurrected');
+});
+
+test('Autoplay: a loading clip (no audio bound yet) blocks the auto-start', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-2', { fromClick: false }); // a clip is loading
+  await generateReply(app, 'b', { clicks });
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a'], 'a new reply is not started while a clip is loading');
+});
+
+test('Autoplay: an auto-start click that starts nothing recovers after the timeout', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  await generateReply(app, 'b', { clicks }); // the watch clicks b, but ChatGPT sends no request
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a', 'read:b'], 'b was clicked');
+  // autoAdvancing is now stuck until the timeout fires
+  await tick(ADVANCE_TIMEOUT + 500);
+  assert.ok(
+    app.warnings.some((w) => w.includes('did not start')),
+    'it warns the reply did not start',
+  );
+  assert.equal(app.window.localStorage.getItem('chatgpt-read-aloud-controls:readaloud'), null, 'the stale label is forgotten');
+  // Recovered: the user's own next clip is treated as their action (focuses play),
+  // not as a stuck auto-advance.
+  const c = app.window.document.querySelector('[data-message-id="a"] button[aria-label="Read aloud"]');
+  keyboardMode(app);
+  c.click();
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-9', { fromClick: true });
+  app.addAudio('ra-9');
+  await app.send('SYNTHESIZE_REQUEST_COMPLETED', 'ra-9');
+  await tick(150);
+  assert.equal(app.window.document.activeElement, app.$('.play-pause-button'), 'a user-started clip focuses play');
+});
+
+test('Autoplay: the menu path ("More actions") opens and reads a new reply', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { menu: true, clicks });
+  await primeAutoplay(app, a);
+  await generateReply(app, 'b', { menu: true, clicks });
+  await tick(1300);
+  assert.deepEqual(clicks, ['more:a', 'read:a', 'more:b', 'read:b'], 'the menu item is opened and clicked');
+});
+
+test('Autoplay: a stuck menu-path click (item never appears) is closed by the recovery', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const doc = app.window.document;
+  // Prime via the menu path so the remembered signature has a menu-item label.
+  const a = addReplyWithId(app, 'a', { menu: true, clicks });
+  await primeAutoplay(app, a);
+  // A new reply whose "More actions" button opens a menu that never offers the
+  // Read aloud item (ChatGPT changed it), so the click starts nothing.
+  const turn = doc.createElement('div');
+  turn.setAttribute('data-message-id', 'b');
+  const toolbar = doc.createElement('div');
+  const more = doc.createElement('button');
+  more.setAttribute('aria-label', 'More actions');
+  let escapes = 0;
+  let panel = null;
+  more.addEventListener('click', () => {
+    panel = doc.createElement('div');
+    panel.setAttribute('role', 'menu');
+    const item = doc.createElement('div');
+    item.setAttribute('role', 'menuitem');
+    item.setAttribute('aria-label', 'Share'); // not "Read aloud"
+    panel.append(item);
+    panel.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        escapes++;
+        panel.remove();
+      }
+    });
+    doc.body.append(panel);
+  });
+  const stop = addStop(app);
+  toolbar.append(more);
+  turn.append(toolbar);
+  doc.body.insertBefore(turn, app.player());
+  await tick(300);
+  stop.remove();
+  await tick(1300); // the watch clicks "More actions"; the item never matches
+  assert.ok(panel && panel.isConnected, 'the menu is still open (the item never appeared)');
+  await tick(ADVANCE_TIMEOUT + 400); // the recovery fires
+  assert.equal(panel.isConnected, false, 'the recovery closes the menu it opened');
+  assert.equal(escapes, 1, 'via a single Escape to the menu');
+});
+
+test('Autoplay: the menu path keeps composer focus even when the menu returns focus after the item click', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const doc = app.window.document;
+  const a = addReplyWithId(app, 'a', { menu: true, clicks });
+  await primeAutoplay(app, a);
+  const composer = doc.createElement('div');
+  composer.setAttribute('contenteditable', 'true');
+  doc.body.insertBefore(composer, app.player());
+  composer.focus();
+  // A reply whose menu opens late (so the item is clicked on a later poll) and
+  // returns focus to its trigger one frame after the item click.
+  const turn = doc.createElement('div');
+  turn.setAttribute('data-message-id', 'b');
+  const toolbar = doc.createElement('div');
+  const more = doc.createElement('button');
+  more.setAttribute('aria-label', 'More actions');
+  more.addEventListener('click', () => {
+    setTimeout(() => {
+      const panel = doc.createElement('div');
+      panel.setAttribute('role', 'menu');
+      const item = doc.createElement('div');
+      item.setAttribute('role', 'menuitem');
+      item.setAttribute('aria-label', 'Read aloud');
+      item.addEventListener('click', () => {
+        clicks.push('read:b');
+        panel.remove();
+        more.focus(); // the menu returns focus to its trigger
+        app.window.requestAnimationFrame(() => more.focus()); // ...and again a frame later
+      });
+      panel.append(item);
+      doc.body.append(panel);
+    }, 120); // opens after clickMenuItem's first poll
+  });
+  const stop = addStop(app);
+  toolbar.append(more);
+  turn.append(toolbar);
+  doc.body.insertBefore(turn, app.player());
+  await tick(300);
+  stop.remove();
+  await tick(1300);
+  assert.ok(clicks.includes('read:b'), 'the reply is read via the delayed menu');
+  await tick(100);
+  assert.equal(app.window.document.activeElement, composer, 'focus is back in the composer, not the menu trigger');
+});
+
+test('Autoplay: enabling it in another tab starts the watch (storage event)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  a.trigger.click();
+  await app.loadClip('ra-1');
+  app.$('.close-button').click(); // read once (records the label), Autoplay still off
+  await tick(1600); // the user's click is well in the past
+  // another tab turns Autoplay on
+  app.window.localStorage.setItem(
+    'chatgpt-read-aloud-controls:prefs',
+    JSON.stringify({ speed: 1, volume: 1, muted: false, continuous: true, followAlong: true }),
+  );
+  app.window.dispatchEvent(new app.window.StorageEvent('storage', { key: 'chatgpt-read-aloud-controls:prefs' }));
+  await generateReply(app, 'b', { clicks });
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a', 'read:b'], 'a new reply is read after Autoplay is enabled in another tab');
+});
+
+test('Autoplay: the Web Locks guard lets only one tab auto-read a new reply', async (t) => {
+  // One lock manager shared by two tabs (both closures use the same held-set):
+  // ifAvailable grants only when free, and holds the lock until the callback's
+  // promise settles (it never does here, mirroring a clip that keeps playing).
+  const held = new Set();
+  const makeLocks = () => ({
+    request: (name, _opts, cb) => Promise.resolve().then(() => cb(held.has(name) ? null : (held.add(name), { name }))),
+  });
+  const first = await loadPlayer({ storage: PREFS_ON, locks: makeLocks() });
+  const second = await loadPlayer({ storage: PREFS_ON, locks: makeLocks() });
+  t.after(first.close);
+  t.after(second.close);
+  const c1 = [];
+  const c2 = [];
+  await generateReply(first, 'b', { clicks: c1 });
+  await generateReply(second, 'b', { clicks: c2 });
+  await tick(1300);
+  assert.deepEqual(c1, ['read:b'], 'the first tab auto-reads');
+  assert.deepEqual(c2, [], 'the second tab holds off (lock held)');
+});
+
+test('stored label: persisted only while Autoplay is on, removed when off', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const KEY = 'chatgpt-read-aloud-controls:readaloud';
+  const a = addReplyWithId(app, 'a', {});
+  a.trigger.click();
+  await app.loadClip('ra-1'); // read with Autoplay off
+  assert.equal(app.window.localStorage.getItem(KEY), null, 'not persisted while Autoplay is off');
+  app.$('.continuous-button').click(); // Autoplay on
+  assert.equal(JSON.parse(app.window.localStorage.getItem(KEY)).label, 'Read aloud', 'persisted once on');
+  app.$('.continuous-button').click(); // Autoplay off again
+  assert.equal(app.window.localStorage.getItem(KEY), null, 'removed when turned off');
+});
+
+test('stored label: a stray labelled button clicked before the request is never stored', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const KEY = 'chatgpt-read-aloud-controls:readaloud';
+  const a = addReplyWithId(app, 'a', {});
+  a.trigger.click();
+  await app.loadClip('ra-1');
+  app.$('.continuous-button').click(); // Autoplay on; label is 'Read aloud'
+  // A stray labelled button (not inside any message) is clicked, then a request
+  // for the same message arrives.
+  const stray = app.window.document.createElement('button');
+  stray.setAttribute('aria-label', 'Remove file: tax-return-2026-jane-doe.pdf');
+  app.window.document.body.append(stray);
+  a.trigger.click();
+  stray.click();
+  await app.loadClip('ra-2');
+  assert.equal(JSON.parse(app.window.localStorage.getItem(KEY)).label, 'Read aloud', 'the stray label is not stored');
+});
+
+test('stored label: an over-long label is not stored', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const KEY = 'chatgpt-read-aloud-controls:readaloud';
+  const a = addReplyWithId(app, 'a', { label: 'x'.repeat(200) });
+  a.trigger.click();
+  await app.loadClip('ra-1');
+  app.$('.continuous-button').click();
+  assert.equal(app.window.localStorage.getItem(KEY), null, 'an over-long label is not stored');
+});
+
+test('stored label: a Copy click inside the same message before the request never overwrites it', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const KEY = 'chatgpt-read-aloud-controls:readaloud';
+  const a = addReplyWithId(app, 'a', {});
+  a.trigger.click();
+  await app.loadClip('ra-1');
+  app.$('.continuous-button').click(); // label is 'Read aloud'
+  // The user clicks Read aloud then Copy (both inside message 'a') before the request.
+  const copy = a.turn.querySelector('button[aria-label="Copy"]');
+  a.trigger.click();
+  copy.click();
+  await app.loadClip('ra-2');
+  assert.equal(JSON.parse(app.window.localStorage.getItem(KEY)).label, 'Read aloud', 'the Copy label is not stored');
+});
+
+test('Autoplay: a generation that ends without a new readable reply reads nothing', async (t) => {
+  const app = await loadPlayer({ storage: PREFS_ON });
+  t.after(app.close);
+  const clicks = [];
+  await tick(300);
+  // Two replies render after the script starts (late hydration): pre-existing.
+  addReplyWithId(app, 'old-1', { clicks });
+  addReplyWithId(app, 'old-2', { clicks });
+  await tick(1300);
+  // A generation runs but produces no assistant reply (an error / empty turn).
+  await generateReply(app, 'n1', { clicks, outcome: 'none' });
+  await tick(1300);
+  assert.deepEqual(clicks, [], 'no old reply is read when the generation produced nothing new');
+});
+
+test('Autoplay: a new reply with no Read aloud button reads nothing (not an older reply)', async (t) => {
+  const app = await loadPlayer({ storage: PREFS_ON });
+  t.after(app.close);
+  const clicks = [];
+  await tick(300);
+  addReplyWithId(app, 'old-1', { clicks });
+  addReplyWithId(app, 'old-2', { clicks });
+  await tick(1300);
+  await generateReply(app, 'img', { clicks, outcome: 'nobutton' }); // e.g. an image-only reply
+  await tick(1300);
+  assert.deepEqual(clicks, [], 'an older reply is not read in place of the button-less new one');
+});
+
+test('Autoplay: the first reply of a new project/GPT chat is read (/g/… → /g/…/c/<id>)', async (t) => {
+  const app = await loadPlayer({ url: 'https://chatgpt.com/g/g-p-abc/project', storage: PREFS_ON });
+  t.after(app.close);
+  const clicks = [];
+  await tick(300);
+  await generateReply(app, 'r1', {
+    clicks,
+    onMid: async () => app.window.history.replaceState({}, '', '/g/g-p-abc/c/brand-new'),
+  });
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:r1'], 'the project chat first reply is read across the /c/<id> commit');
+});
+
+test('Autoplay: switching to another chat mid-stream does not read it', async (t) => {
+  const app = await loadPlayer({ url: 'https://chatgpt.com/', storage: PREFS_ON });
+  t.after(app.close);
+  const clicks = [];
+  const doc = app.window.document;
+  await tick(300);
+  const stop = addStop(app);
+  const prompt = doc.createElement('div');
+  prompt.setAttribute('data-message-id', 'u1');
+  doc.body.insertBefore(prompt, app.player());
+  await tick(100);
+  app.window.history.replaceState({}, '', '/c/brand-new');
+  const r = addReplyWithId(app, 'r1', { clicks, withButton: false });
+  for (let i = 0; i < 3; i++) {
+    r.turn.appendChild(doc.createTextNode('tok'));
+    await tick(100);
+  }
+  // The user clicks another conversation in the sidebar while it streams.
+  app.window.history.pushState({}, '', '/c/old');
+  prompt.remove();
+  r.turn.remove();
+  stop.remove();
+  addReplyWithId(app, 'old-1', { clicks });
+  addReplyWithId(app, 'old-2', { clicks });
+  await tick(1300);
+  assert.deepEqual(clicks, [], 'the chat switched to is not auto-read');
+});
+
+test('Autoplay: a reply the user stopped (ChatGPT Stop) is not auto-read', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  await generateReply(app, 'partial', { clicks, outcome: 'userstop' });
+  await tick(1300);
+  const soon = clicks.slice();
+  // Later, any page mutation (the user typing the next prompt) must not read it.
+  const typed = app.window.document.createElement('p');
+  typed.textContent = 'next prompt';
+  app.window.document.body.insertBefore(typed, app.player());
+  await tick(1300);
+  assert.deepEqual(soon, ['read:a'], 'not read right after the user stops');
+  assert.deepEqual(clicks, ['read:a'], 'and not read on later activity either');
+});
+
+test('Autoplay: stopping a reply then regenerating reads the new reply (only the stopped one is skipped)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  await generateReply(app, 'partial', { clicks, outcome: 'userstop' }); // the user stops this one
+  await tick(300); // less than the settle: the regeneration starts right away
+  app.window.document.querySelector('[data-message-id="partial"]')?.remove();
+  await generateReply(app, 'redo', { clicks }); // regenerated a fresh reply
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a', 'read:redo'], 'the stopped reply is skipped, the regenerated one is read');
+});
+
+test('Autoplay: a reply that finishes within the user-click window is read once the window passes', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  // A fast reply finishes right after the user clicks Send (a recent click).
+  await generateReply(app, 'fast', { clicks, sendClick: true, streamMs: 200 });
+  await tick(300);
+  assert.deepEqual(clicks, ['read:a'], 'held back while the click is recent');
+  await tick(2600); // the click window (1.5 s) passes; the rescheduled scan re-runs on its own
+  assert.deepEqual(clicks, ['read:a', 'read:fast'], 'read once the window passes, without any further mutation');
+});
+
+test('Autoplay: keeps page order — [r1, r2] with r3 generated mid-r1 reads r2 then r3', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const r1 = addReplyWithId(app, 'r1', { clicks });
+  addReplyWithId(app, 'r2', { clicks });
+  r1.trigger.click();
+  const a1 = await app.loadClip('ra-1');
+  app.$('.continuous-button').click();
+  await tick(1600);
+  await generateReply(app, 'r3', { clicks }); // a brand-new reply arrives while r1 plays
+  await tick(1300);
+  await end(app, a1);
+  assert.deepEqual(clicks, ['read:r1', 'read:r2'], 'the next reply on the page (r2) plays first');
+  await end(app, await app.loadClip('ra-2'));
+  assert.deepEqual(clicks, ['read:r1', 'read:r2', 'read:r3'], 'then the queued new reply (r3)');
+  await end(app, await app.loadClip('ra-3'));
+  await tick(100);
+  assert.deepEqual(clicks, ['read:r1', 'read:r2', 'read:r3'], 'nothing is skipped or read twice');
+});
+
+test('Autoplay: the queue reads the new reply when the page-order chain cannot advance', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  a.trigger.click();
+  const audio = await app.loadClip('ra-1'); // source = reply a (its own clip)
+  app.$('.continuous-button').click();
+  await tick(1600);
+  await generateReply(app, 'b', { clicks }); // queued while a's clip is bound
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a'], 'still queued, not read');
+  // The source reply is re-rendered away, so playNextReply finds no next button.
+  a.turn.remove();
+  await end(app, audio);
+  assert.deepEqual(clicks, ['read:a', 'read:b'], 'the queued reply plays as the fallback');
+});
+
+test('Autoplay: typing in the composer does not delay reading a finished reply', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  const composer = app.window.document.createElement('div');
+  composer.setAttribute('contenteditable', 'true');
+  app.window.document.body.insertBefore(composer, app.player());
+  await generateReply(app, 'n1', { clicks });
+  // Keep typing in the composer; it must not keep pushing the settle scan back.
+  for (let i = 0; i < 4; i++) {
+    composer.appendChild(app.window.document.createTextNode('x'));
+    await tick(300);
+  }
+  assert.deepEqual(clicks, ['read:a', 'read:n1'], 'the reply is read despite ongoing typing');
+});
+
+test('Autoplay: a new-reply start does not scroll the page and keeps composer focus', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  const composer = app.window.document.createElement('div');
+  composer.setAttribute('contenteditable', 'true');
+  app.window.document.body.insertBefore(composer, app.player());
+  composer.focus();
+  let scrolled = false;
+  const b = await generateReply(app, 'b', { clicks });
+  b.trigger.scrollIntoView = () => {
+    scrolled = true;
+  };
+  await tick(1300);
+  assert.ok(clicks.includes('read:b'), 'the new reply is read');
+  assert.equal(scrolled, false, 'the reply is not scrolled into view on a new-reply start');
+  assert.equal(app.window.document.activeElement, composer, 'focus stays in the composer');
+});
+
+test('Autoplay: an unrelated prefs change in another tab mid-generation does not drop the reply', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  // While ChatGPT is generating, another tab changes the volume (a prefs write,
+  // Autoplay unchanged). This must not reset the watch (which would seed the
+  // in-progress reply as pre-existing and clear the generation evidence).
+  await generateReply(app, 'b', {
+    clicks,
+    onMid: async () => {
+      app.window.localStorage.setItem(
+        'chatgpt-read-aloud-controls:prefs',
+        JSON.stringify({ speed: 1, volume: 0.5, muted: false, continuous: true, followAlong: true }),
+      );
+      app.window.dispatchEvent(new app.window.StorageEvent('storage', { key: 'chatgpt-read-aloud-controls:prefs' }));
+    },
+  });
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a', 'read:b'], 'the reply is still read despite the unrelated prefs change');
+});
+
+test('Autoplay: the timeout recovery does not close a menu the user opened (direct path)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const doc = app.window.document;
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  // A direct-path new reply; the watch clicks it but no request follows (ChatGPT
+  // changed its button), so the advance timeout will fire.
+  await generateReply(app, 'b', { clicks });
+  await tick(1300);
+  // The user opens their own menu before the 4 s recovery fires.
+  const menu = doc.createElement('div');
+  menu.setAttribute('role', 'menu');
+  const item = doc.createElement('div');
+  item.setAttribute('role', 'menuitem');
+  item.textContent = 'Rename';
+  menu.append(item);
+  let escapes = 0;
+  menu.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      escapes++;
+      menu.remove();
+    }
+  });
+  doc.body.append(menu);
+  await tick(ADVANCE_TIMEOUT + 400);
+  const open = menu.isConnected;
+  assert.equal(open, true, "the user's own menu is left open");
+  assert.equal(escapes, 0, 'no Escape is sent to it');
+});
+
+test('privacy.md names every localStorage key the extension writes', () => {
+  const srcDir = new URL('../src/', import.meta.url);
+  const sources = ['index.ts', 'interceptor.ts', 'background.ts'].map((f) => readFileSync(new URL(f, srcDir), 'utf8'));
+  const privacy = readFileSync(new URL('../privacy.md', import.meta.url), 'utf8');
+  const keys = new Set();
+  for (const src of sources) {
+    // const NAME = 'chatgpt-read-aloud-controls:...'
+    const consts = {};
+    for (const m of src.matchAll(/const\s+([A-Z0-9_]+)\s*=\s*'(chatgpt-read-aloud-controls:[a-z]+)'/g)) consts[m[1]] = m[2];
+    // every localStorage.setItem(<arg>, ...)
+    for (const m of src.matchAll(/localStorage\.setItem\(\s*([A-Za-z0-9_]+|'[^']*')/g)) {
+      const arg = m[1];
+      const key = arg.startsWith("'") ? arg.slice(1, -1) : consts[arg];
+      if (key && key.startsWith('chatgpt-read-aloud-controls:')) keys.add(key);
+    }
+  }
+  assert.ok(keys.size >= 5, `expected to find the written keys, found ${[...keys].join(', ')}`);
+  for (const key of keys) {
+    assert.ok(privacy.includes(key), `privacy.md must name the stored key ${key}`);
+  }
 });
 
 // A keyboard user: the page's last input was a key, not the pointer

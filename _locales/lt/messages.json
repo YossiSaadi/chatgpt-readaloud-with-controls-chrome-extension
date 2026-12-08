@@ -141,8 +141,8 @@
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   },
   "pContinuous": {
-    "message": "Toliau leisti kitus atsakymus",
-    "description": "Player UI. English: Keep playing the next replies"
+    "message": "Toliau skaityti kitą atsakymą ir perskaityti naujus atsakymus, kai jie atkeliauja",
+    "description": "Player UI. English: Read the next reply when one ends, and new replies as they arrive"
   },
   "pContinuousStopped": {
     "message": "Nepavyko paleisti kito atsakymo. Automatinis atkūrimas sustabdytas.",

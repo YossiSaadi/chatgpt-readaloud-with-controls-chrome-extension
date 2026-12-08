@@ -141,8 +141,8 @@
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   },
   "pContinuous": {
-    "message": "Continua a riprodurre le risposte successive",
-    "description": "Player UI. English: Keep playing the next replies"
+    "message": "Continua a leggere la risposta successiva e leggi le nuove risposte quando arrivano",
+    "description": "Player UI. English: Read the next reply when one ends, and new replies as they arrive"
   },
   "pContinuousStopped": {
     "message": "Impossibile avviare la risposta successiva. Riproduzione automatica interrotta.",

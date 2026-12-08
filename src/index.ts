@@ -447,6 +447,11 @@ function timeSentences(text: string, duration: number, pauses: number[][]): Sent
 function replyForButton(button: Element): Element | null {
   let node: Element | null = button;
   for (let depth = 0; node && depth < MESSAGE_ID_SEARCH_DEPTH; depth++, node = node.parentElement) {
+    // Stay inside a message: never climb to <body>/<html>, where querySelector
+    // would match the first message anywhere on the page. A toolbar button that
+    // isn't inside a message (e.g. a composer or file-chip button) then maps to
+    // no reply, so its label can't be mistaken for a Read aloud label.
+    if (node === document.body || node === document.documentElement) break;
     const holder = node.matches(MESSAGE_ID_SELECTOR) ? node : node.querySelector(MESSAGE_ID_SELECTOR);
     if (holder) return holder;
   }
@@ -468,6 +473,30 @@ const MENU_CLICK_WINDOW_MS = 10_000;
 const ADVANCE_TIMEOUT_MS = 4000;
 // How long the "couldn't start the next reply" notice shows before closing
 const NOTICE_MS = 4000;
+// Autoplay also reads a brand-new reply once ChatGPT finishes generating it.
+// "Finished" is judged by the thread going quiet: after a mutation in the
+// conversation, we wait this long with no further mutation (so the streamed
+// text has stopped changing) before treating the reply as done. The stop
+// control being gone and the reply carrying its own Read aloud button are
+// checked too (see scanForNewReply).
+const NEW_REPLY_SETTLE_MS = 1000;
+// A new reply is read only on positive evidence that a generation just
+// finished. The thread observer checks for the Stop control at most this often.
+const GENERATION_CHECK_MS = 250;
+// Where the most recent Read aloud's button label (and menu-item label, if it
+// lived under "More actions") is remembered, so Autoplay can find a brand-new
+// reply's own Read aloud button even on a fresh page load, in whatever language
+// the page is in. The extension never hard-codes that label. Kept only while
+// Autoplay is on (privacy.md).
+const READ_ALOUD_SIGNATURE_KEY = 'chatgpt-read-aloud-controls:readaloud';
+// The remembered label is short interface text ("Read aloud"); refuse anything
+// longer, so a stray long aria-label can never be stored.
+const READ_ALOUD_LABEL_MAX = 80;
+// Web Locks name: only one ChatGPT tab auto-reads a given new reply at a time.
+const AUTOREAD_LOCK = 'chatgpt-read-aloud-controls:autoread';
+// Release the auto-read lock if the clip it started sits paused this long, so a
+// tab left paused can't hold it and block other tabs from auto-reading.
+const AUTOREAD_PAUSE_RELEASE_MS = 30_000;
 
 // What started a clip: a Read aloud button, or a menu item under one. The
 // index (among same-labelled buttons) finds the next one if ChatGPT re-renders.
@@ -481,6 +510,10 @@ type ClickSource = {
   // The reply's message id, captured at click time so the seek map survives
   // the button and reply being remounted later (RT-73)
   messageId: MessageId | null;
+  // A second, different labelled button was clicked in the same message just
+  // before the request (e.g. Read aloud then Copy): which one started the
+  // read-aloud is ambiguous, so its label must not be remembered as Read aloud.
+  ambiguous?: boolean;
 };
 
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
@@ -513,6 +546,42 @@ function savePrefs(prefs: PlayerPrefs): void {
     localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
   } catch {
     // unavailable (private mode, blocked): settings just won't persist
+  }
+}
+
+// The label of the button that last started a read-aloud (and the menu-item
+// label, when Read aloud lived under "More actions"). Remembered so Autoplay
+// can find a brand-new reply's own Read aloud button, by the same label, even
+// after a reload. Kept apart from PlayerPrefs so the prefs shape is unchanged.
+interface ReadAloudSignature {
+  label: string;
+  menuItemLabel?: string;
+}
+
+// Minimal shape of the Web Locks API we use (navigator.locks); feature-detected,
+// so the extension works unchanged where it is absent.
+interface AutoReadLockManager {
+  request(name: string, options: { ifAvailable: boolean }, callback: (lock: unknown) => unknown): Promise<unknown>;
+}
+function loadReadAloudSignature(): ReadAloudSignature | null {
+  try {
+    const saved = JSON.parse(localStorage.getItem(READ_ALOUD_SIGNATURE_KEY) || 'null') as Partial<ReadAloudSignature> | null;
+    if (saved && typeof saved.label === 'string' && saved.label) {
+      return typeof saved.menuItemLabel === 'string' && saved.menuItemLabel
+        ? { label: saved.label, menuItemLabel: saved.menuItemLabel }
+        : { label: saved.label };
+    }
+  } catch {
+    // unavailable or corrupt: Autoplay just won't auto-start new replies until
+    // the next read-aloud re-records the label
+  }
+  return null;
+}
+function saveReadAloudSignature(signature: ReadAloudSignature): void {
+  try {
+    localStorage.setItem(READ_ALOUD_SIGNATURE_KEY, JSON.stringify(signature));
+  } catch {
+    // unavailable: just won't persist across reloads
   }
 }
 
@@ -696,6 +765,48 @@ class ChatGPTReadAloudController {
   // label (in the page's language) finds the next reply's Read aloud button.
   private lastClicked: ClickSource | null = null;
   private currentSource: ClickSource | null = null;
+  // Autoplay "read new replies": while Autoplay is on, watch the conversation
+  // for a brand-new assistant reply finishing generation and read it. The
+  // observer is connected only while Autoplay is on (disconnected otherwise).
+  private newReplyObserver: MutationObserver | null = null;
+  // Set after each thread mutation; fires scanForNewReply once mutations stop
+  // for NEW_REPLY_SETTLE_MS (the "text has stopped changing" signal).
+  private newReplySettleTimer: number | null = null;
+  // Message ids already accounted for, so they never auto-start: everything
+  // present when the watch began (or when the conversation changed), plus every
+  // reply already read (by the user or by Autoplay). Scoped to newReplyPage.
+  private seenReplies = new Set<string>();
+  // The conversation (location.pathname) seenReplies belongs to; a change means
+  // the user switched chats, so we re-snapshot and never auto-start on the switch.
+  private newReplyPage = '';
+  // The label Autoplay uses to find a new reply's own Read aloud button.
+  private readAloudSignature: ReadAloudSignature | null = null;
+  // Positive evidence that ChatGPT generated something since the last quiet
+  // scan (its Stop control was seen). Only then is a new reply read — a node
+  // merely appearing (load hydration, lazy mount, a branch switch) is not enough.
+  private generationSeen = false;
+  private lastGenerationCheck = 0;
+  // Message ids present while the Stop control was up (the reply being generated
+  // and its prompt). If one is still connected after a URL change, it is the
+  // same chat gaining its /c/<id> URL, not a switch to another chat.
+  private generationIds = new Set<string>();
+  // The user pressed ChatGPT's own Stop: the partial reply must not be read.
+  // userStoppedIds are the message ids present at that click, so only that
+  // partial is skipped — not a brand-new reply regenerated moments later.
+  private userStopped = false;
+  private userStoppedIds = new Set<string>();
+  // While we hold the auto-read lock, when the clip we started was last playing,
+  // so the lock can be released if it sits paused too long (blocking other tabs).
+  private autoReadPausedSince = 0;
+  // A new reply detected while a clip is bound: read it when that clip ends
+  // (the ended chain), never by cutting the current audio. Cleared on user
+  // Close/Escape, ChatGPT Stop, a chat switch, or Autoplay off.
+  private queuedReplyId: string | null = null;
+  // Set after an auto-start click; fires if no synthesize request follows, so a
+  // click that did nothing can't wedge the chain (autoAdvancing stuck).
+  private advanceTimer: number | null = null;
+  // Releases the cross-tab auto-read lock held while a clip we auto-started plays.
+  private releaseAutoReadLock: (() => void) | null = null;
   private tipIndex = Math.floor(Math.random() * (SHORTCUT_TIPS.length + 1));
   private tips: LoadingTip[] | null = null;
   // Keep the current tip for one rotation (used by the one-time Follow-along
@@ -753,6 +864,21 @@ class ChatGPTReadAloudController {
     this.setupSeekPreview();
     this.setupAutoScroll();
     this.createPlayerUI(); // Player is always present
+    // Autoplay may already be on from a previous session: start watching for
+    // new replies, with every reply now on the page treated as pre-existing.
+    this.readAloudSignature = loadReadAloudSignature();
+    if (loadPrefs().continuous) this.startNewReplyWatch();
+    // Follow Autoplay changes made in another ChatGPT tab (shared localStorage):
+    // start or stop the new-reply watch to match, and keep the button in step.
+    window.addEventListener('storage', (event) => {
+      if (event.key && event.key !== PREFS_STORAGE_KEY) return;
+      this.syncContinuousButton();
+      // Only toggle the watch on an actual change, so an unrelated prefs write
+      // in another tab (e.g. volume) never resets the watch or drops the queue.
+      const on = loadPrefs().continuous;
+      if (on && !this.newReplyObserver) this.startNewReplyWatch();
+      else if (!on && this.newReplyObserver) this.stopNewReplyWatch();
+    });
     debugLog('[ChatGPT Read Aloud Controller]: Initialization complete');
   }
 
@@ -854,6 +980,9 @@ class ChatGPTReadAloudController {
           break;
 
         case 'SYNTHESIZE_REQUEST_INTERCEPTED':
+          // A request arrived, so an auto-start click (if any) worked: cancel its
+          // recovery timeout before it unwedges a chain that is in fact starting.
+          this.clearAdvanceTimeout();
           // The user clicked "Read aloud": show the player right away in a
           // disabled state until the clip has downloaded
           this.resetToInitialState();
@@ -867,6 +996,12 @@ class ChatGPTReadAloudController {
             message.fromClick === true && this.lastClicked && Date.now() - this.lastClicked.at < CLICK_TO_REQUEST_MS
               ? this.lastClicked
               : null;
+          if (this.currentSource) {
+            this.recordReadAloudSignature(this.currentSource);
+            // A reply being read (by the user or Autoplay) must never be
+            // auto-started again by the new-reply watch.
+            if (this.currentSource.messageId) this.seenReplies.add(this.currentSource.messageId.value);
+          }
           this.showPlayerDisabled();
           break;
 
@@ -1180,6 +1315,22 @@ class ChatGPTReadAloudController {
       (event) => {
         const target = event.target as Element | null;
         if (target?.closest?.('#custom-chatgpt-audio-player')) return;
+        // The user pressed ChatGPT's own Stop: mark the current generation cycle
+        // user-stopped, so the partial reply it leaves is never auto-read (A8).
+        if (
+          target?.closest?.(
+            '[data-testid="stop-button"], button[aria-label="Stop generating"], button[aria-label="Stop streaming"]',
+          )
+        ) {
+          this.userStopped = true;
+          // The partial reply being stopped is among the ids on the page now; a
+          // reply regenerated after this click is not, so it is still read.
+          this.userStoppedIds = new Set<string>();
+          for (const holder of document.querySelectorAll(MESSAGE_ID_SELECTOR)) {
+            const id = messageIdOf(holder)?.value;
+            if (id) this.userStoppedIds.add(id);
+          }
+        }
         const previous = this.lastClicked;
         this.lastClicked = null; // any other click is not a source
         const now = Date.now();
@@ -1195,22 +1346,34 @@ class ChatGPTReadAloudController {
         const button = target?.closest?.('button[aria-label]') as HTMLButtonElement | null;
         const label = button?.getAttribute('aria-label');
         if (!button || !label) return;
+        const messageId = messageIdOf(replyForButton(button));
+        // A different labelled button clicked moments ago in this same message
+        // (e.g. Read aloud then Copy): which one will start the read-aloud is
+        // ambiguous, so don't let its label be remembered as Read aloud.
+        const ambiguous =
+          !!previous &&
+          previous.button !== button &&
+          !previous.menuItemLabel &&
+          now - previous.at < CLICK_TO_REQUEST_MS &&
+          !!messageId &&
+          previous.messageId?.value === messageId.value;
         this.lastClicked = {
           button,
           label,
           index: this.buttonsLabelled(label).indexOf(button),
           at: now,
           page: location.pathname,
-          messageId: messageIdOf(replyForButton(button)),
+          messageId,
+          ambiguous,
         };
       },
       { capture: true, passive: true },
     );
   }
 
-  // Clicks the next button after the current one that has the same label as
-  // the one that started this clip: the next reply's Read aloud, in whatever
-  // language the page is in. Returns whether one was clicked.
+  // Clicks the next reply after the one that started this clip (same label, next
+  // in document order): the ended chain's "keep reading". Returns whether one
+  // was clicked.
   private playNextReply(): boolean {
     const source = this.currentSource;
     // Only in the conversation it started in: after a chat switch the audio
@@ -1224,13 +1387,80 @@ class ChatGPTReadAloudController {
         ? same[source.index + 1]
         : undefined;
     if (!next) return false;
-    // Keep the reply being read in view; no animation for reduced motion
-    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    next.scrollIntoView?.({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
-    this.autoAdvancing = true;
-    next.click();
-    if (source.menuItemLabel) this.clickMenuItem(source.menuItemLabel);
+    // The reply this chain advances to must not also be auto-started by the
+    // new-reply watch. If it is the reply we had queued, the chain reached it in
+    // page order (owner 2026-12-07), so drop the queue to avoid a second read.
+    const nextId = messageIdOf(replyForButton(next));
+    if (nextId) {
+      this.seenReplies.add(nextId.value);
+      if (this.queuedReplyId === nextId.value) this.queuedReplyId = null;
+    }
+    this.startReadAloudOn(next, source.menuItemLabel); // scrolls it into view: the reply being read should be visible
     return true;
+  }
+
+  // Click ChatGPT's own Read aloud for a reply — the same programmatic click
+  // Autoplay has always used (no preventDefault, no change to ChatGPT's DOM).
+  // Marks the clip auto-started (so it never steals focus and isn't counted for
+  // the rating) and opens the "More actions" menu item when Read aloud lives
+  // there.
+  //   scroll — keep the reply in view (the ended chain). Off for a new-reply
+  //   start, which must never yank the page while the user may be typing (M3).
+  // The ended chain recovers from a click that starts nothing via the `ended`
+  // handler's own timeout; the idle new-reply start arms armAdvanceTimeout().
+  private startReadAloudOn(button: HTMLElement, menuItemLabel?: string, scroll = true): void {
+    const priorEditable = this.activeEditable(); // usually the composer
+    if (scroll) {
+      const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+      button.scrollIntoView?.({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
+    }
+    this.autoAdvancing = true;
+    button.click();
+    // Clicking the button (or opening its menu, or the menu item) can move focus
+    // out of the composer; hand it back so an automatic read never interrupts
+    // typing (RT-82). Restore only while focus is somewhere we moved it (the
+    // trigger, the menu, or body), never if the user has since focused something
+    // themselves.
+    const restore = (): void => {
+      if (!priorEditable?.isConnected) return;
+      const active = document.activeElement as HTMLElement | null;
+      const ours =
+        !active ||
+        active === document.body ||
+        active === button ||
+        active.getAttribute?.('role') === 'menuitem' ||
+        !!active.closest?.('[role="menu"]');
+      if (ours) priorEditable.focus({ preventScroll: true });
+    };
+    // Restore now and on the next two animation frames. The menu path clicks its
+    // item on a later poll, and the menu can return focus to its trigger a frame
+    // after that — so run the frame chain from the item-click callback too, not
+    // only from this (earlier) trigger click (RT-82).
+    const restoreFrames = (): void => {
+      if (!priorEditable) return;
+      const raf = window.requestAnimationFrame?.bind(window) ?? ((cb: FrameRequestCallback) => window.setTimeout(cb, 16));
+      raf(() => {
+        restore();
+        raf(() => restore());
+      });
+    };
+    restore();
+    restoreFrames();
+    if (menuItemLabel) {
+      this.clickMenuItem(menuItemLabel, 20, () => {
+        restore();
+        restoreFrames();
+      });
+    }
+  }
+
+  // The focused element, if it is a text field the user may be typing in.
+  private activeEditable(): HTMLElement | null {
+    const active = document.activeElement as HTMLElement | null;
+    const editable =
+      active?.isContentEditable ||
+      active?.matches?.('input, textarea, [contenteditable]:not([contenteditable="false"])');
+    return editable ? active : null;
   }
 
   // Buttons with this label outside the player, in document order
@@ -1241,13 +1471,54 @@ class ChatGPTReadAloudController {
   }
 
   // Waits briefly for the menu the click opened, then clicks the item with
-  // this label. If it never shows, the advance times out and says so.
-  private clickMenuItem(label: string, triesLeft = 20): void {
+  // this label. If it never shows, the advance times out and recovers.
+  private clickMenuItem(label: string, triesLeft = 20, onClicked?: () => void): void {
     const item = [...document.querySelectorAll<HTMLElement>('[role="menuitem"]')].find(
       (el) => (el.getAttribute('aria-label') || el.textContent?.trim()) === label,
     );
-    if (item) item.click();
-    else if (triesLeft > 0) setTimeout(() => this.clickMenuItem(label, triesLeft - 1), 50);
+    if (item) {
+      item.click();
+      onClicked?.(); // restore composer focus after the menu item takes it (RT-82)
+    } else if (triesLeft > 0) {
+      setTimeout(() => this.clickMenuItem(label, triesLeft - 1, onClicked), 50);
+    }
+  }
+
+  // After an auto-start click ChatGPT should fire a synthesize request almost at
+  // once (SYNTHESIZE_REQUEST_INTERCEPTED clears this timer). If none comes, the
+  // button did nothing (ChatGPT changed it): unwedge the chain, release the
+  // cross-tab lock, close a menu we opened (Escape to the menu, never the
+  // composer), forget the stale label so we stop clicking the wrong button, and
+  // warn once.
+  private armAdvanceTimeout(): void {
+    this.clearAdvanceTimeout();
+    this.advanceTimer = window.setTimeout(() => {
+      this.advanceTimer = null;
+      if (!this.autoAdvancing || this.pendingRequestId) return; // a request did arrive
+      this.autoAdvancing = false;
+      this.freeAutoReadLock();
+      // Only close a menu when this auto-start opened one (the menu path). A
+      // direct-path click opens no menu, so never Escape the user's own menu.
+      if (this.readAloudSignature?.menuItemLabel) this.closeOpenMenu();
+      this.forgetReadAloudSignature();
+      warn('Autoplay: the reply did not start (ChatGPT may have changed its Read aloud button)');
+    }, ADVANCE_TIMEOUT_MS);
+  }
+
+  private clearAdvanceTimeout(): void {
+    if (this.advanceTimer !== null) {
+      clearTimeout(this.advanceTimer);
+      this.advanceTimer = null;
+    }
+  }
+
+  // Close a "More actions" menu we opened, sending Escape to the menu itself
+  // (not the composer), so a click that started nothing can't leave it hanging.
+  private closeOpenMenu(): void {
+    const item = document.querySelector('[role="menuitem"]');
+    const menu = (item?.closest('[role="menu"]') as HTMLElement | null) ?? (item?.parentElement as HTMLElement | null);
+    const escape = 'Escape'; // via a variable so it isn't read as a locale string key by the catalogue test
+    menu?.dispatchEvent(new KeyboardEvent('keydown', { key: escape, bubbles: true }));
   }
 
   // Continuous listening clicked the next reply and nothing started
@@ -1263,6 +1534,335 @@ class ChatGPTReadAloudController {
   private setContinuous(on: boolean): void {
     this.rememberPrefs({ continuous: on });
     this.syncContinuousButton();
+    // Autoplay on also means "read new replies as they arrive": watch while on,
+    // and disconnect the observer when off (no work when the feature is off).
+    if (on) this.startNewReplyWatch();
+    else this.stopNewReplyWatch();
+  }
+
+  // ---- Autoplay: read a brand-new reply once ChatGPT finishes generating ----
+
+  // Begin watching this conversation for a brand-new reply. Everything already
+  // present is pre-existing. A read happens only on positive evidence that a
+  // generation just finished (generationSeen) — never merely because a node
+  // appeared — so load-time hydration, lazy mounts and branch switches, which
+  // involve no generation, are ignored.
+  private startNewReplyWatch(): void {
+    this.readAloudSignature = this.readAloudSignature ?? loadReadAloudSignature();
+    // Autoplay is on now, so the remembered label may be persisted (privacy.md).
+    if (this.readAloudSignature) saveReadAloudSignature(this.readAloudSignature);
+    this.resetConversation(location.pathname);
+    if (this.newReplyObserver) return; // already watching
+    // Observe document.body: ChatGPT replaces its <main>/thread containers
+    // across SPA navigations, so an observer bound to one of those would detach
+    // and miss both new replies and the chat switch itself. Mutations wholly
+    // inside our own player are ignored (onThreadMutations), so the broad scope
+    // costs almost nothing, and the real work runs once per quiet period.
+    this.newReplyObserver = new MutationObserver((records) => this.onThreadMutations(records));
+    this.newReplyObserver.observe(document.body, { childList: true, subtree: true, characterData: true });
+  }
+
+  private stopNewReplyWatch(): void {
+    this.newReplyObserver?.disconnect();
+    this.newReplyObserver = null;
+    if (this.newReplySettleTimer !== null) {
+      clearTimeout(this.newReplySettleTimer);
+      this.newReplySettleTimer = null;
+    }
+    this.queuedReplyId = null;
+    this.generationSeen = false;
+    this.freeAutoReadLock();
+    // The remembered label is kept only while Autoplay is on (privacy.md). The
+    // in-memory copy stays for this session so toggling back on still works.
+    try {
+      localStorage.removeItem(READ_ALOUD_SIGNATURE_KEY);
+    } catch {
+      // storage unavailable: nothing to remove
+    }
+  }
+
+  // Cheap per-mutation work: ignore batches wholly inside our own player (its
+  // progress churn is not conversation activity), note positive generation
+  // evidence at most every GENERATION_CHECK_MS, and (re)arm the settle timer so
+  // the scan runs once the thread has been quiet (the streamed text has stopped
+  // changing).
+  private onThreadMutations(records: MutationRecord[]): void {
+    // A queued batch can still arrive after the page is torn down (an extension
+    // update, or a closed tab): the document is gone, so there is nothing to do.
+    if (!document?.body) return;
+    // Ignore batches wholly inside our own player (its progress churn) or inside
+    // an editable (the composer): typing there is not conversation activity and
+    // must not keep pushing the settle scan back (A20).
+    let relevant = false;
+    for (const record of records) {
+      const node = record.target;
+      const el = node.nodeType === Node.TEXT_NODE ? node.parentElement : (node as Element);
+      if (!this.inPlayer(node) && !isEditableTarget(el)) {
+        relevant = true;
+        break;
+      }
+    }
+    if (!relevant) return;
+    const now = Date.now();
+    if (now - this.lastGenerationCheck >= GENERATION_CHECK_MS) {
+      this.lastGenerationCheck = now;
+      if (this.chatGptGenerating()) {
+        this.generationSeen = true;
+        // Remember what is on the page while generating, so a /c/<id> commit for
+        // this same reply reads as the same chat, not a switch (A6/A7).
+        for (const holder of document.querySelectorAll(MESSAGE_ID_SELECTOR)) {
+          const id = messageIdOf(holder)?.value;
+          if (id) this.generationIds.add(id);
+        }
+      }
+    }
+    this.scheduleNewReplyScan();
+  }
+
+  private scheduleNewReplyScan(): void {
+    if (this.newReplySettleTimer !== null) clearTimeout(this.newReplySettleTimer);
+    this.newReplySettleTimer = window.setTimeout(() => {
+      this.newReplySettleTimer = null;
+      this.scanForNewReply();
+    }, NEW_REPLY_SETTLE_MS);
+  }
+
+  // Treat the page as a fresh conversation: everything present is pre-existing,
+  // and there is no pending generation or queued reply.
+  private resetConversation(page: string): void {
+    this.newReplyPage = page;
+    this.seenReplies = new Set<string>();
+    for (const holder of document.querySelectorAll(MESSAGE_ID_SELECTOR)) {
+      const id = messageIdOf(holder);
+      if (id) this.seenReplies.add(id.value);
+    }
+    this.generationSeen = false;
+    this.generationIds.clear();
+    this.userStopped = false;
+    this.userStoppedIds.clear();
+    this.queuedReplyId = null;
+  }
+
+  // A message we already know about — a seen reply, or one that was on the page
+  // while this generation ran — is still connected: a URL change is then the
+  // same chat (a within-chat change, or a new chat gaining its /c/<id> URL),
+  // not a switch to a different conversation.
+  private sameChatConnected(): boolean {
+    for (const holder of document.querySelectorAll(MESSAGE_ID_SELECTOR)) {
+      const id = messageIdOf(holder)?.value;
+      if (id && (this.seenReplies.has(id) || this.generationIds.has(id))) return true;
+    }
+    return false;
+  }
+
+  // Mark every message id on the page as accounted for, so none is ever read as
+  // if it were new.
+  private markAllSeen(): void {
+    for (const holder of document.querySelectorAll(MESSAGE_ID_SELECTOR)) {
+      const id = messageIdOf(holder)?.value;
+      if (id) this.seenReplies.add(id);
+    }
+  }
+
+  // ChatGPT is generating somewhere on the page (its Stop control is present).
+  private chatGptGenerating(): boolean {
+    return !!document.querySelector(
+      '[data-testid="stop-button"], button[aria-label="Stop generating"], button[aria-label="Stop streaming"]',
+    );
+  }
+
+  // The Read aloud button for this message id, found by the remembered label and
+  // tied back to the message (the same button/message mapping replay uses).
+  private readAloudButtonFor(id: string): HTMLElement | null {
+    const signature = this.readAloudSignature;
+    if (!signature) return null;
+    for (const button of this.buttonsLabelled(signature.label)) {
+      const holder = replyForButton(button);
+      if (holder && messageIdOf(holder)?.value === id) return button;
+    }
+    return null;
+  }
+
+  // The last assistant reply on the page: the last Read aloud button (document
+  // order), mapped back to its message. One buttonsLabelled pass, walked from
+  // the end, so the scan stays cheap on a long thread.
+  private lastAssistantReply(): { id: string; button: HTMLElement } | null {
+    if (!this.readAloudSignature) return null;
+    const buttons = this.buttonsLabelled(this.readAloudSignature.label);
+    for (let i = buttons.length - 1; i >= 0; i--) {
+      const id = messageIdOf(replyForButton(buttons[i]))?.value;
+      if (id) return { id, button: buttons[i] };
+    }
+    return null;
+  }
+
+  // A clip is bound, loading, playing or paused, or an auto-start is in flight:
+  // the new reply must wait (the ended chain reads it), never cut current audio.
+  private busyWithClip(): boolean {
+    return !!this.audioPlayer || !!this.pendingRequestId || this.autoAdvancing;
+  }
+
+  // The thread has been quiet for a moment: if Autoplay is on and a brand-new
+  // assistant reply has finished generating in this conversation, read it (or
+  // queue it if a clip is playing). Fail safe throughout.
+  private scanForNewReply(): void {
+    // Another tab may have turned Autoplay off (RT-34); the observer is still
+    // connected, so re-check the live setting here.
+    if (!loadPrefs().continuous) return;
+
+    // A URL change: keep state within the same chat — a brand-new chat gaining
+    // its /c/<id> URL (the first reply is still unseen and must be read), or a
+    // within-chat change where a known message is still on the page. Otherwise a
+    // real switch: the new chat's replies are pre-existing (like interceptor.ts).
+    const page = location.pathname;
+    if (page !== this.newReplyPage) {
+      // Same chat only if a message we already knew about — or one that was on
+      // the page while this generation ran — is still connected (like
+      // interceptor.ts's clickedNode check). Otherwise a real switch: reseed.
+      if (this.sameChatConnected()) this.newReplyPage = page;
+      else {
+        this.resetConversation(page);
+        return;
+      }
+    }
+
+    // The user's own recent click owns the next request; don't race it, but do
+    // come back once that window passes (so a fast reply is still read) (A9).
+    if (this.lastClicked && Date.now() - this.lastClicked.at < CLICK_TO_REQUEST_MS) {
+      this.scheduleNewReplyScan();
+      return;
+    }
+
+    // Still generating: note the evidence and wait for the next quiet moment.
+    if (this.chatGptGenerating()) {
+      this.generationSeen = true;
+      return;
+    }
+    // No evidence of a generation since the last scan: everything on the page is
+    // pre-existing (load-time hydration, a lazy mount, a branch swap). Mark it
+    // all seen so none of it is ever read as new (A1-A5).
+    if (!this.generationSeen) {
+      this.markAllSeen();
+      return;
+    }
+
+    // A generation finished. Account for the whole cycle now — even with no
+    // remembered label (candidate is null then) — so nothing lingers and fresh
+    // evidence is required next time.
+    const candidate = this.lastAssistantReply(); // null without a signature
+    const isNew = !!candidate && !this.seenReplies.has(candidate.id);
+    // The user pressed Stop: skip only the partial reply they stopped (one of
+    // the ids present at the Stop click), not a brand-new reply they regenerated
+    // moments later.
+    const stopped = this.userStopped && !!candidate && this.userStoppedIds.has(candidate.id);
+    this.markAllSeen();
+    this.generationSeen = false;
+    this.userStopped = false;
+    this.userStoppedIds.clear();
+    this.generationIds.clear();
+    if (stopped || !candidate || !isNew) return;
+
+    if (this.busyWithClip()) {
+      // Don't cut the current clip: queue the reply for the ended chain.
+      this.queuedReplyId = candidate.id;
+      return;
+    }
+    debugLog('[ChatGPT Read Aloud Controller]: Autoplay reading a new reply', candidate.id);
+    this.autoStartNewReply(candidate.button);
+  }
+
+  // The ended chain's turn: start the reply queued while the clip was playing.
+  // Returns whether one was started.
+  private startQueuedReply(): boolean {
+    const id = this.queuedReplyId;
+    this.queuedReplyId = null;
+    if (!id) return false;
+    const button = this.readAloudButtonFor(id);
+    if (!button) return false;
+    this.startReadAloudOn(button, this.readAloudSignature?.menuItemLabel);
+    return true;
+  }
+
+  // Auto-start a brand-new reply, holding a cross-tab lock so only one ChatGPT
+  // tab reads a given new reply (others skip). A background tab reads too; if the
+  // browser blocks playback without a gesture it fails quietly (the play button
+  // still works) — the intended hands-free behaviour. No scroll (M3).
+  private autoStartNewReply(button: HTMLElement): void {
+    const start = (): void => {
+      this.startReadAloudOn(button, this.readAloudSignature?.menuItemLabel, false);
+      // No ended chain is driving this: recover ourselves if nothing starts.
+      this.armAdvanceTimeout();
+    };
+    const locks = (navigator as unknown as { locks?: AutoReadLockManager }).locks;
+    if (!locks?.request) {
+      start();
+      return;
+    }
+    locks
+      .request(AUTOREAD_LOCK, { ifAvailable: true }, (lock) => {
+        // Grant is async: a clip may have started meanwhile (the user, or the
+        // ended chain). Re-check, and skip if another tab holds the lock.
+        if (!lock || this.busyWithClip()) {
+          debugLog('[ChatGPT Read Aloud Controller]: skipping auto-read (lock held or already busy)');
+          return undefined;
+        }
+        start();
+        this.autoReadPausedSince = 0;
+        // Hold the lock until the clip we started (and its chain) stops — or it
+        // is released by stopAudio / the advance timeout / the pause watchdog.
+        return new Promise<void>((resolve) => {
+          this.releaseAutoReadLock = resolve;
+        });
+      })
+      .catch(() => {
+        /* lock errors: behave as if no lock API */
+      });
+  }
+
+  private freeAutoReadLock(): void {
+    if (this.releaseAutoReadLock) {
+      this.releaseAutoReadLock();
+      this.releaseAutoReadLock = null;
+    }
+    this.autoReadPausedSince = 0;
+  }
+
+  // While we hold the auto-read lock, release it if the clip it started has sat
+  // paused (or gone) for over 30 s, so one tab left paused can't block the rest.
+  private checkAutoReadLockIdle(): void {
+    if (!this.releaseAutoReadLock) return;
+    const playing = this.audioPlayer && !this.audioPlayer.paused && !this.audioPlayer.ended;
+    if (playing) {
+      this.autoReadPausedSince = 0;
+      return;
+    }
+    const now = Date.now();
+    if (!this.autoReadPausedSince) this.autoReadPausedSince = now;
+    else if (now - this.autoReadPausedSince > AUTOREAD_PAUSE_RELEASE_MS) this.freeAutoReadLock();
+  }
+
+  private forgetReadAloudSignature(): void {
+    this.readAloudSignature = null;
+    try {
+      localStorage.removeItem(READ_ALOUD_SIGNATURE_KEY);
+    } catch {
+      // storage unavailable: nothing to remove
+    }
+  }
+
+  // Remember how a read-aloud was started, so Autoplay can start a brand-new
+  // reply by the same button label and menu path. Only interface text ("Read
+  // aloud"), never conversation text; only when the button sits in a real
+  // message (messageId resolved — a stray labelled button elsewhere maps to no
+  // reply, so it can't poison the label); capped so it stays a short UI label.
+  // Held in memory for the session; persisted to storage only while Autoplay is
+  // on (privacy.md).
+  private recordReadAloudSignature(source: ClickSource): void {
+    if (!source.messageId || source.ambiguous || source.label.length > READ_ALOUD_LABEL_MAX) return;
+    const menuItemLabel =
+      source.menuItemLabel && source.menuItemLabel.length <= READ_ALOUD_LABEL_MAX ? source.menuItemLabel : undefined;
+    this.readAloudSignature = menuItemLabel ? { label: source.label, menuItemLabel } : { label: source.label };
+    if (loadPrefs().continuous) saveReadAloudSignature(this.readAloudSignature);
   }
 
   // Loading ended without a clip: say so, and stop claiming shortcut commands
@@ -1270,6 +1870,7 @@ class ChatGPTReadAloudController {
   private failLoading(): void {
     this.pendingRequestId = null;
     this.autoAdvancing = false;
+    this.freeAutoReadLock(); // the auto-read we started errored: let other tabs read
     this.handleAudioError(t('pLoadError', "Couldn't load the audio. Try Read aloud again."));
   }
 
@@ -1392,10 +1993,13 @@ class ChatGPTReadAloudController {
         this.currentState.isPlaying = false;
         this.updatePlayPauseButton();
         debugLog('[ChatGPT Read Aloud Controller]: Audio playback ended');
-        // Continuous listening: start the next reply. If nothing starts (no
-        // next reply, or ChatGPT changed), fall through to closing below.
+        // Continuous listening: keep page order (owner 2026-12-07) — play the
+        // next reply on the page first, and only if there is none fall back to a
+        // reply queued while this clip played (a brand-new reply that arrived
+        // mid-clip). So [r1, r2] with r3 generated mid-r1 plays r2 then r3,
+        // skipping nothing. If nothing starts, fall through to closing below.
         // Read the setting now: another tab may have changed it (RT-34)
-        const continued = loadPrefs().continuous && this.playNextReply();
+        const continued = loadPrefs().continuous && (this.playNextReply() || this.startQueuedReply());
         // Auto-hide player when done — unless a newer read-aloud has started
         // in the meantime (stopAudio would revoke the new clip's blob)
         setTimeout(
@@ -1449,6 +2053,7 @@ class ChatGPTReadAloudController {
       this.refreshFollowButton(); // flips loading -> unavailable once PAUSES times out (RT-84)
       this.updateSentenceHighlight();
       this.updateAutoScroll(); // follow the spoken sentence; manage the chip
+      this.checkAutoReadLockIdle(); // release the cross-tab lock if left paused too long
 
       // Update current time and progress (with validation)
       const currentTime = this.audioPlayer.currentTime;
@@ -1965,13 +2570,7 @@ class ChatGPTReadAloudController {
   // The stop-generating control is the primary signal; if it is ever renamed we
   // still fail open while the scroll container keeps growing (RT fix 6).
   private isChatGptGenerating(scroller: Element): boolean {
-    if (
-      document.querySelector(
-        '[data-testid="stop-button"], button[aria-label="Stop generating"], button[aria-label="Stop streaming"]',
-      )
-    ) {
-      return true;
-    }
+    if (this.chatGptGenerating()) return true;
     const h = scroller.scrollHeight;
     if (this.lastScrollHeight && h > this.lastScrollHeight + AUTOSCROLL_GROWTH_PX) {
       this.scrollHeightGrewAt = Date.now();
@@ -2310,7 +2909,7 @@ class ChatGPTReadAloudController {
     const rewind = esc(t('cmdRewind', 'Rewind 10 seconds'));
     const forward = esc(t('cmdForward', 'Forward 10 seconds'));
     const progress = esc(t('pProgress', 'Audio progress'));
-    const continuousLabel = esc(t('pContinuous', 'Keep playing the next replies'));
+    const continuousLabel = esc(t('pContinuous', 'Read the next reply when one ends, and new replies as they arrive'));
     // The accessible name starts with the visible label (WCAG 2.5.3)
     const autoplayName = `${esc(t('pAutoplay', 'Autoplay'))}: ${continuousLabel}`;
     const followLabel = esc(
@@ -4342,6 +4941,12 @@ class ChatGPTReadAloudController {
       );
     }
     this.autoAdvancing = false;
+    // The read-aloud is over: drop any queued new reply (a user Close/Escape,
+    // ChatGPT's Stop, or the end of a chain all land here), cancel a pending
+    // auto-start recovery, and release the cross-tab auto-read lock.
+    this.queuedReplyId = null;
+    this.clearAdvanceTimeout();
+    this.freeAutoReadLock();
     this.seekMap = null;
     this.seekMapWanted = null;
     this.resetAutoScroll();

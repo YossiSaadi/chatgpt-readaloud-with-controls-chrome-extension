@@ -141,8 +141,8 @@
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   },
   "pContinuous": {
-    "message": "Terus putar balasan berikutnya",
-    "description": "Player UI. English: Keep playing the next replies"
+    "message": "Terus bacakan balasan berikutnya, dan bacakan balasan baru saat tiba",
+    "description": "Player UI. English: Read the next reply when one ends, and new replies as they arrive"
   },
   "pContinuousStopped": {
     "message": "Tidak dapat memulai balasan berikutnya. Putar otomatis dihentikan.",

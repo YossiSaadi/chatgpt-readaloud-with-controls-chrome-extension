@@ -141,8 +141,8 @@
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   },
   "pContinuous": {
-    "message": "Nächste Antworten weiter abspielen",
-    "description": "Player UI. English: Keep playing the next replies"
+    "message": "Nächste Antwort automatisch vorlesen – auch neue Antworten, sobald sie eintreffen",
+    "description": "Player UI. English: Read the next reply when one ends, and new replies as they arrive"
   },
   "pContinuousStopped": {
     "message": "Nächste Antwort konnte nicht gestartet werden. Autoplay wurde gestoppt.",

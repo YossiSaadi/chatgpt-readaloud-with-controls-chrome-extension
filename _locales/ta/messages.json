@@ -141,8 +141,8 @@
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   },
   "pContinuous": {
-    "message": "அடுத்த பதில்களையும் தொடர்ந்து இயக்கு",
-    "description": "Player UI. English: Keep playing the next replies"
+    "message": "அடுத்த பதிலைப் படிப்பதைத் தொடரவும், புதிய பதில்கள் வரும்போது அவற்றைப் படிக்கவும்",
+    "description": "Player UI. English: Read the next reply when one ends, and new replies as they arrive"
   },
   "pContinuousStopped": {
     "message": "அடுத்த பதிலைத் தொடங்க முடியவில்லை. தானியக்கப் பிளே நிறுத்தப்பட்டது.",

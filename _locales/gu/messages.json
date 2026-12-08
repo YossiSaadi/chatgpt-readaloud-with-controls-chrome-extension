@@ -141,8 +141,8 @@
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   },
   "pContinuous": {
-    "message": "આગળના જવાબો ચલાવતા રહો",
-    "description": "Player UI. English: Keep playing the next replies"
+    "message": "આગળનો જવાબ વાંચવાનું ચાલુ રાખો, અને નવા જવાબો આવે ત્યારે તે વાંચો",
+    "description": "Player UI. English: Read the next reply when one ends, and new replies as they arrive"
   },
   "pContinuousStopped": {
     "message": "આગલો જવાબ શરૂ કરી શકાયો નહીં. ઑટોપ્લે બંધ થયું.",

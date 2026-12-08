@@ -136,6 +136,10 @@ function messageIdFromUrl(rawUrl: string): string | null {
 function messageIdNear(button: Element): string | null {
   let node: Element | null = button;
   for (let depth = 0; node && depth < MESSAGE_ID_SEARCH_DEPTH; depth++, node = node.parentElement) {
+    // Stay inside a message: never climb to <body>/<html>, where querySelector
+    // would match the first message anywhere on the page (matches src/index.ts
+    // replyForButton), so a button outside any message resolves to no id.
+    if (node === document.body || node === document.documentElement) break;
     const holder = node.matches(MESSAGE_ID_SELECTOR) ? node : node.querySelector(MESSAGE_ID_SELECTOR);
     if (!holder) continue;
     for (const name of MESSAGE_ID_ATTRIBUTES) {

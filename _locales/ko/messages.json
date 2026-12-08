@@ -141,8 +141,8 @@
     "description": "Player UI. English: This clip is no longer in memory. Reload the page to hear it again."
   },
   "pContinuous": {
-    "message": "다음 답변 이어서 재생",
-    "description": "Player UI. English: Keep playing the next replies"
+    "message": "다음 답변을 이어서 읽어 주고, 새 답변이 도착하면 읽어 주기",
+    "description": "Player UI. English: Read the next reply when one ends, and new replies as they arrive"
   },
   "pContinuousStopped": {
     "message": "다음 답변을 시작할 수 없습니다. 자동 재생이 중지되었습니다.",
