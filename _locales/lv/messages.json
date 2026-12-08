@@ -185,6 +185,14 @@
     "message": "Sekošana apturēta",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "Sinhronizē ar balsi…",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "Šī daļa vēl nav ielādēta",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "lv",
     "description": "Player UI. English: en"

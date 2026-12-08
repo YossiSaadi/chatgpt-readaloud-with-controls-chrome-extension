@@ -1966,6 +1966,118 @@ _CONTINUOUS_STOPPED = {
     "zh_TW": "無法開始播放下一則回覆。已停止自動播放。",
 }
 
+# Follow button note while a clip is still streaming in and the aligner is
+# getting in sync (1.8.0 PR 2, design F). Flag-off users never see it.
+_FOLLOW_SYNCING = {
+    "en": "Getting in sync with the voice",
+    "am": "ከድምፁ ጋር በመጣጣም ላይ",
+    "ar": "جارٍ المزامنة مع الصوت",
+    "bg": "Синхронизиране с гласа…",
+    "bn": "কণ্ঠের সঙ্গে মিলিয়ে নেওয়া হচ্ছে",
+    "ca": "S'està sincronitzant amb la veu",
+    "cs": "Synchronizace s hlasem…",
+    "da": "Synkroniserer med stemmen",
+    "de": "Wird mit der Stimme synchronisiert",
+    "el": "Συγχρονισμός με τη φωνή…",
+    "es": "Sincronizando con la voz",
+    "et": "Häälega sünkroonimine…",
+    "fa": "در حال هماهنگ‌سازی با صدا",
+    "fi": "Synkronoidaan puheen kanssa",
+    "fil": "Sinisinkronisa sa boses",
+    "fr": "Synchronisation avec la voix…",
+    "gu": "અવાજ સાથે સુમેળ કરી રહ્યું છે",
+    "he": "מסתנכרן עם הקול",
+    "hi": "आवाज़ से सिंक किया जा रहा है",
+    "hr": "Usklađivanje s glasom…",
+    "hu": "Szinkronizálás a hanggal…",
+    "id": "Menyinkronkan dengan suara",
+    "it": "Sincronizzazione con la voce…",
+    "ja": "音声と同期しています",
+    "kn": "ಧ್ವನಿಯೊಂದಿಗೆ ಸಿಂಕ್ ಆಗುತ್ತಿದೆ",
+    "ko": "음성과 동기화하는 중",
+    "lt": "Sinchronizuojama su balsu…",
+    "lv": "Sinhronizē ar balsi…",
+    "ml": "ശബ്ദവുമായി സമന്വയിപ്പിക്കുന്നു",
+    "mr": "आवाजाशी समक्रमित करत आहे",
+    "ms": "Menyegerakkan dengan suara",
+    "nl": "Synchroniseren met de stem…",
+    "no": "Synkroniserer med stemmen",
+    "pl": "Synchronizowanie z głosem…",
+    "pt_BR": "Sincronizando com a voz",
+    "pt_PT": "A sincronizar com a voz",
+    "ro": "Se sincronizează cu vocea…",
+    "ru": "Синхронизация с голосом…",
+    "sk": "Synchronizácia s hlasom…",
+    "sl": "Sinhroniziranje z glasom…",
+    "sr": "Усклађивање са гласом…",
+    "sv": "Synkroniserar med rösten",
+    "sw": "Inalinganishwa na sauti",
+    "ta": "குரலுடன் ஒத்திசைக்கிறது",
+    "te": "వాయిస్‌తో సమకాలీకరిస్తోంది",
+    "th": "กำลังซิงค์กับเสียง",
+    "tr": "Sesle eşitleniyor",
+    "uk": "Синхронізація з голосом…",
+    "vi": "Đang đồng bộ với giọng đọc",
+    "zh_CN": "正在与语音同步",
+    "zh_TW": "正在與語音同步",
+}
+
+# Alt+click (or Next) landed on a part of a streaming clip that has not been
+# analysed yet (1.8.0 PR 2, design F).
+_FOLLOW_NOTYETLOADED = {
+    "en": "That part hasn't loaded yet",
+    "am": "ያ ክፍል ገና አልተጫነም",
+    "ar": "لم يتم تحميل هذا الجزء بعد",
+    "bg": "Тази част още не е заредена",
+    "bn": "ওই অংশটি এখনও লোড হয়নি",
+    "ca": "Aquesta part encara no s'ha carregat",
+    "cs": "Tato část se zatím nenačetla",
+    "da": "Den del er ikke indlæst endnu",
+    "de": "Dieser Teil ist noch nicht geladen",
+    "el": "Αυτό το μέρος δεν έχει φορτωθεί ακόμη",
+    "es": "Esa parte aún no se ha cargado",
+    "et": "See osa pole veel laaditud",
+    "fa": "آن بخش هنوز بارگذاری نشده است",
+    "fi": "Tätä osaa ei ole vielä ladattu",
+    "fil": "Hindi pa na-load ang bahaging iyon",
+    "fr": "Cette partie n'est pas encore chargée",
+    "gu": "એ ભાગ હજી લોડ થયો નથી",
+    "he": "החלק הזה עדיין לא נטען",
+    "hi": "वह हिस्सा अभी लोड नहीं हुआ है",
+    "hr": "Taj dio još nije učitan",
+    "hu": "Ez a rész még nem töltődött be",
+    "id": "Bagian itu belum dimuat",
+    "it": "Quella parte non è ancora stata caricata",
+    "ja": "その部分はまだ読み込まれていません",
+    "kn": "ಆ ಭಾಗ ಇನ್ನೂ ಲೋಡ್ ಆಗಿಲ್ಲ",
+    "ko": "그 부분은 아직 로드되지 않았습니다",
+    "lt": "Ši dalis dar neįkelta",
+    "lv": "Šī daļa vēl nav ielādēta",
+    "ml": "ആ ഭാഗം ഇതുവരെ ലോഡ് ആയിട്ടില്ല",
+    "mr": "तो भाग अद्याप लोड झालेला नाही",
+    "ms": "Bahagian itu belum dimuatkan lagi",
+    "nl": "Dat deel is nog niet geladen",
+    "no": "Den delen er ikke lastet inn ennå",
+    "pl": "Ta część jeszcze się nie załadowała",
+    "pt_BR": "Essa parte ainda não foi carregada",
+    "pt_PT": "Essa parte ainda não foi carregada",
+    "ro": "Acea parte nu s-a încărcat încă",
+    "ru": "Эта часть ещё не загружена",
+    "sk": "Táto časť sa zatiaľ nenačítala",
+    "sl": "Ta del še ni naložen",
+    "sr": "Тај део још није учитан",
+    "sv": "Den delen har inte laddats än",
+    "sw": "Sehemu hiyo bado haijapakia",
+    "ta": "அந்தப் பகுதி இன்னும் ஏற்றப்படவில்லை",
+    "te": "ఆ భాగం ఇంకా లోడ్ కాలేదు",
+    "th": "ส่วนนั้นยังโหลดไม่เสร็จ",
+    "tr": "O kısım henüz yüklenmedi",
+    "uk": "Ця частина ще не завантажена",
+    "vi": "Phần đó chưa được tải",
+    "zh_CN": "该部分尚未加载",
+    "zh_TW": "該部分尚未載入",
+}
+
 for _lang, _strings in PLAYER.items():
     # Platform-aware modifier: $1 is "Alt" or "Option", filled in at runtime (RT-80)
     _strings["pFollow"] = _strings["pFollow"].replace("Alt+", "$1+")
@@ -1976,6 +2088,9 @@ for _lang, _strings in PLAYER.items():
     _strings["pFollowNotLoaded"] = _FOLLOW_NOTLOADED[_lang]
     _strings["pFollowCoach"] = _FOLLOW_COACH[_lang]
     _strings["pFollowPaused"] = _FOLLOW_PAUSED[_lang]
+    # Streaming follow-along states (1.8.0 PR 2, design F)
+    _strings["pFollowSyncing"] = _FOLLOW_SYNCING[_lang]
+    _strings["pFollowNotYetLoaded"] = _FOLLOW_NOTYETLOADED[_lang]
     # BCP-47 tag of this locale, so the player's lang matches the strings
     # actually shown rather than the browser UI language (RT-92 follow-up)
     _strings["langTag"] = _lang.replace("_", "-")
@@ -1987,3 +2102,5 @@ assert set(_FOLLOW_NOTLOADED) == set(PLAYER)
 assert set(_FOLLOW_COACH) == set(PLAYER)
 assert set(_FOLLOW_PAUSED) == set(PLAYER)
 assert set(_CONTINUOUS_STOPPED) == set(PLAYER)
+assert set(_FOLLOW_SYNCING) == set(PLAYER), sorted(set(_FOLLOW_SYNCING) ^ set(PLAYER))
+assert set(_FOLLOW_NOTYETLOADED) == set(PLAYER), sorted(set(_FOLLOW_NOTYETLOADED) ^ set(PLAYER))

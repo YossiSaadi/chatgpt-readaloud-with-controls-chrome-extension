@@ -185,6 +185,14 @@
     "message": "Seuraaminen keskeytetty",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "Synkronoidaan puheen kanssa",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "Tätä osaa ei ole vielä ladattu",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "fi",
     "description": "Player UI. English: en"

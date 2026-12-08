@@ -106,3 +106,105 @@ test('align with no frozen boundaries and unbounded analysis equals the final pa
   const times = app.window.align(weights, GOLDEN['three-comma'].pauses, { rate: duration / total, duration });
   assert.deepEqual(Array.from(times), [0, 3.1500000000000004, 6.05]);
 });
+
+// ---- Streaming aligner (StreamAligner via window.makeStreamAligner) ----
+
+// Build a synthetic clip: `n` sentences of the given weights, a true speaking
+// pace (s per weight), and a sentence pause of `pauseLen` before each boundary.
+// Returns the boundary true times and the full usable pause list.
+function synth({ weights, pace = 0.08, pauseLen = 0.6 }) {
+  const before = [];
+  weights.reduce((sum, w) => (before.push(sum), sum + w), 0);
+  const trueTime = before.map((w) => w * pace); // boundary start in the clip
+  const pauses = [];
+  for (let i = 1; i < weights.length; i++) {
+    const end = trueTime[i] + 0.05; // player subtracts PHRASE_LEAD_IN_S (0.05)
+    pauses.push([end - pauseLen, end]);
+  }
+  return { before, trueTime, pauses };
+}
+const equalWeights = (n, w = 25) => Array.from({ length: n }, () => w);
+
+test('stream: acquires the pace from the partials, then freezes boundaries forward', (t) => {
+  const app = loadModule();
+  t.after(app.close);
+  const weights = equalWeights(9); // true times 0,2,4,...,16 at pace 0.08
+  const { trueTime, pauses } = synth({ weights });
+  const a = app.window.makeStreamAligner(weights);
+  const upTo = (to) => a.update(pauses.filter(([, e]) => e <= to + 0.03), to);
+
+  upTo(3); // only one boundary visible: cannot acquire
+  assert.equal(a.status, 'acquiring');
+  assert.deepEqual(Array.from(a.decided()).slice(1), [false, false, false, false, false, false, false, false]);
+
+  upTo(7); // three boundaries (2,4,6): enough to lock the pace
+  assert.equal(a.status, 'tracking', 'acquired once three boundaries are inside the audio');
+  const d1 = Array.from(a.decided());
+  const t1 = Array.from(a.times());
+  assert.ok(d1[1] && d1[2] && d1[3], 'the first three boundaries are decided');
+  assert.ok(!d1[5], 'a boundary past the analysed frontier is not decided');
+  for (const i of [1, 2, 3]) assert.ok(Math.abs(t1[i] - trueTime[i]) < 0.01, `boundary ${i} time ${t1[i]} ~ ${trueTime[i]}`);
+
+  upTo(17); // the whole clip analysed
+  const t2 = Array.from(a.times());
+  for (const i of [1, 2, 3]) assert.equal(t2[i], t1[i], `boundary ${i} frozen (I1): ${t2[i]} vs ${t1[i]}`);
+  assert.ok(Array.from(a.decided()).slice(1, 9).every(Boolean), 'all interior boundaries decided once fully analysed');
+});
+
+test('stream: nothing is decided before the pace is acquired (I3 / design F)', (t) => {
+  const app = loadModule();
+  t.after(app.close);
+  const weights = equalWeights(9);
+  const { pauses } = synth({ weights });
+  const a = app.window.makeStreamAligner(weights);
+  a.update(pauses.filter(([, e]) => e <= 5), 5); // < 3 boundaries
+  assert.equal(a.status, 'acquiring');
+  assert.ok(Array.from(a.decided()).slice(1).every((d) => d === false), 'no interior boundary decided while acquiring');
+});
+
+test('stream: no false pace lock when only two boundaries are visible', (t) => {
+  const app = loadModule();
+  t.after(app.close);
+  const weights = equalWeights(9);
+  const { pauses } = synth({ weights });
+  const a = app.window.makeStreamAligner(weights);
+  a.update(pauses.filter(([, e]) => e <= 5), 5); // boundaries 2,4 only
+  assert.equal(a.status, 'acquiring', 'fewer than three boundaries never locks a pace');
+});
+
+test('stream: refuses early when the audio already outruns the text', (t) => {
+  const app = loadModule();
+  t.after(app.close);
+  const weights = equalWeights(4, 5); // total weight 20; 10 s analysed => 0.5 s/weight >> band
+  const a = app.window.makeStreamAligner(weights);
+  a.update([], 10);
+  assert.equal(a.refused, true, 'analysed/total over the band ceiling refuses');
+  assert.ok(Array.from(a.decided()).slice(1).every((d) => !d));
+});
+
+test('stream: a boundary once frozen never moves, even as the pace is refreshed (I1)', (t) => {
+  const app = loadModule();
+  t.after(app.close);
+  const weights = equalWeights(12);
+  const { pauses } = synth({ weights, pace: 0.08 });
+  const a = app.window.makeStreamAligner(weights);
+  a.update(pauses.filter(([, e]) => e <= 7), 7);
+  assert.equal(a.status, 'tracking');
+  const frozen = Array.from(a.times());
+  for (let to = 9; to <= 25; to += 2) a.update(pauses.filter(([, e]) => e <= to + 0.03), to);
+  const later = Array.from(a.times());
+  for (const i of [1, 2, 3]) assert.equal(later[i], frozen[i], `boundary ${i} stayed frozen`);
+});
+
+test('stream: goes quiet (lost) when the pauses stop matching the text', (t) => {
+  const app = loadModule();
+  t.after(app.close);
+  const weights = equalWeights(14);
+  const { pauses, trueTime } = synth({ weights, pace: 0.08 });
+  const a = app.window.makeStreamAligner(weights);
+  a.update(pauses.filter(([, e]) => e <= 7), 7);
+  assert.equal(a.status, 'tracking');
+  const bad = pauses.slice(0, 3); // keep only the early good ones; no new matches
+  for (let to = 9; to <= trueTime[13] + 2; to += 2) a.update(bad, to);
+  assert.equal(a.status, 'lost', 'drifted alignment goes quiet until the final map');
+});

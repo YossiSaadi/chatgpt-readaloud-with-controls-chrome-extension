@@ -185,6 +185,14 @@
     "message": "Følg med sat på pause",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "Synkroniserer med stemmen",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "Den del er ikke indlæst endnu",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "da",
     "description": "Player UI. English: en"

@@ -185,6 +185,14 @@
     "message": "Praćenje pauzirano",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "Usklađivanje s glasom…",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "Taj dio još nije učitan",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "hr",
     "description": "Player UI. English: en"

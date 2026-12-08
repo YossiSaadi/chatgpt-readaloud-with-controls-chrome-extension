@@ -185,6 +185,14 @@
     "message": "Meelezen gepauzeerd",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "Synchroniseren met de stem…",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "Dat deel is nog niet geladen",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "nl",
     "description": "Player UI. English: en"

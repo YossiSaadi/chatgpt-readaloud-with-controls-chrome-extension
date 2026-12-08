@@ -185,6 +185,14 @@
     "message": "המעקב מושהה",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "מסתנכרן עם הקול",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "החלק הזה עדיין לא נטען",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "he",
     "description": "Player UI. English: en"

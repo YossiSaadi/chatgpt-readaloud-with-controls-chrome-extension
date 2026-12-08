@@ -185,6 +185,14 @@
     "message": "Sekimas pristabdytas",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "Sinchronizuojama su balsu…",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "Ši dalis dar neįkelta",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "lt",
     "description": "Player UI. English: en"

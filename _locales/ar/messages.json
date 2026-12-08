@@ -185,6 +185,14 @@
     "message": "تم إيقاف المتابعة مؤقتًا",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "جارٍ المزامنة مع الصوت",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "لم يتم تحميل هذا الجزء بعد",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "ar",
     "description": "Player UI. English: en"

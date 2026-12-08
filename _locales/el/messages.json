@@ -185,6 +185,14 @@
     "message": "Η παρακολούθηση σε παύση",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "Συγχρονισμός με τη φωνή…",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "Αυτό το μέρος δεν έχει φορτωθεί ακόμη",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "el",
     "description": "Player UI. English: en"

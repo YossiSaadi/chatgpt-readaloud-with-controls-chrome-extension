@@ -185,6 +185,14 @@
     "message": "અનુસરણ થોભાવ્યું",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "અવાજ સાથે સુમેળ કરી રહ્યું છે",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "એ ભાગ હજી લોડ થયો નથી",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "gu",
     "description": "Player UI. English: en"

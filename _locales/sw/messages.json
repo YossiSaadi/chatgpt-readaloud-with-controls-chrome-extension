@@ -185,6 +185,14 @@
     "message": "Kufuatilia kumesimamishwa",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "Inalinganishwa na sauti",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "Sehemu hiyo bado haijapakia",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "sw",
     "description": "Player UI. English: en"

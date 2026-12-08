@@ -185,6 +185,14 @@
     "message": "Takip duraklatıldı",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "Sesle eşitleniyor",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "O kısım henüz yüklenmedi",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "tr",
     "description": "Player UI. English: en"

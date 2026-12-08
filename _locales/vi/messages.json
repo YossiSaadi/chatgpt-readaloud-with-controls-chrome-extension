@@ -185,6 +185,14 @@
     "message": "Đã tạm dừng cuộn theo",
     "description": "Player UI. English: Following paused"
   },
+  "pFollowSyncing": {
+    "message": "Đang đồng bộ với giọng đọc",
+    "description": "Player UI. English: Getting in sync with the voice"
+  },
+  "pFollowNotYetLoaded": {
+    "message": "Phần đó chưa được tải",
+    "description": "Player UI. English: That part hasn't loaded yet"
+  },
   "langTag": {
     "message": "vi",
     "description": "Player UI. English: en"
