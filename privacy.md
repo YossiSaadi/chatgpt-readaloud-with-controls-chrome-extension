@@ -1,6 +1,6 @@
 # Privacy Policy for ChatGPT Read Aloud with Controls
 
-Last updated: 2026-12-09 (v1.7.0)
+Last updated: 2026-12-09 (v1.8.0)
 
 ## Overview
 
@@ -13,7 +13,7 @@ This extension:
 - Does not collect any user data
 - Does not transmit any information anywhere — the only network requests it makes are to chatgpt.com: ChatGPT's own read-aloud audio, and, when ChatGPT's Read aloud button is missing (see below), the same read-aloud requests its own button would make. It never contacts any other server
 - Does not use cookies or any tracking mechanisms
-- Only processes ChatGPT's read-aloud audio and, while Follow along is on (the default), the text of the reply being read aloud and where that text sits on the page — to highlight the sentence being read, scroll the page to keep it in view, and let you Alt+click a sentence to play from there. This happens in your browser only; the text and its layout are never stored or sent
+- Only processes ChatGPT's read-aloud audio and, while Follow along is on (the default), the text of the reply being read aloud and where that text sits on the page — to highlight the sentence being read, scroll the page to keep it in view, and let you Alt+click a sentence to play from there. To make Follow along work while the audio is still downloading, it also analyses that reply's text and audio locally as they stream in — measuring the pauses between sentences to line the text up with the audio. This happens in your browser only; the text, its layout and the audio are never stored or sent
 - If you turn on Autoplay (off by default), it clicks ChatGPT's own Read aloud button on the next reply when a clip ends, so ChatGPT fetches that reply's audio exactly as if you had clicked it; it stops when there is no next reply. While Autoplay is on it also watches the page for a brand-new reply you've just prompted and, once ChatGPT finishes generating it, clicks that reply's own Read aloud button in the same way. To tell a finished new reply apart it uses the replies' message identifiers, held only in the tab's memory and never stored
 - If ChatGPT's own Read aloud button is missing from a reply (ChatGPT has removed it from the web for stretches), the extension adds a backup Read aloud button to that reply. When you click it — or when Autoplay uses it — the extension's in-page script makes the same read-aloud request ChatGPT's own button would: a request to chatgpt.com for that reply's audio (`GET /backend-api/synthesize`), together with reading your session (`GET /api/auth/session`) and your chosen voice (`GET /backend-api/settings/user`). These requests are made by the extension's in-page script, go only to chatgpt.com, and nothing is sent anywhere else. The extension's in-page script reads your session token from chatgpt.com and keeps it only in that tab's memory until the tab is closed or reloaded; it is never stored, logged, or handed to any other part of the extension or any other site
 - Stores six small pieces of non-personal data in chatgpt.com's site storage (`localStorage`) in your browser, none of which ever leaves your browser:

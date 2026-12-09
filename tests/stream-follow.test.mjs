@@ -1,7 +1,9 @@
 // Integration tests for Follow along WHILE a clip streams (1.8.0 PR 2), driven
-// through the real content script in jsdom with the streamFollow flag ON. The
-// flag-OFF (1.7.0) behaviour is covered by tests/player.test.mjs, which stays
-// green unchanged.
+// through the real content script in jsdom. As of 1.8.0 this is ON by default,
+// so most tests leave the streamFollow flag unset; the "opt-out" / "flag off"
+// tests set it to '0' to assert the pre-1.8.0 (1.7.0) behaviour. The finished-
+// clip map behaviour is also covered by tests/player.test.mjs, which stays green
+// unchanged.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
@@ -17,7 +19,7 @@ const AUDIO_ID = 'chatgpt-read-aloud-controls-audio';
 const FLAG = 'chatgpt-read-aloud-controls:streamFollow';
 const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function loadPlayer({ flag = true } = {}) {
+async function loadPlayer({ flag } = {}) {
   const dom = new JSDOM('<!DOCTYPE html><body><textarea id="composer"></textarea></body>', {
     url: 'https://chatgpt.com/c/test',
     runScripts: 'outside-only',
@@ -43,7 +45,11 @@ async function loadPlayer({ flag = true } = {}) {
   // jsdom has no caret or Custom Highlight API: record what the player sets.
   window.Highlight = class { constructor(range) { this.range = range; } };
   window.CSS = { highlights: new Map() };
-  if (flag) window.localStorage.setItem(FLAG, '1');
+  // 1.8.0: streaming follow is ON by default (opt-OUT). flag === false writes
+  // the opt-out '0'; flag === undefined leaves it unset (still on) to exercise
+  // the default; flag === true writes the legacy explicit '1' (also on).
+  if (flag === false) window.localStorage.setItem(FLAG, '0');
+  else if (flag === true) window.localStorage.setItem(FLAG, '1');
   window.eval(code);
   while (!window.document.getElementById('custom-chatgpt-audio-player')) await tick(1);
 
@@ -340,9 +346,26 @@ test('flag on: Follow toggled off mid-stream clears the highlight; back on re-sy
   assert.ok(app.highlight(), 're-synced after turning back on');
 });
 
-test('flag off: streaming shows no highlight and no sync note (1.7.0 behaviour)', async (t) => {
+test('default (flag unset): streaming follow is ON (1.8.0 opt-out default)', async (t) => {
+  // No flag written at all: the 1.8.0 default must behave exactly like flag on.
+  const app = await loadPlayer();
+  t.after(app.close);
+  assert.equal(app.window.localStorage.getItem(FLAG), null, 'flag genuinely unset');
+  const { button } = app.addReply(`<p>${PARAGRAPH}</p>`);
+  button.click();
+  const audio = await app.streamClip();
+  const plan = app.planFrom(PARAGRAPH);
+  await app.partial(plan.trueTime[3] + 0.4, plan.pauses.slice(0, 3));
+  audio.currentTime = plan.trueTime[2] + 0.2;
+  await tick(150);
+  assert.equal(app.followState(), 'active', 'tracking by default');
+  assert.ok(app.highlight()?.startsWith('Then a third sentence'), `3rd sentence highlighted by default: "${app.highlight()}"`);
+});
+
+test("opt-out (flag '0'): streaming shows no highlight and no sync note (1.7.0 behaviour)", async (t) => {
   const app = await loadPlayer({ flag: false });
   t.after(app.close);
+  assert.equal(app.window.localStorage.getItem(FLAG), '0', "opt-out flag is '0'");
   const { button } = app.addReply(`<p>${PARAGRAPH}</p>`);
   button.click();
   const audio = await app.streamClip();
@@ -350,7 +373,7 @@ test('flag off: streaming shows no highlight and no sync note (1.7.0 behaviour)'
   await app.partial(plan.trueTime[4] + 0.4, plan.pauses.slice(0, 4));
   audio.currentTime = plan.trueTime[2] + 0.2;
   await tick(150);
-  assert.equal(app.window.CSS.highlights.size, 0, 'no streaming highlight with the flag off');
+  assert.equal(app.window.CSS.highlights.size, 0, "no streaming highlight when opted out ('0')");
   assert.equal(app.followState(), 'loading', 'plain loading, no streaming state');
 });
 

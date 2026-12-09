@@ -569,16 +569,17 @@ const STREAM_ACQUIRE_WINDOW = 24;
 // until playback catches up, but no longer than this.
 const RECONCILE_HOLD_MS = 8000;
 
-// Follow along while streaming is gated behind this default-OFF localStorage
-// flag until the owner's live pass (enabled in PR 3). Flag off => today's
-// (1.7.0) behaviour exactly: the streaming map, its highlight/scroll/stepping
-// and the "Getting in sync" note never appear; only the finished-clip map does.
+// Follow along while streaming is ON by default as of 1.8.0 (owner's live pass
+// passed 2026-12-09). The localStorage flag is now opt-OUT: set it to '0' to
+// restore the pre-1.8.0 (1.7.0) behaviour exactly, where the streaming map, its
+// highlight/scroll/stepping and the "Getting in sync" note never appear and only
+// the finished-clip map does. Any other value (or no value) keeps it on.
 const STREAM_FOLLOW_FLAG = 'chatgpt-read-aloud-controls:streamFollow';
 function streamFollowEnabled(): boolean {
   try {
-    return localStorage.getItem(STREAM_FOLLOW_FLAG) === '1';
+    return localStorage.getItem(STREAM_FOLLOW_FLAG) !== '0';
   } catch {
-    return false;
+    return true;
   }
 }
 

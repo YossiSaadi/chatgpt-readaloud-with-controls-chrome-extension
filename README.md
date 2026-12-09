@@ -19,7 +19,7 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 
 - **Play/Pause**: Large, prominent button with visual state changes
 - **Skip Controls**: -10/+10 second buttons for precise navigation
-- **Follow along**: the sentence being read is highlighted and the page scrolls to keep it in view (scroll yourself to pause following; a "Back to reading" chip jumps back). Alt+click (Option+click on Mac) a sentence to play from there, or step by sentence with ⏮/⏭ and Shift+←/→. Off for replies with code, tables, math, or mostly numbers and links; a toggle turns it off
+- **Follow along**: the sentence being read is highlighted and the page scrolls to keep it in view — now even while the clip is still downloading (scroll yourself to pause following; a "Back to reading" chip jumps back). Alt+click (Option+click on Mac) a sentence to play from there, or step by sentence with ⏮/⏭ and Shift+←/→. Off for replies with code, tables, math, or mostly numbers and links; a toggle turns it off
 - **Speed Control**: 0.25x–3x, opened by hover, click, tap or keyboard; remembered for the next clip
 - **Progress Bar**: Click-to-seek with real-time position updates
 - **Volume Control**: Native slider with mute toggle button
@@ -331,7 +331,17 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 
 ## 📝 **Changelog**
 
-### v1.7.0 (Latest)
+### v1.8.0 (Latest)
+
+- **Read aloud missing? The extension brings it back** — when ChatGPT's own Read aloud button disappears (as it did on Dec 8, 2026), a Read aloud button appears on each reply, in your chosen voice.
+- Follow along now works while the audio is still downloading: the sentence being read is highlighted, the page auto-scrolls to keep it in view, Alt+click (Option+click on Mac) a sentence to play from there, and step by sentence — all before the whole clip has arrived.
+- Autoplay also reads brand-new replies when ChatGPT finishes writing them, in page order (the next reply first), so a reply you just prompted starts on its own.
+- Works with ChatGPT's new reply layout.
+- +10 seconds now works while the clip is still downloading.
+- Sentence splitting handles titles like Dr. and Mr. without breaking the sentence there.
+- Contrast and keyboard polish.
+
+### v1.7.0
 
 - Follow along now scrolls the page to keep the sentence being read in view. Scroll yourself and following pauses; a "Back to reading" chip appears in the player to jump back to the spoken sentence.
 - Step by sentence: the media Previous/Next keys (⏮/⏭) and <kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> on the progress bar move to the previous/next sentence when Follow along is available for the reply, and skip ±10 seconds otherwise.
@@ -431,7 +441,7 @@ We welcome contributions!
 1. Bump `version` in both `manifest.json` and `package.json` (a test checks they match).
 2. Update the changelog here, "What's New" in `chrome-web-store-summary.md`, and the version in `privacy.md`.
 3. `pnpm test && pnpm type-check && pnpm lint`, then `pnpm build:zip` (strips the dev `key` from the manifest).
-4. After a smoke test in a fresh ChatGPT tab (Read aloud, replay, shortcuts, Autoplay, download, auto-scroll with the "Back to reading" chip, the Follow along unavailable/loading states, sentence stepping with ⏮/⏭ and Shift+←/→, a narrow window / 200% zoom, Tab-to-unfold the mini player), upload the zip to the Chrome Web Store and Edge Add-ons.
+4. After a smoke test in a fresh ChatGPT tab (Read aloud, replay, shortcuts, Autoplay, Autoplay reading a brand-new reply you just prompted, download, the streaming Follow along highlight while a clip is still downloading, auto-scroll with the "Back to reading" chip, the Follow along unavailable/loading states, sentence stepping with ⏮/⏭ and Shift+←/→, a narrow window / 200% zoom, Tab-to-unfold the mini player, and the backup Read aloud button — force it with `localStorage['chatgpt-read-aloud-controls:force-backup'] = '1'` and reload, and confirm it also appears on a simulated outage when ChatGPT's own Read aloud button is absent), upload the zip to the Chrome Web Store and Edge Add-ons.
 5. Tag the release commit: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
 If ChatGPT changes its page, the extension warns in the page console (`[ChatGPT Read Aloud Controls] …`). For verbose logs run `localStorage['chatgpt-read-aloud-controls:debug'] = '1'` in the console and reload.
