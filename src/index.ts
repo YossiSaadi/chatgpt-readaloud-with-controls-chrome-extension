@@ -1773,9 +1773,10 @@ class ChatGPTReadAloudController {
       (event) => {
         const target = event.target as Element | null;
         if (target?.closest?.('#custom-chatgpt-audio-player')) return;
-        // The user pressed ChatGPT's own Stop: mark the current generation cycle
-        // user-stopped, so the partial reply it leaves is never auto-read (A8).
-        if (target?.closest?.(STOP_CONTROL_SELECTOR)) {
+        // The user pressed ChatGPT's own Stop (either layout): mark the current
+        // generation cycle user-stopped, so the partial reply it leaves is never
+        // auto-read (A8).
+        if (target && this.isStopControl(target)) {
           this.userStopped = true;
           // The partial reply being stopped is among the ids on the page now; a
           // reply regenerated after this click is not, so it is still read.
@@ -2128,32 +2129,55 @@ class ChatGPTReadAloudController {
     return this.composerStopPresent();
   }
 
-  // ChatGPT's composer: the form (or nearest container) holding the prompt
-  // textbox. Its current markup uses #prompt-textarea (a contenteditable); fall
-  // back to any form-level editable so a later id change still resolves.
+  // ChatGPT's composer: the <form> holding the prompt textbox. The live 2026-12
+  // layout uses a ProseMirror contenteditable (role="textbox", no id); older
+  // builds used #prompt-textarea. Resolve the textbox most-specific first, then
+  // its enclosing form (its stable wrapper), falling back to the closest form of
+  // any contenteditable textbox. Never our own player.
   private composerOf(): Element | null {
-    const editable =
+    const textbox =
       document.querySelector('#prompt-textarea') ??
-      document.querySelector('form textarea, form [contenteditable]:not([contenteditable="false"])');
-    return editable ? (editable.closest('form') ?? editable.parentElement) : null;
+      document.querySelector('[role="textbox"][contenteditable="true"], .ProseMirror[contenteditable="true"]') ??
+      document.querySelector('form textarea, form [contenteditable]:not([contenteditable="false"])') ??
+      document.querySelector('[contenteditable]:not([contenteditable="false"])');
+    if (!textbox) return null;
+    const composer = textbox.closest('form') ?? textbox.parentElement;
+    return composer && !composer.closest('#custom-chatgpt-audio-player') ? composer : null;
   }
 
-  // A Stop control sitting in the composer: the composer's primary action button
-  // during generation. The structural guard — inside the composer, never inside
-  // our own player — keeps a bare "Stop" from matching an unrelated page button
-  // (and our player's "Close player and stop playback" is both outside the
-  // composer and not an exact "Stop"); the square-stop glyph makes it
-  // language-robust where the label is localized. Fail safe: no composer, no match.
+  // Whether a composer button is ChatGPT's Stop control: an exact (trimmed,
+  // case-insensitive) Stop label, or the square stop glyph that replaces the
+  // send arrow — the glyph keeps it language-robust where the label is localized.
+  private looksLikeComposerStop(button: Element): boolean {
+    const label = button.getAttribute('aria-label')?.trim().toLowerCase();
+    if (label && COMPOSER_STOP_LABELS.has(label)) return true;
+    return !!button.querySelector('svg rect'); // the square stop glyph
+  }
+
+  // A Stop control sitting in the composer: its primary action button during
+  // generation. The structural guard — inside the composer, never inside our own
+  // player — keeps a bare "Stop" from matching an unrelated page button (and our
+  // player's "Close player and stop playback" is both outside the composer and
+  // not an exact "Stop"). Fail safe: no composer, no match.
   private composerStopPresent(): boolean {
     const composer = this.composerOf();
     if (!composer) return false;
     for (const button of composer.querySelectorAll('button')) {
       if (button.closest('#custom-chatgpt-audio-player')) continue; // never our own
-      const label = button.getAttribute('aria-label')?.trim().toLowerCase();
-      if (label && COMPOSER_STOP_LABELS.has(label)) return true;
-      if (button.querySelector('svg rect')) return true; // the square stop glyph
+      if (this.looksLikeComposerStop(button)) return true;
     }
     return false;
+  }
+
+  // Whether a clicked target is ChatGPT's own Stop control, in either layout —
+  // so pressing Stop still marks the generation user-stopped (its partial reply
+  // is never auto-read). Layer 1 by selector; layer 2 by the composer matcher.
+  private isStopControl(target: Element): boolean {
+    if (target.closest(STOP_CONTROL_SELECTOR)) return true;
+    const button = target.closest('button');
+    if (!button || button.closest('#custom-chatgpt-audio-player')) return false;
+    const composer = this.composerOf();
+    return !!composer && composer.contains(button) && this.looksLikeComposerStop(button);
   }
 
   // The Read aloud button for this message id, found by the remembered label and

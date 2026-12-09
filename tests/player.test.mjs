@@ -561,24 +561,41 @@ function addStop(app, label = 'Stop streaming') {
   return stop;
 }
 
-// ChatGPT's 2026-12 layout: during generation the Stop control is a plain
-// button (aria-label just "Stop", no data-testid) that is the composer's
-// primary action button. Models the composer form + prompt textbox so the
-// structural detector resolves it; `icon` adds the square stop glyph so the
-// language-robust path (non-English label) can be exercised.
-function addComposerStop(app, { label = 'Stop', icon = false } = {}) {
+// ChatGPT's 2026-12 composer, as seen live on chatgpt.com: a <form> holding a
+// ProseMirror contenteditable (role="textbox", aria-label "Ask ChatGPT") — NO
+// #prompt-textarea — plus the idle action buttons. None of the idle buttons is
+// a Stop or carries a square glyph, so the detector stays quiet at idle. The
+// form is created once and reused (returned on later calls).
+function composerForm(app) {
   const doc = app.window.document;
   let form = doc.querySelector('form.ra-test-composer');
-  if (!form) {
-    form = doc.createElement('form');
-    form.className = 'ra-test-composer';
-    const box = doc.createElement('div');
-    box.id = 'prompt-textarea';
-    box.setAttribute('contenteditable', 'true');
-    form.append(box);
-    doc.body.append(form);
+  if (form) return form;
+  form = doc.createElement('form');
+  form.className = 'ra-test-composer';
+  const box = doc.createElement('div');
+  box.setAttribute('role', 'textbox');
+  box.setAttribute('aria-label', 'Ask ChatGPT');
+  box.className = 'ProseMirror';
+  box.setAttribute('contenteditable', 'true');
+  form.append(box);
+  // Idle composer buttons (each an arrow/path icon, never a square <rect>).
+  for (const label of ['Add files and more', 'Select ChatGPT model', 'Dictate', 'Start Voice']) {
+    const b = doc.createElement('button');
+    b.setAttribute('aria-label', label);
+    b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 4h16"></path></svg>';
+    form.append(b);
   }
-  const stop = doc.createElement('button');
+  doc.body.append(form);
+  return form;
+}
+
+// During generation the Stop control is a plain button (aria-label just "Stop",
+// no data-testid) that is the composer's primary action button. `icon` adds the
+// square stop glyph so the language-robust path (non-English label) can be
+// exercised.
+function addComposerStop(app, { label = 'Stop', icon = false } = {}) {
+  const form = composerForm(app);
+  const stop = app.window.document.createElement('button');
   stop.setAttribute('aria-label', label);
   if (icon) stop.innerHTML = '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"></rect></svg>';
   form.append(stop);
@@ -1175,6 +1192,26 @@ test('Autoplay: a reply the user stopped (ChatGPT Stop) is not auto-read', async
   await tick(1300);
   const soon = clicks.slice();
   // Later, any page mutation (the user typing the next prompt) must not read it.
+  const typed = app.window.document.createElement('p');
+  typed.textContent = 'next prompt';
+  app.window.document.body.insertBefore(typed, app.player());
+  await tick(1300);
+  assert.deepEqual(soon, ['read:a'], 'not read right after the user stops');
+  assert.deepEqual(clicks, ['read:a'], 'and not read on later activity either');
+});
+
+test('Autoplay: a reply the user stopped via the new-layout Stop button is not auto-read', async (t) => {
+  // Pressing ChatGPT's new composer Stop (plain aria-label "Stop", no
+  // data-testid) must still mark the generation user-stopped.
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks, idAttr: 'data-dil-message-id' });
+  await primeAutoplay(app, a);
+  await generateReply(app, 'partial', { clicks, outcome: 'userstop', makeStop: addComposerStop, idAttr: 'data-dil-message-id' });
+  await tick(1300);
+  const soon = clicks.slice();
+  // Later activity (the user typing the next prompt) must not revive the read.
   const typed = app.window.document.createElement('p');
   typed.textContent = 'next prompt';
   app.window.document.body.insertBefore(typed, app.player());
@@ -3528,15 +3565,11 @@ test('auto-scroll: our own player’s Stop control and a "Close player and stop 
   const ours = app.window.document.createElement('button');
   ours.setAttribute('aria-label', 'Stop');
   app.player().appendChild(ours);
-  // A composer whose only button is our close label (not an exact "Stop", no glyph).
-  const form = app.window.document.createElement('form');
-  const box = app.window.document.createElement('div');
-  box.id = 'prompt-textarea';
-  box.setAttribute('contenteditable', 'true');
+  // The real idle composer (ProseMirror textbox + idle buttons), plus our close
+  // label dropped into it (not an exact "Stop", no square glyph).
   const close = app.window.document.createElement('button');
   close.setAttribute('aria-label', 'Close player and stop playback');
-  form.append(box, close);
-  app.window.document.body.append(form);
+  composerForm(app).append(close);
   await follow(app, s, NUDGE);
   assert.ok(s.scrolls.length > 0, 'no false generating signal: auto-scroll follows normally');
 });
