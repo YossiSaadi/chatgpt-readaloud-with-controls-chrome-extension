@@ -1,5 +1,13 @@
 # Chrome Web Store Summary
 
+## What's New in 1.8.0
+
+- Read aloud missing? The extension brings it back: when ChatGPT's own Read aloud button disappears (as it did on Dec 8, 2026), a Read aloud button appears on each reply, in your chosen voice.
+- Follow along now works while the audio is still downloading — the sentence highlights and the page scrolls to follow before the whole clip has arrived.
+- Autoplay also reads brand-new replies the moment ChatGPT finishes writing them.
+- Works with ChatGPT's new reply layout.
+- After updating, reload any open ChatGPT tabs.
+
 ## What's New in 1.7.0
 
 - Follow along now scrolls the page to keep the sentence being read in view — scroll yourself and it pauses, and a "Back to reading" chip brings you back.
@@ -55,7 +63,7 @@ ChatGPT on the web only gives you Play and Stop for Read Aloud. This extension a
 - Click-to-seek progress bar
 - Playback speed from 0.25x to 3x, remembered between clips
 - Volume and mute
-- Autoplay: keeps reading the next reply when a clip ends, and reads brand-new replies automatically once ChatGPT finishes generating them (off by default)
+- Autoplay: read the next reply when one ends, and new replies as they arrive (off by default)
 - Download the audio as an .aac file
 - Keyboard shortcuts that work from any tab: rewind 10s Alt+Shift+J, play/pause Alt+Shift+K, forward 10s Alt+Shift+L (Ctrl instead of Alt on Mac)
 - Media keys and headset buttons control the player
@@ -67,7 +75,7 @@ ChatGPT on the web only gives you Play and Stop for Read Aloud. This extension a
 
 How it works: open ChatGPT, click Read Aloud on any message, and the player appears. No setup.
 
-Privacy first: no data collection, no analytics, everything runs locally in your browser. The only permission is access to chatgpt.com. Open source on GitHub (MIT).
+Privacy first: nothing is collected by or sent to the developer; everything stays in your browser. No analytics, everything runs locally. The only permission is access to chatgpt.com. Open source on GitHub (MIT).
 
 Not affiliated with or endorsed by OpenAI.
 

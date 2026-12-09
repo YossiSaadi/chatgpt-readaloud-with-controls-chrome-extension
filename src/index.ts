@@ -569,16 +569,17 @@ const STREAM_ACQUIRE_WINDOW = 24;
 // until playback catches up, but no longer than this.
 const RECONCILE_HOLD_MS = 8000;
 
-// Follow along while streaming is gated behind this default-OFF localStorage
-// flag until the owner's live pass (enabled in PR 3). Flag off => today's
-// (1.7.0) behaviour exactly: the streaming map, its highlight/scroll/stepping
-// and the "Getting in sync" note never appear; only the finished-clip map does.
+// Follow along while streaming is ON by default as of 1.8.0 (owner's live pass
+// passed 2026-12-09). The localStorage flag is now opt-OUT: set it to '0' to
+// restore the pre-1.8.0 (1.7.0) behaviour exactly, where the streaming map, its
+// highlight/scroll/stepping and the "Getting in sync" note never appear and only
+// the finished-clip map does. Any other value (or no value) keeps it on.
 const STREAM_FOLLOW_FLAG = 'chatgpt-read-aloud-controls:streamFollow';
 function streamFollowEnabled(): boolean {
   try {
-    return localStorage.getItem(STREAM_FOLLOW_FLAG) === '1';
+    return localStorage.getItem(STREAM_FOLLOW_FLAG) !== '0';
   } catch {
-    return false;
+    return true;
   }
 }
 
@@ -964,10 +965,14 @@ const FORCE_BACKUP_FLAG = 'chatgpt-read-aloud-controls:force-backup';
 // still bind to it even when fetching the session token delays the request past
 // the ordinary click-to-request window (M3).
 const BACKUP_CLICK_WINDOW_MS = 20_000;
-// Persisted marker: set once we have seen ChatGPT's own Read aloud as a reply
-// TOOLBAR button. It lets a returning user get the backup immediately in an
-// outage (cold start, behind an overflow menu) instead of waiting to learn from
-// an opened menu (owner decision 2026-12-09). Listed in privacy.md.
+// Persisted marker: ChatGPT's own Read aloud label, as we last saw it on a reply
+// TOOLBAR button (capped at READ_ALOUD_LABEL_MAX). It lets a returning user get
+// the backup immediately in an outage (cold start, behind an overflow menu)
+// instead of waiting to learn from an opened menu, and — because the stored
+// label joins the recognised set — keeps us from duplicating a present native
+// control whose label we don't otherwise know (owner decision 2026-12-09). The
+// legacy value '1' (pre-1.8.0, label unknown) is still honoured as "seen" and
+// upgraded to the real label the next time native is seen. Listed in privacy.md.
 const NATIVE_TOOLBAR_KEY = 'chatgpt-read-aloud-controls:nativeToolbar';
 
 // What started a clip: a Read aloud button, or a menu item under one. The
@@ -2504,20 +2509,30 @@ class ChatGPTReadAloudController {
     }
   }
 
-  // Whether we have ever seen ChatGPT's own Read aloud as a reply toolbar button
-  // (owner marker): a returning user then gets the backup at once in an outage.
-  private nativeToolbarSeen(): boolean {
+  // ChatGPT's own Read aloud label as we last saw it on a reply TOOLBAR button,
+  // persisted (owner marker). A returning user is then recognised at once — the
+  // label joins nativeReadAloudLabels(), so a present native control is never
+  // duplicated — and, in an outage, its absence is the positive evidence that
+  // ChatGPT's own control is gone. The legacy marker value '1' (pre-1.8.0, label
+  // unknown) is migrated lazily: it still means "seen", but yields no label, so
+  // on its own it can no longer confirm an outage — that could duplicate a native
+  // control in a language we don't recognise (P1). It is upgraded to the real
+  // label the next time native is seen.
+  private nativeToolbarLabel(): string | null {
     try {
-      return localStorage.getItem(NATIVE_TOOLBAR_KEY) === '1';
+      const value = localStorage.getItem(NATIVE_TOOLBAR_KEY);
+      return value && value !== '1' ? value : null;
     } catch {
-      return false;
+      return null;
     }
   }
 
-  private rememberNativeToolbar(): void {
-    if (this.nativeToolbarSeen()) return;
+  private rememberNativeToolbar(label: string): void {
+    const capped = label.slice(0, READ_ALOUD_LABEL_MAX);
+    if (!capped) return;
     try {
-      localStorage.setItem(NATIVE_TOOLBAR_KEY, '1');
+      if (localStorage.getItem(NATIVE_TOOLBAR_KEY) === capped) return; // already current (avoids churn)
+      localStorage.setItem(NATIVE_TOOLBAR_KEY, capped); // also upgrades a legacy '1'
     } catch {
       // storage unavailable: the marker just won't persist
     }
@@ -2533,6 +2548,8 @@ class ChatGPTReadAloudController {
     const labels = new Set<string>([t('pReadAloud', 'Read aloud'), 'Read aloud']);
     const signature = this.readAloudSignature;
     if (signature && !signature.menuItemLabel) labels.add(signature.label);
+    const remembered = this.nativeToolbarLabel();
+    if (remembered) labels.add(remembered); // a label we saw on a past visit (incl. a language we don't ship)
     return labels;
   }
 
@@ -2546,7 +2563,7 @@ class ChatGPTReadAloudController {
   // first button to anchor beside, whether it has an overflow ("More actions")
   // menu, and whether ChatGPT's own Read aloud label sits among its buttons
   // (reply-scoped native detection — no page-wide data-testid guessing, N4).
-  private replyToolbarGroups(): Map<Element, { buttons: HTMLElement[]; ancestor: Element; anchor: HTMLElement; hasOverflow: boolean; nativeLabel: boolean }> {
+  private replyToolbarGroups(): Map<Element, { buttons: HTMLElement[]; ancestor: Element; anchor: HTMLElement; hasOverflow: boolean; nativeMatchedLabel: string | null }> {
     const labels = this.nativeReadAloudLabels();
     const byHolder = new Map<Element, HTMLElement[]>();
     for (const button of document.querySelectorAll<HTMLElement>('button')) {
@@ -2558,7 +2575,7 @@ class ChatGPTReadAloudController {
       list.push(button);
       byHolder.set(holder, list);
     }
-    const groups = new Map<Element, { buttons: HTMLElement[]; ancestor: Element; anchor: HTMLElement; hasOverflow: boolean; nativeLabel: boolean }>();
+    const groups = new Map<Element, { buttons: HTMLElement[]; ancestor: Element; anchor: HTMLElement; hasOverflow: boolean; nativeMatchedLabel: string | null }>();
     for (const [holder, buttons] of byHolder) {
       if (buttons.length < 2) continue; // the action bar has several buttons
       const ancestor = lowestCommonAncestor(buttons);
@@ -2567,8 +2584,12 @@ class ChatGPTReadAloudController {
         const popup = b.getAttribute('aria-haspopup');
         return popup === 'menu' || popup === 'true';
       });
-      const nativeLabel = buttons.some((b) => labels.has(b.getAttribute('aria-label') || ''));
-      groups.set(holder, { buttons, ancestor, anchor: buttons[0], hasOverflow, nativeLabel });
+      // The actual label of the reply's own native Read aloud button, if one of
+      // the labels we recognise is present (reply-scoped — no page-wide guessing,
+      // N4). Kept (not just a boolean) so we can persist it for next time.
+      const nativeMatchedLabel =
+        buttons.map((b) => b.getAttribute('aria-label') || '').find((label) => labels.has(label)) ?? null;
+      groups.set(holder, { buttons, ancestor, anchor: buttons[0], hasOverflow, nativeMatchedLabel });
     }
     return groups;
   }
@@ -2625,19 +2646,21 @@ class ChatGPTReadAloudController {
   // next to a native control we did not recognise (B3): ChatGPT's own Read aloud
   // absent for several consecutive scans where a reply toolbar exists, AND — when
   // a reply's toolbar has an overflow ("More actions") menu whose contents we
-  // cannot see — some positive sign the native control is gone from there too (a
-  // remembered toolbar-button signature, a ⋯ menu we watched that lacked Read
-  // aloud, the persisted native-toolbar marker for a returning user, or the debug
-  // force flag). NOTE: no document.hidden check here — Autoplay calls this
-  // directly and must still inject a new reply's backup in a background tab (N1);
-  // only the interval skips a hidden tab.
+  // cannot see — a REAL native label we have actually observed (ChatGPT's own, as
+  // it last showed it on a reply toolbar, from a click signature or persisted
+  // from a past visit) being on no toolbar now, or the debug force flag. A label
+  // we only guessed from the UI language is never enough, so a native control in
+  // a language we don't recognise is never mistaken for an outage (P1). NOTE: no
+  // document.hidden check here — Autoplay calls this directly and must still
+  // inject a new reply's backup in a background tab (N1); only the interval skips
+  // a hidden tab.
   private maintainBackupButtons(): void {
     try {
       const force = this.forceBackup();
       const groups = this.replyToolbarGroups();
-      const nativePresent = !force && [...groups.values()].some((g) => g.nativeLabel);
-      if (nativePresent) {
-        this.rememberNativeToolbar(); // a returning user; remember for the next outage
+      const nativeGroup = force ? undefined : [...groups.values()].find((g) => g.nativeMatchedLabel);
+      if (nativeGroup) {
+        this.rememberNativeToolbar(nativeGroup.nativeMatchedLabel as string); // remember its label for the next outage
         this.nativeAbsentScans = 0;
         return this.removeBackupButtons();
       }
@@ -2656,12 +2679,27 @@ class ChatGPTReadAloudController {
       if (!conversationId) return this.removeBackupButtons();
       // Debounce: require several consecutive native-absent scans (B3).
       if (!force && this.nativeAbsentScans < BACKUP_CONFIRM_SCANS) return;
-      // Positive evidence that native is gone even behind an unseen overflow menu.
-      const outageConfirmed =
-        force ||
-        (!!this.readAloudSignature && !this.readAloudSignature.menuItemLabel) ||
-        this.menuNativeState === 'absent' ||
-        this.nativeToolbarSeen();
+      // Positive evidence that native is gone even behind an unseen overflow
+      // menu: we know ChatGPT's own REAL label — the one it last showed on a
+      // reply toolbar, from a click signature or persisted from a past visit —
+      // AND that label is on no toolbar now. The UI-language catalogue guess is
+      // deliberately not enough: a native control under a label we have never
+      // seen (a language we don't ship, or a UI-language mismatch) must never be
+      // read as an outage, or we would inject a duplicate next to it (P1/B3).
+      // This replaces the old signals — a bare marker '1', or the menu-learned
+      // 'absent' state on its own — which fired even when such a native button
+      // was present. ('in-menu', below, still suppresses; 'absent' no longer
+      // injects by itself.)
+      const labelOnToolbar = (label: string) =>
+        [...groups.values()].some((g) => g.buttons.some((b) => (b.getAttribute('aria-label') || '') === label));
+      const signature = this.readAloudSignature;
+      const knownNativeLabels = [
+        this.nativeToolbarLabel(),
+        signature && !signature.menuItemLabel ? signature.label : null,
+      ].filter((label): label is string => !!label);
+      const knownNativeGone =
+        knownNativeLabels.length > 0 && knownNativeLabels.every((label) => !labelOnToolbar(label));
+      const outageConfirmed = force || knownNativeGone;
       for (const [holder, group] of groups) {
         // Older layouts also carry a holder on user turns (with a role attr);
         // only inject on assistant turns. With no role attr (current layout) a

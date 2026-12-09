@@ -19,7 +19,7 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 
 - **Play/Pause**: Large, prominent button with visual state changes
 - **Skip Controls**: -10/+10 second buttons for precise navigation
-- **Follow along**: the sentence being read is highlighted and the page scrolls to keep it in view (scroll yourself to pause following; a "Back to reading" chip jumps back). Alt+click (Option+click on Mac) a sentence to play from there, or step by sentence with ⏮/⏭ and Shift+←/→. Off for replies with code, tables, math, or mostly numbers and links; a toggle turns it off
+- **Follow along**: the sentence being read is highlighted and the page scrolls to keep it in view — now even while the clip is still downloading (scroll yourself to pause following; a "Back to reading" chip jumps back). Alt+click (Option+click on Mac) a sentence to play from there, or step by sentence with ⏮/⏭ and Shift+←/→. Off for replies with code, tables, math, or mostly numbers and links; a toggle turns it off
 - **Speed Control**: 0.25x–3x, opened by hover, click, tap or keyboard; remembered for the next clip
 - **Progress Bar**: Click-to-seek with real-time position updates
 - **Volume Control**: Native slider with mute toggle button
@@ -157,7 +157,7 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 - Turn on the Autoplay switch in the player and it keeps reading: when a clip ends, the next reply on the page starts by itself
 - It also reads brand-new replies — send a prompt and, once ChatGPT finishes generating the reply (including the very first reply of a new chat), the extension starts reading it automatically (a new reply that arrives while a clip is still playing simply waits its turn, so your current audio is never cut off)
 - It reads a reply only when it actually saw ChatGPT generate it in the conversation you're in — so it never re-reads a reply that was already on the page, a reply that loads when you switch chats, or one you reach with the branch arrows
-- Only ever clicks ChatGPT's own Read aloud (never a Copy or feedback button), and works if Read aloud is under the "More actions" menu
+- Clicks ChatGPT's own Read aloud (or, when it's missing, the extension's backup button) — never a Copy or feedback button — and works if Read aloud is under the "More actions" menu
 - Off by default; your choice is remembered
 
 ## 🔧 **Development**
@@ -268,7 +268,7 @@ The extension holds **no API permissions at all** — only host access to `chatg
 
 ### **Security Guarantees**
 
-- **No Data Collection**: Extension doesn't collect any personal data; it stores only the player's on-screen position, the rating prompt's play counter, your speed, volume, mute, Autoplay and Follow along settings, and (while Autoplay is on) the wording of ChatGPT's own Read aloud button so Autoplay can find it on a new reply — all in chatgpt.com's site storage in your browser (never leaves your browser)
+- **No Data Collection**: Extension doesn't collect any personal data; it stores only six small, non-personal items — the player's on-screen position, the rating prompt's play counter, your speed/volume/mute/Autoplay/Follow along settings, whether the one-time Follow along tip has been shown, (while Autoplay is on) the wording of ChatGPT's own Read aloud button so Autoplay can find it on a new reply, and the wording of ChatGPT's own Read aloud toolbar button so the backup can appear at once if that button disappears — all in chatgpt.com's site storage in your browser (never leaves your browser)
 - **Local Processing**: All audio capture and control happens locally in your browser tab
 - **Minimal Permissions**: No `webRequest`, no `storage`, no `tabs` — only chatgpt.com host access. The background worker only forwards keyboard shortcuts and reports which keys are assigned
 - **Open Source**: Code is fully auditable - you can verify exactly what it does
@@ -331,7 +331,17 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 
 ## 📝 **Changelog**
 
-### v1.7.0 (Latest)
+### v1.8.0 (Latest)
+
+- **Read aloud missing? The extension brings it back** — when ChatGPT's own Read aloud button disappears (as it did on Dec 8, 2026), a Read aloud button appears on each reply, in your chosen voice.
+- Follow along now works while the audio is still downloading: the sentence being read is highlighted, the page auto-scrolls to keep it in view, Alt+click (Option+click on Mac) a sentence to play from there, and step by sentence — all before the whole clip has arrived.
+- Autoplay also reads brand-new replies when ChatGPT finishes writing them, in page order (the next reply first), so a reply you just prompted starts on its own.
+- Works with ChatGPT's new reply layout.
+- +10 seconds now works while the clip is still downloading.
+- Sentence splitting handles titles like Dr. and Mr. without breaking the sentence there.
+- Contrast and keyboard polish.
+
+### v1.7.0
 
 - Follow along now scrolls the page to keep the sentence being read in view. Scroll yourself and following pauses; a "Back to reading" chip appears in the player to jump back to the spoken sentence.
 - Step by sentence: the media Previous/Next keys (⏮/⏭) and <kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> on the progress bar move to the previous/next sentence when Follow along is available for the reply, and skip ±10 seconds otherwise.
@@ -430,11 +440,11 @@ We welcome contributions!
 
 1. Bump `version` in both `manifest.json` and `package.json` (a test checks they match).
 2. Update the changelog here, "What's New" in `chrome-web-store-summary.md`, and the version in `privacy.md`.
-3. `pnpm test && pnpm type-check && pnpm lint`, then `pnpm build:zip` (strips the dev `key` from the manifest).
-4. After a smoke test in a fresh ChatGPT tab (Read aloud, replay, shortcuts, Autoplay, download, auto-scroll with the "Back to reading" chip, the Follow along unavailable/loading states, sentence stepping with ⏮/⏭ and Shift+←/→, a narrow window / 200% zoom, Tab-to-unfold the mini player), upload the zip to the Chrome Web Store and Edge Add-ons.
+3. `pnpm test && pnpm type-check && pnpm lint && pnpm lane` (the lane needs Google Chrome; it checks the while-streaming pause analysis against a real AAC decode), then `pnpm build:zip` (strips the dev `key` from the manifest).
+4. After a smoke test in a fresh ChatGPT tab (Read aloud, replay, shortcuts, Autoplay, Autoplay reading a brand-new reply you just prompted, download, the streaming Follow along highlight while a clip is still downloading, auto-scroll with the "Back to reading" chip, the Follow along unavailable/loading states, sentence stepping with ⏮/⏭ and Shift+←/→, a narrow window / 200% zoom, Tab-to-unfold the mini player, and the backup Read aloud button — force it with `localStorage['chatgpt-read-aloud-controls:force-backup'] = '1'` and reload, and confirm it also appears on a simulated outage when ChatGPT's own Read aloud button is absent), upload the zip to the Chrome Web Store and Edge Add-ons.
 5. Tag the release commit: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
-If ChatGPT changes its page, the extension warns in the page console (`[ChatGPT Read Aloud Controls] …`). For verbose logs run `localStorage['chatgpt-read-aloud-controls:debug'] = '1'` in the console and reload.
+If ChatGPT changes its page, the extension warns in the page console (`[ChatGPT Read Aloud Controls] …`). For verbose logs run `localStorage['chatgpt-read-aloud-controls:debug'] = '1'` in the console and reload. Follow along while a clip is still downloading is on by default; to turn it off (restoring the pre-1.8.0 behaviour) set `localStorage['chatgpt-read-aloud-controls:streamFollow'] = '0'` and reload. To verify the backup Read aloud button without waiting for a real outage, set `localStorage['chatgpt-read-aloud-controls:force-backup'] = '1'` and reload.
 
 ### Code Standards
 
