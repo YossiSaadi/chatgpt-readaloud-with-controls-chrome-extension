@@ -169,10 +169,6 @@
     "message": "Tilbake til lesingen",
     "description": "Player UI. English: Back to reading"
   },
-  "pReadAloud": {
-    "message": "Les høyt",
-    "description": "Player UI. English: Read aloud"
-  },
   "pFollowUnavailable": {
     "message": "Ikke tilgjengelig for dette svaret",
     "description": "Player UI. English: Not available for this reply"

@@ -169,10 +169,6 @@
     "message": "Späť k čítaniu",
     "description": "Player UI. English: Back to reading"
   },
-  "pReadAloud": {
-    "message": "Čítať nahlas",
-    "description": "Player UI. English: Read aloud"
-  },
   "pFollowUnavailable": {
     "message": "Pre túto odpoveď nie je k dispozícii",
     "description": "Player UI. English: Not available for this reply"

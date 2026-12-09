@@ -2078,68 +2078,9 @@ _FOLLOW_NOTYETLOADED = {
     "zh_TW": "該部分尚未載入",
 }
 
-# Accessible name of the backup "Read aloud" button the extension injects into a
-# reply's toolbar when ChatGPT's own Read aloud control is missing (1.8.0). The
-# wording matches each locale's extName/description so it reads as ChatGPT's own.
-_READ_ALOUD = {
-    "en": "Read aloud",
-    "am": "ጮክ ብሎ አንብብ",
-    "ar": "القراءة بصوت عالٍ",
-    "bg": "Четене на глас",
-    "bn": "জোরে পড়ুন",
-    "ca": "Llegeix en veu alta",
-    "cs": "Předčítat",
-    "da": "Læs højt",
-    "de": "Vorlesen",
-    "el": "Ανάγνωση φωναχτά",
-    "es": "Leer en voz alta",
-    "et": "Loe ette",
-    "fa": "خواندن با صدای بلند",
-    "fi": "Lue ääneen",
-    "fil": "Basahin nang malakas",
-    "fr": "Lire à voix haute",
-    "gu": "મોટેથી વાંચો",
-    "he": "הקראה בקול",
-    "hi": "ज़ोर से पढ़ें",
-    "hr": "Čitaj naglas",
-    "hu": "Felolvasás",
-    "id": "Bacakan",
-    "it": "Leggi ad alta voce",
-    "ja": "読み上げる",
-    "kn": "ಗಟ್ಟಿಯಾಗಿ ಓದು",
-    "ko": "소리 내어 읽기",
-    "lt": "Skaityti garsiai",
-    "lv": "Lasīt skaļi",
-    "ml": "ഉറക്കെ വായിക്കുക",
-    "mr": "मोठ्याने वाचा",
-    "ms": "Baca kuat",
-    "nl": "Voorlezen",
-    "no": "Les høyt",
-    "pl": "Czytaj na głos",
-    "pt_BR": "Ler em voz alta",
-    "pt_PT": "Ler em voz alta",
-    "ro": "Citește cu voce tare",
-    "ru": "Читать вслух",
-    "sk": "Čítať nahlas",
-    "sl": "Beri na glas",
-    "sr": "Читај наглас",
-    "sv": "Läs upp",
-    "sw": "Soma kwa sauti",
-    "ta": "சத்தமாகப் படி",
-    "te": "బిగ్గరగా చదువు",
-    "th": "อ่านออกเสียง",
-    "tr": "Sesli oku",
-    "uk": "Читати вголос",
-    "vi": "Đọc to",
-    "zh_CN": "朗读",
-    "zh_TW": "朗讀",
-}
-
 for _lang, _strings in PLAYER.items():
     # Platform-aware modifier: $1 is "Alt" or "Option", filled in at runtime (RT-80)
     _strings["pFollow"] = _strings["pFollow"].replace("Alt+", "$1+")
-    # Backup Read aloud button label, shown only during an outage of ChatGPT's own (1.8.0)
-    _strings["pReadAloud"] = _READ_ALOUD[_lang]
     # Autoplay wording replaces "continuous listening" (RT-95)
     _strings["pContinuousStopped"] = _CONTINUOUS_STOPPED[_lang]
     # New Follow-along state strings (RT-84) and coach mark (RT-72)
@@ -2163,4 +2104,3 @@ assert set(_FOLLOW_PAUSED) == set(PLAYER)
 assert set(_CONTINUOUS_STOPPED) == set(PLAYER)
 assert set(_FOLLOW_SYNCING) == set(PLAYER), sorted(set(_FOLLOW_SYNCING) ^ set(PLAYER))
 assert set(_FOLLOW_NOTYETLOADED) == set(PLAYER), sorted(set(_FOLLOW_NOTYETLOADED) ^ set(PLAYER))
-assert set(_READ_ALOUD) == set(PLAYER), sorted(set(_READ_ALOUD) ^ set(PLAYER))

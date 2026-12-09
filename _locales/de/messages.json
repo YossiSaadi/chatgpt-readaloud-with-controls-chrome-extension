@@ -169,10 +169,6 @@
     "message": "Zurück zum Lesen",
     "description": "Player UI. English: Back to reading"
   },
-  "pReadAloud": {
-    "message": "Vorlesen",
-    "description": "Player UI. English: Read aloud"
-  },
   "pFollowUnavailable": {
     "message": "Für diese Antwort nicht verfügbar",
     "description": "Player UI. English: Not available for this reply"

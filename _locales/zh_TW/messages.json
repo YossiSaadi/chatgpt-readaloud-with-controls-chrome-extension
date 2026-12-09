@@ -169,10 +169,6 @@
     "message": "回到朗讀位置",
     "description": "Player UI. English: Back to reading"
   },
-  "pReadAloud": {
-    "message": "朗讀",
-    "description": "Player UI. English: Read aloud"
-  },
   "pFollowUnavailable": {
     "message": "此回覆無法使用",
     "description": "Player UI. English: Not available for this reply"

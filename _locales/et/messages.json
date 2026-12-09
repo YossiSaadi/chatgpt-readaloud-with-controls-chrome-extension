@@ -169,10 +169,6 @@
     "message": "Tagasi lugemise juurde",
     "description": "Player UI. English: Back to reading"
   },
-  "pReadAloud": {
-    "message": "Loe ette",
-    "description": "Player UI. English: Read aloud"
-  },
   "pFollowUnavailable": {
     "message": "Selle vastuse puhul pole saadaval",
     "description": "Player UI. English: Not available for this reply"

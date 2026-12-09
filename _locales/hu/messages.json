@@ -169,10 +169,6 @@
     "message": "Vissza az olvasáshoz",
     "description": "Player UI. English: Back to reading"
   },
-  "pReadAloud": {
-    "message": "Felolvasás",
-    "description": "Player UI. English: Read aloud"
-  },
   "pFollowUnavailable": {
     "message": "Ehhez a válaszhoz nem érhető el",
     "description": "Player UI. English: Not available for this reply"

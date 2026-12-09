@@ -169,10 +169,6 @@
     "message": "Назад на читање",
     "description": "Player UI. English: Back to reading"
   },
-  "pReadAloud": {
-    "message": "Читај наглас",
-    "description": "Player UI. English: Read aloud"
-  },
   "pFollowUnavailable": {
     "message": "Није доступно за овај одговор",
     "description": "Player UI. English: Not available for this reply"

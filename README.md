@@ -31,7 +31,6 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 
 - **In-Page Audio Capture**: Observes the audio request ChatGPT's own page makes for read-aloud and plays it through the extension's player — no extra permissions needed
 - **No Double Audio**: ChatGPT's own playback ends immediately while the extension's player takes over
-- **Read aloud missing? The extension brings it back**: when ChatGPT drops its own Read aloud button (it has, for stretches), the extension adds its own to each reply and plays it through the same player, using your existing ChatGPT session — only on chatgpt.com, nothing stored or sent elsewhere
 - **Auto-Reset**: Completely resets player state when switching between different audio
 
 ### 🚀 **Smart Control Management**
@@ -157,7 +156,7 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 - Turn on the Autoplay switch in the player and it keeps reading: when a clip ends, the next reply on the page starts by itself
 - It also reads brand-new replies — send a prompt and, once ChatGPT finishes generating the reply (including the very first reply of a new chat), the extension starts reading it automatically (a new reply that arrives while a clip is still playing simply waits its turn, so your current audio is never cut off)
 - It reads a reply only when it actually saw ChatGPT generate it in the conversation you're in — so it never re-reads a reply that was already on the page, a reply that loads when you switch chats, or one you reach with the branch arrows
-- Clicks ChatGPT's own Read aloud (or, when it's missing, the extension's backup button) — never a Copy or feedback button — and works if Read aloud is under the "More actions" menu
+- Clicks ChatGPT's own Read aloud — never a Copy or feedback button — and works if Read aloud is under the "More actions" menu
 - Off by default; your choice is remembered
 
 ## 🔧 **Development**
@@ -209,7 +208,6 @@ Runs in the page's MAIN world at `document_start` and patches `window.fetch`. Wh
 - Waits for the real audio download to finish before handing ChatGPT's own code a ~0.2s silent clip, so native playback cleanup cannot cut off that download
 - Notifies the content script via `window.postMessage` (request started / completed / failed)
 - Keeps recent clips per message, up to 48 MB in total (least recently used go first). ChatGPT replays a message from memory without a new request — and the copy it keeps is the silent clip — so when ChatGPT starts playback right after a click in a message we hold, with no request sent, the interceptor replays the real clip. Detection is by behavior, not button labels, so it works in every UI language
-- **Backup Read aloud (1.8.0):** when ChatGPT's own Read aloud button is missing, the content script injects its own button and, on a click, posts `REQUEST_READ_ALOUD {messageId, conversationId}` to the interceptor (same-channel, id-validated, rate-limited). The interceptor then **originates** the request ChatGPT's own button would — a GET to the fixed `/backend-api/synthesize` path — through its own wrapped `fetch`, so the whole pipeline above runs unchanged. It reads the session token (`/api/auth/session`) and chosen voice (`/backend-api/settings/user`) for the request; the token is kept in the tab's memory only, never stored and never posted to the content script
 
 This replaced the old `<audio>`-element hijacking (ChatGPT's own audio element is detached from the page, so there is nothing to hijack) and the old `webRequest` background worker (the extension has no `webRequest` permission).
 
@@ -256,19 +254,19 @@ Wakes when a keyboard shortcut is pressed, or when the player asks which keys ar
 
 ### **How Does the Extension Capture the Audio? (No Extra Permissions)**
 
-The extension holds **no API permissions at all** — only host access to `chatgpt.com`. Audio is captured entirely inside the ChatGPT tab: a small script observes the request ChatGPT's own page makes to `https://chatgpt.com/backend-api/synthesize` (its read-aloud audio), buffers that audio locally, and plays it through the extension's player. ChatGPT's own playback is replaced with a fraction of a second of silence so you never hear two copies at once. When ChatGPT's own Read aloud button is missing, the same in-page script can **originate** that request itself — the identical `/backend-api/synthesize` request ChatGPT's own button makes, using your existing signed-in session, only to `chatgpt.com`.
+The extension holds **no API permissions at all** — only host access to `chatgpt.com`. Audio is captured entirely inside the ChatGPT tab: a small script observes the request ChatGPT's own page makes to `https://chatgpt.com/backend-api/synthesize` (its read-aloud audio), buffers that audio locally, and plays it through the extension's player. ChatGPT's own playback is replaced with a fraction of a second of silence so you never hear two copies at once.
 
 **What it does NOT do:**
 
 - ❌ **Does not store or send your conversations** — the audio of recent clips stays in the tab's memory (up to 48 MB) for replay and download, until you close or reload the tab; for seek by text it reads the text of the reply being played, in memory only
-- ❌ **Does not store, log, or transmit your session token** — when ChatGPT's own Read aloud is missing, the in-page script reads your ChatGPT session token to make the same read-aloud request ChatGPT would; it never sends it anywhere but `chatgpt.com`, the token is used in the tab's memory only, and it is never stored, logged, or handed to any other part of the extension or any other site
-- ❌ **Does not modify or intercept any other ChatGPT requests** (only requests whose path is exactly `/backend-api/synthesize`, plus — for the backup button — same-origin reads of your session (`/api/auth/session`) and chosen voice (`/backend-api/settings/user`))
+- ❌ **Does not access authentication tokens or login data**
+- ❌ **Does not modify or intercept any other ChatGPT requests** (only requests whose path is exactly `/backend-api/synthesize`, and only when they return audio)
 - ❌ **Does not send any data to external servers**
 - ❌ **Does not track or monitor your browsing**
 
 ### **Security Guarantees**
 
-- **No Data Collection**: Extension doesn't collect any personal data; it stores only six small, non-personal items — the player's on-screen position, the rating prompt's play counter, your speed/volume/mute/Autoplay/Follow along settings, whether the one-time Follow along tip has been shown, (while Autoplay is on) the wording of ChatGPT's own Read aloud button so Autoplay can find it on a new reply, and the wording of ChatGPT's own Read aloud toolbar button so the backup can appear at once if that button disappears — all in chatgpt.com's site storage in your browser (never leaves your browser)
+- **No Data Collection**: Extension doesn't collect any personal data; it stores only five small, non-personal items — the player's on-screen position, the rating prompt's play counter, your speed/volume/mute/Autoplay/Follow along settings, whether the one-time Follow along tip has been shown, and (while Autoplay is on) the wording of ChatGPT's own Read aloud button so Autoplay can find it on a new reply — all in chatgpt.com's site storage in your browser (never leaves your browser)
 - **Local Processing**: All audio capture and control happens locally in your browser tab
 - **Minimal Permissions**: No `webRequest`, no `storage`, no `tabs` — only chatgpt.com host access. The background worker only forwards keyboard shortcuts and reports which keys are assigned
 - **Open Source**: Code is fully auditable - you can verify exactly what it does
@@ -289,7 +287,7 @@ This extension requests host permission for `https://chatgpt.com/*` to enable it
 
 - ❌ **Does not store, collect or send your ChatGPT conversations** (it reads only the reply being played, in memory, for seek by text)
 - ❌ **Does not modify your messages or ChatGPT's responses**
-- ❌ **Does not store, log, or transmit your session token** (when ChatGPT's own Read aloud is missing it reads the token only to make ChatGPT's own read-aloud request, in the tab's memory only; it never sends it anywhere but `chatgpt.com`)
+- ❌ **Does not access authentication tokens or account information**
 - ❌ **Does not work on any other websites**
 - ❌ **Does not send any data to external servers**
 
@@ -333,8 +331,7 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 
 ### v1.8.0 (Latest)
 
-- **Read aloud missing? The extension brings it back** — when ChatGPT's own Read aloud button disappears (as it did on Dec 8, 2026), a Read aloud button appears on each reply, in your chosen voice.
-- Follow along now works while the audio is still downloading: the sentence being read is highlighted, the page auto-scrolls to keep it in view, Alt+click (Option+click on Mac) a sentence to play from there, and step by sentence — all before the whole clip has arrived.
+- **Follow along while streaming** — Follow along now works while the audio is still downloading: the sentence being read is highlighted, the page auto-scrolls to keep it in view, Alt+click (Option+click on Mac) a sentence to play from there, and step by sentence — all before the whole clip has arrived.
 - Autoplay also reads brand-new replies when ChatGPT finishes writing them, in page order (the next reply first), so a reply you just prompted starts on its own.
 - Works with ChatGPT's new reply layout.
 - +10 seconds now works while the clip is still downloading.
@@ -441,10 +438,10 @@ We welcome contributions!
 1. Bump `version` in both `manifest.json` and `package.json` (a test checks they match).
 2. Update the changelog here, "What's New" in `chrome-web-store-summary.md`, and the version in `privacy.md`.
 3. `pnpm test && pnpm type-check && pnpm lint && pnpm lane` (the lane needs Google Chrome; it checks the while-streaming pause analysis against a real AAC decode), then `pnpm build:zip` (strips the dev `key` from the manifest).
-4. After a smoke test in a fresh ChatGPT tab (Read aloud, replay, shortcuts, Autoplay, Autoplay reading a brand-new reply you just prompted, download, the streaming Follow along highlight while a clip is still downloading, auto-scroll with the "Back to reading" chip, the Follow along unavailable/loading states, sentence stepping with ⏮/⏭ and Shift+←/→, a narrow window / 200% zoom, Tab-to-unfold the mini player, and the backup Read aloud button — force it with `localStorage['chatgpt-read-aloud-controls:force-backup'] = '1'` and reload, and confirm it also appears on a simulated outage when ChatGPT's own Read aloud button is absent), upload the zip to the Chrome Web Store and Edge Add-ons.
+4. After a smoke test in a fresh ChatGPT tab (Read aloud, replay, shortcuts, Autoplay, Autoplay reading a brand-new reply you just prompted, download, the streaming Follow along highlight while a clip is still downloading, auto-scroll with the "Back to reading" chip, the Follow along unavailable/loading states, sentence stepping with ⏮/⏭ and Shift+←/→, a narrow window / 200% zoom, and Tab-to-unfold the mini player), upload the zip to the Chrome Web Store and Edge Add-ons.
 5. Tag the release commit: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 
-If ChatGPT changes its page, the extension warns in the page console (`[ChatGPT Read Aloud Controls] …`). For verbose logs run `localStorage['chatgpt-read-aloud-controls:debug'] = '1'` in the console and reload. Follow along while a clip is still downloading is on by default; to turn it off (restoring the pre-1.8.0 behaviour) set `localStorage['chatgpt-read-aloud-controls:streamFollow'] = '0'` and reload. To verify the backup Read aloud button without waiting for a real outage, set `localStorage['chatgpt-read-aloud-controls:force-backup'] = '1'` and reload.
+If ChatGPT changes its page, the extension warns in the page console (`[ChatGPT Read Aloud Controls] …`). For verbose logs run `localStorage['chatgpt-read-aloud-controls:debug'] = '1'` in the console and reload. Follow along while a clip is still downloading is on by default; to turn it off (restoring the pre-1.8.0 behaviour) set `localStorage['chatgpt-read-aloud-controls:streamFollow'] = '0'` and reload.
 
 ### Code Standards
 

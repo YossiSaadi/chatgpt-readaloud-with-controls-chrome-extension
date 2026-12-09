@@ -169,10 +169,6 @@
     "message": "読み上げ位置に戻る",
     "description": "Player UI. English: Back to reading"
   },
-  "pReadAloud": {
-    "message": "読み上げる",
-    "description": "Player UI. English: Read aloud"
-  },
   "pFollowUnavailable": {
     "message": "この回答では利用できません",
     "description": "Player UI. English: Not available for this reply"
