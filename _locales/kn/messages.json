@@ -169,6 +169,10 @@
     "message": "ಓದುವಿಕೆಗೆ ಹಿಂತಿರುಗಿ",
     "description": "Player UI. English: Back to reading"
   },
+  "pReadAloud": {
+    "message": "ಗಟ್ಟಿಯಾಗಿ ಓದು",
+    "description": "Player UI. English: Read aloud"
+  },
   "pFollowUnavailable": {
     "message": "ಈ ಪ್ರತ್ಯುತ್ತರಕ್ಕೆ ಲಭ್ಯವಿಲ್ಲ",
     "description": "Player UI. English: Not available for this reply"

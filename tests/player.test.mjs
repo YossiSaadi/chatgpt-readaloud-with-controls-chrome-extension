@@ -1389,7 +1389,7 @@ test('privacy.md names every localStorage key the extension writes', () => {
   for (const src of sources) {
     // const NAME = 'chatgpt-read-aloud-controls:...'
     const consts = {};
-    for (const m of src.matchAll(/const\s+([A-Z0-9_]+)\s*=\s*'(chatgpt-read-aloud-controls:[a-z]+)'/g)) consts[m[1]] = m[2];
+    for (const m of src.matchAll(/const\s+([A-Z0-9_]+)\s*=\s*'(chatgpt-read-aloud-controls:[a-zA-Z-]+)'/g)) consts[m[1]] = m[2];
     // every localStorage.setItem(<arg>, ...)
     for (const m of src.matchAll(/localStorage\.setItem\(\s*([A-Za-z0-9_]+|'[^']*')/g)) {
       const arg = m[1];
@@ -1632,8 +1632,15 @@ test('every player style rule is scoped to the player, so none reaches ChatGPT',
       }
       for (const selector of rule.selectorText.split(',')) {
         const sel = selector.trim();
-        // ::highlight() styles only our own named highlight
-        if (!sel.startsWith('#custom-chatgpt-audio-player') && !/^::highlight\(chatgpt-ra-(sentence|preview)\)$/.test(sel)) unscoped.push(sel);
+        // ::highlight() styles only our own named highlight; the backup Read
+        // aloud button (1.8.0) lives in ChatGPT's own toolbar, not the player,
+        // so its rules are deliberately unscoped but confined to our own class.
+        if (
+          !sel.startsWith('#custom-chatgpt-audio-player') &&
+          !/^::highlight\(chatgpt-ra-(sentence|preview)\)$/.test(sel) &&
+          !sel.startsWith('.ra-backup-read-aloud')
+        )
+          unscoped.push(sel);
       }
     }
   };
@@ -4079,4 +4086,359 @@ test('PAUSES_PARTIAL: provisional pauses are cleared when a new clip starts', as
   audio2.currentTime = 30;
   await app.command('rewind');
   assert.ok(Math.abs(audio2.currentTime - 18.55) < 0.01, 'the new clip accepts its own partials');
+});
+
+// ---- Backup Read aloud (1.8.0): a button we add when ChatGPT's own is gone --
+
+// A conversation URL whose id is id-shaped (so the backup path can synthesize).
+const CONV_URL = 'https://chatgpt.com/c/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+const CONV_ID = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+const BACKUP = '.ra-backup-read-aloud';
+const MID_A = '11111111-1111-1111-1111-111111111111';
+const MID_B = '22222222-2222-2222-2222-222222222222';
+// > BACKUP_CONFIRM_SCANS (3) * BACKUP_SCAN_MS (1000): long enough for the
+// native-absent debounce to confirm an outage and inject.
+const DEBOUNCE = 3300;
+// A returning user who has used ChatGPT's own Read aloud has this remembered —
+// positive evidence the native control is gone, so the backup shows even behind
+// an overflow ("More actions") menu.
+const SIG_ON = { 'chatgpt-read-aloud-controls:readaloud': JSON.stringify({ label: 'Read aloud' }) };
+
+// A reply in ChatGPT's real shape: the message-id holder and the action toolbar
+// are SIBLING branches under a shared ancestor (the toolbar is NOT inside the
+// holder), and only assistant turns carry a holder. The reply body (markdown)
+// may itself contain buttons (e.g. a code block's "Copy code"), which must never
+// be mistaken for the toolbar.
+function realReply(app, id, { native = false, overflow = false, bodyHtml = '<p>Plain prose.</p>', role = '', tb, clicks = [] } = {}) {
+  const doc = app.window.document;
+  const article = doc.createElement('article');
+  article.className = 'turn';
+  const nativeBtn = native ? '<button class="native-ra" aria-label="Read aloud"></button>' : '';
+  const overflowBtn = overflow ? '<button aria-label="More actions" aria-haspopup="menu"></button>' : '';
+  const toolbarHtml =
+    tb ?? `<button aria-label="Copy"></button><button aria-label="Good response"></button>${nativeBtn}${overflowBtn}`;
+  const roleAttr = role ? ` data-message-author-role="${role}"` : '';
+  article.innerHTML =
+    `<div class="col"><div class="wrap"><div class="holder" data-message-id="${id}"${roleAttr}>` +
+    `<div class="markdown">${bodyHtml}</div></div></div>` +
+    `<div class="toolbar">${toolbarHtml}</div></div>`;
+  doc.body.insertBefore(article, app.player());
+  const toolbar = article.querySelector('.toolbar');
+  if (native) toolbar.querySelector('.native-ra').addEventListener('click', () => clicks.push('native:' + id));
+  return { article, holder: article.querySelector('.holder'), toolbar, clicks };
+}
+
+// Open a reply's own ⋯ menu: mark its "More actions" trigger expanded and tie it
+// (aria-controls) to a menu panel with the given item labels. This is the ONLY
+// menu the backup learns from (N2) — an unrelated menu must never be read.
+function openReplyMenu(app, article, items) {
+  const d = app.window.document;
+  const trigger = [...article.querySelectorAll('button')].find((b) => b.getAttribute('aria-haspopup') === 'menu');
+  trigger.setAttribute('aria-expanded', 'true');
+  trigger.setAttribute('aria-controls', 'ra-test-menu');
+  const panel = d.createElement('div');
+  panel.id = 'ra-test-menu';
+  panel.setAttribute('role', 'menu');
+  panel.innerHTML = items.map((l) => `<div role="menuitem" aria-label="${l}"></div>`).join('');
+  d.body.append(panel);
+  return panel;
+}
+
+// A user turn: a toolbar, but NO message-id holder (only assistant turns carry one).
+function addUserTurn(app) {
+  const doc = app.window.document;
+  const article = doc.createElement('article');
+  article.innerHTML = '<div class="toolbar"><button aria-label="Copy"></button><button aria-label="Edit"></button></div>';
+  doc.body.insertBefore(article, app.player());
+  return article;
+}
+
+test("backup Read aloud: appears on a real-shaped reply once ChatGPT's own is confirmed missing", async (t) => {
+  const app = await loadPlayer({ url: CONV_URL });
+  t.after(app.close);
+  const reply = realReply(app, MID_A); // prose reply, toolbar is a sibling of the holder
+  await tick(DEBOUNCE);
+  const button = app.$(BACKUP);
+  assert.ok(button, 'a backup button was injected after the debounce');
+  assert.equal(button.getAttribute('aria-label'), 'Read aloud');
+  assert.equal(button.closest('.toolbar'), reply.toolbar, 'injected into the reply toolbar, not the body');
+});
+
+test('backup Read aloud: not shown before the native-absent debounce confirms', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL });
+  t.after(app.close);
+  realReply(app, MID_A);
+  await tick(1100); // only ~1 further scan: not yet confirmed
+  assert.equal(app.$(BACKUP), null, 'no flash before the outage is confirmed');
+});
+
+test("backup Read aloud: never appears while ChatGPT still shows its own", async (t) => {
+  const app = await loadPlayer({ url: CONV_URL });
+  t.after(app.close);
+  // No overflow menu, so recognising the native control is the ONLY thing that
+  // keeps the backup away (isolates native detection).
+  realReply(app, MID_A, { native: true });
+  await tick(DEBOUNCE);
+  assert.equal(app.$(BACKUP), null, 'no backup while the native control is present');
+});
+
+test('backup Read aloud: the code block\'s own buttons are never mistaken for the toolbar', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL });
+  t.after(app.close);
+  // The body holds MORE buttons than the toolbar (three "Copy code" buttons),
+  // so if body buttons were not excluded they would look like the densest
+  // "toolbar" and the backup would land inside the code block (B1).
+  const reply = realReply(app, MID_A, {
+    bodyHtml:
+      '<p>x</p><pre class="cb"><button aria-label="Copy">Copy code</button>' +
+      '<button aria-label="Edit">Edit</button><button aria-label="Copy">Copy</button></pre><p>y</p>',
+  });
+  await tick(DEBOUNCE);
+  const button = app.$(BACKUP);
+  assert.ok(button, 'injected');
+  assert.equal(button.closest('pre'), null, 'not inside the code block');
+  assert.equal(button.closest('.toolbar'), reply.toolbar, 'in the reply toolbar');
+});
+
+test("backup Read aloud: removed once ChatGPT's own returns", async (t) => {
+  const app = await loadPlayer({ url: CONV_URL });
+  t.after(app.close);
+  const reply = realReply(app, MID_A);
+  await tick(DEBOUNCE);
+  assert.ok(app.$(BACKUP), 'shown during the outage');
+  const native = app.window.document.createElement('button');
+  native.setAttribute('aria-label', 'Read aloud');
+  reply.toolbar.append(native); // ChatGPT's own comes back
+  await tick(1100);
+  assert.equal(app.$(BACKUP), null, 'ours is removed when the native control returns');
+});
+
+test('backup Read aloud: not added while ChatGPT is generating (2026-12 composer Stop)', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL });
+  t.after(app.close);
+  realReply(app, MID_A);
+  const stop = addComposerStop(app); // the new layout's plain "Stop" button
+  await tick(DEBOUNCE);
+  assert.equal(app.$(BACKUP), null, 'no backup while generating');
+  stop.remove();
+  await tick(1100);
+  assert.ok(app.$(BACKUP), 'added once generation finishes');
+});
+
+test('backup Read aloud: never added to a user turn (no message-id holder)', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL });
+  t.after(app.close);
+  addUserTurn(app);
+  await tick(DEBOUNCE);
+  assert.equal(app.$(BACKUP), null, 'a user turn carries no holder, so no Read aloud');
+});
+
+test('backup Read aloud: not added without a conversation id, nor on a /share page', async () => {
+  // The second URL contains a "/c/<uuid>" segment but is a /share page, so the
+  // /share guard (not just the absence of /c/) is what prevents synthesis (L4/S9).
+  for (const url of ['https://chatgpt.com/', 'https://chatgpt.com/share/e/c/aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee']) {
+    const app = await loadPlayer({ url });
+    realReply(app, MID_A);
+    await tick(DEBOUNCE);
+    assert.equal(app.$(BACKUP), null, `no synthesis possible at ${url}`);
+    app.close();
+  }
+});
+
+test('backup Read aloud: an overflow menu with unknown contents and no outage evidence suppresses the backup', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL });
+  t.after(app.close);
+  realReply(app, MID_A, { overflow: true }); // Copy + feedback + "More actions"; no signature
+  await tick(DEBOUNCE);
+  assert.equal(app.$(BACKUP), null, 'native may live in the ⋯ menu, so default to no backup');
+});
+
+test('backup Read aloud: an overflow menu is overridden by a remembered toolbar-button signature', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL, storage: SIG_ON });
+  t.after(app.close);
+  realReply(app, MID_A, { overflow: true });
+  await tick(DEBOUNCE);
+  assert.ok(app.$(BACKUP), 'a returning user who used ChatGPT Read aloud before the outage sees the backup');
+});
+
+test("backup Read aloud: a reply ⋯ menu that still contains Read aloud suppresses the backup (learned, overrides a signature)", async (t) => {
+  // Signature on (would override the overflow guard and inject), but the reply's
+  // own ⋯ menu shows Read aloud → native lives there → suppress anyway.
+  const app = await loadPlayer({ url: CONV_URL, storage: SIG_ON });
+  t.after(app.close);
+  const article = realReply(app, MID_A, { overflow: true }).article;
+  openReplyMenu(app, article, ['Read aloud', 'Branch']);
+  await tick(DEBOUNCE);
+  assert.equal(app.$(BACKUP), null, 'native lives in the reply menu, so no backup');
+});
+
+test('backup Read aloud: a reply ⋯ menu that lacks Read aloud confirms the outage behind an overflow menu', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL });
+  t.after(app.close);
+  const article = realReply(app, MID_A, { overflow: true }).article; // overflow present, no signature
+  openReplyMenu(app, article, ['Retry', 'Branch']);
+  await tick(DEBOUNCE);
+  assert.ok(app.$(BACKUP), 'the reply menu lacked Read aloud, so the backup shows despite the overflow menu');
+});
+
+test('backup Read aloud: an UNRELATED open menu (profile / model picker) is never learned from', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL });
+  t.after(app.close);
+  realReply(app, MID_A, { overflow: true }); // overflow, no signature → suppressed
+  // A menu NOT tied to the reply's toolbar trigger (no aria-controls link).
+  const menu = app.window.document.createElement('div');
+  menu.setAttribute('role', 'menu');
+  menu.innerHTML = '<div role="menuitem" aria-label="Settings"></div><div role="menuitem" aria-label="Log out"></div>';
+  app.window.document.body.append(menu);
+  await tick(DEBOUNCE);
+  assert.equal(app.$(BACKUP), null, 'an unrelated menu does not confirm an outage');
+});
+
+test('backup Read aloud: the force flag shows it even when native exists (debug/live verification)', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL, storage: { 'chatgpt-read-aloud-controls:force-backup': '1' } });
+  t.after(app.close);
+  realReply(app, MID_A, { native: true, overflow: true });
+  await tick(DEBOUNCE);
+  assert.ok(app.$(BACKUP), 'force flag injects regardless of native/overflow');
+});
+
+test('backup Read aloud: clicking posts REQUEST_READ_ALOUD with ids resolved live at click time', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL });
+  t.after(app.close);
+  const reply = realReply(app, MID_A);
+  await tick(DEBOUNCE);
+  // ChatGPT remounts the reply with a different id before the click (RT-73/S6).
+  reply.holder.setAttribute('data-message-id', MID_B);
+  app.$(BACKUP).click();
+  const request = app.posted.find((m) => m.type === 'REQUEST_READ_ALOUD');
+  assert.ok(request, 'posted a REQUEST_READ_ALOUD');
+  assert.equal(request.source, SOURCE);
+  assert.equal(request.messageId, MID_B, 'the id is resolved from the current DOM, not stored at injection');
+  assert.equal(request.conversationId, CONV_ID);
+});
+
+test('backup Read aloud: the clip it starts binds and plays like any other', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL });
+  t.after(app.close);
+  realReply(app, MID_A);
+  await tick(DEBOUNCE);
+  app.$(BACKUP).click(); // the content script records this as the click source
+  const audio = await app.loadClip('ra-1', { duration: 30 }, { fromClick: true });
+  assert.ok(!app.player().classList.contains('disabled'), 'the player is bound');
+  assert.equal(app.$('.total-time').textContent, '0:30');
+  await app.send('PAUSES', 'ra-1', { pauses: [] });
+  assert.ok(!audio.paused, 'playing');
+});
+
+test('backup Read aloud: Autoplay binds to a backup click even when the request is delayed, then reads the next reply', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL });
+  t.after(app.close);
+  realReply(app, MID_A);
+  await tick(DEBOUNCE);
+  app.$(BACKUP).click();
+  // The interceptor's INTERCEPTED arrives well after the click (it first fetched
+  // the session token) — past the ordinary click-to-request window (M3).
+  await tick(1600);
+  const audio = await app.loadClip('ra-1', { duration: 30 }, { fromClick: true });
+  app.$('.continuous-button').click(); // Autoplay on; the backup click still bound as the source
+  await end(app, audio);
+  await tick(1100); // no next reply yet: the player closes, the watch is idle
+  app.posted.length = 0;
+  // ChatGPT generates a brand-new reply (still no native control).
+  const stop = addComposerStop(app);
+  const b = realReply(app, MID_B);
+  for (let i = 0; i < 4; i++) {
+    b.holder.querySelector('.markdown').appendChild(app.window.document.createTextNode('tok '));
+    await tick(100);
+  }
+  stop.remove();
+  await tick(DEBOUNCE); // the thread settles and the new reply's backup is injected; Autoplay reads it
+  const request = app.posted.find((m) => m.type === 'REQUEST_READ_ALOUD' && m.messageId === MID_B);
+  assert.ok(request, "Autoplay drove the new reply's backup button");
+  assert.equal(request.conversationId, CONV_ID);
+});
+
+test('backup Read aloud: Autoplay reads a new reply that finishes while the tab is hidden (N1)', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL, storage: { ...SIG_ON, 'chatgpt-read-aloud-controls:prefs': JSON.stringify({ continuous: true }) } });
+  t.after(app.close);
+  realReply(app, MID_A);
+  await tick(DEBOUNCE);
+  app.$(BACKUP).click();
+  const audio = await app.loadClip('ra-1', { duration: 30 }, { fromClick: true });
+  await end(app, audio);
+  await tick(1100);
+  app.posted.length = 0;
+  // The tab goes to the background, then ChatGPT finishes a brand-new reply.
+  Object.defineProperty(app.window.document, 'hidden', { configurable: true, get: () => true });
+  const stop = addComposerStop(app);
+  const b = realReply(app, MID_B);
+  for (let i = 0; i < 4; i++) {
+    b.holder.querySelector('.markdown').appendChild(app.window.document.createTextNode('tok '));
+    await tick(100);
+  }
+  stop.remove();
+  await tick(1500); // the settle scan runs even while hidden (Autoplay path), injects + reads
+  assert.ok(
+    app.posted.some((m) => m.type === 'REQUEST_READ_ALOUD' && m.messageId === MID_B),
+    'the hidden tab still read the new reply via the backup',
+  );
+});
+
+test('backup Read aloud: inserts between tooltip <span> wrappers, not inside one (N3)', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL, storage: SIG_ON });
+  t.after(app.close);
+  // Each toolbar button wrapped in its own span (ChatGPT's tooltip wrappers).
+  const tb =
+    '<span><button aria-label="Copy"></button></span><span><button aria-label="Share"></button></span>' +
+    '<span><button aria-label="More actions" aria-haspopup="menu"></button></span>';
+  const reply = realReply(app, MID_A, { tb });
+  await tick(DEBOUNCE);
+  const button = app.$(BACKUP);
+  assert.ok(button, 'injected despite the per-button span wrappers');
+  assert.equal(button.closest('span'), null, 'not trapped inside a tooltip span');
+  assert.equal(button.closest('.toolbar'), reply.toolbar, 'a direct child of the toolbar');
+});
+
+test('backup Read aloud: a composer button whose test id contains "voice" is not mistaken for native', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL, storage: SIG_ON });
+  t.after(app.close);
+  const d = app.window.document;
+  const form = d.createElement('form');
+  form.innerHTML = '<div role="textbox" contenteditable="true"></div><button aria-label="Start voice mode" data-testid="composer-voice-mode-button"></button>';
+  d.body.append(form);
+  realReply(app, MID_A);
+  await tick(DEBOUNCE);
+  assert.ok(app.$(BACKUP), 'the composer voice button is not a reply Read aloud, so the outage still shows the backup');
+});
+
+test('backup Read aloud: a remembered native-toolbar marker lets a returning user see it at once behind an overflow menu', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL, storage: { 'chatgpt-read-aloud-controls:nativeToolbar': '1' } });
+  t.after(app.close);
+  realReply(app, MID_A, { overflow: true }); // overflow, no signature — but the marker is set
+  await tick(DEBOUNCE);
+  assert.ok(app.$(BACKUP), 'the marker is positive outage evidence, so the backup shows despite the overflow menu');
+});
+
+test('backup Read aloud: seeing native as a reply toolbar button persists the native-toolbar marker', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL });
+  t.after(app.close);
+  const reply = realReply(app, MID_A, { native: true });
+  await tick(1100);
+  assert.equal(app.window.localStorage.getItem('chatgpt-read-aloud-controls:nativeToolbar'), '1', 'marker persisted');
+  // Now ChatGPT drops its Read aloud (outage) — the backup appears at once.
+  reply.toolbar.querySelector('.native-ra').remove();
+  await tick(DEBOUNCE);
+  assert.ok(app.$(BACKUP), 'after the marker, the outage shows the backup');
+});
+
+test('backup Read aloud: older layout — a user turn with a role attribute is skipped, the assistant turn is not', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL, storage: SIG_ON });
+  t.after(app.close);
+  realReply(app, '33333333-3333-3333-3333-333333333333', { role: 'user' });
+  realReply(app, MID_A, { role: 'assistant' });
+  await tick(DEBOUNCE);
+  const backups = [...app.window.document.querySelectorAll(BACKUP)];
+  assert.equal(backups.length, 1, 'exactly one backup');
+  const role = backups[0].closest('article').querySelector('.holder').getAttribute('data-message-author-role');
+  assert.equal(role, 'assistant', 'and it is on the assistant turn');
 });

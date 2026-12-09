@@ -169,6 +169,10 @@
     "message": "Okumaya dön",
     "description": "Player UI. English: Back to reading"
   },
+  "pReadAloud": {
+    "message": "Sesli oku",
+    "description": "Player UI. English: Read aloud"
+  },
   "pFollowUnavailable": {
     "message": "Bu yanıt için kullanılamıyor",
     "description": "Player UI. English: Not available for this reply"

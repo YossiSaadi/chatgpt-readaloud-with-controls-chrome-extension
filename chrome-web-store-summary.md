@@ -60,6 +60,7 @@ ChatGPT on the web only gives you Play and Stop for Read Aloud. This extension a
 - Keyboard shortcuts that work from any tab: rewind 10s Alt+Shift+J, play/pause Alt+Shift+K, forward 10s Alt+Shift+L (Ctrl instead of Alt on Mac)
 - Media keys and headset buttons control the player
 - Instant replay of messages you've already played, no page refresh needed
+- Read aloud missing? The extension brings it back: when ChatGPT drops its own Read aloud button, the extension adds its own and plays it through the same player, using your existing ChatGPT session (only on chatgpt.com, nothing stored or sent elsewhere)
 - A sleek player that folds to a mini player when idle, and remembers where you put it
 - Alt+click (Option+click on Mac) a sentence in the reply to play from there, with the current sentence highlighted and the page scrolling to follow it; step by sentence with the media keys or Shift+←/→ (prose and lists; not code, tables, math, or mostly numbers and links)
 - In your browser's language (52 languages), on light and dark themes

@@ -169,6 +169,10 @@
     "message": "กลับไปที่การอ่าน",
     "description": "Player UI. English: Back to reading"
   },
+  "pReadAloud": {
+    "message": "อ่านออกเสียง",
+    "description": "Player UI. English: Read aloud"
+  },
   "pFollowUnavailable": {
     "message": "ไม่พร้อมใช้งานสำหรับคำตอบนี้",
     "description": "Player UI. English: Not available for this reply"
