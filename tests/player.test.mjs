@@ -4272,13 +4272,27 @@ test("backup Read aloud: a reply ⋯ menu that still contains Read aloud suppres
   assert.equal(app.$(BACKUP), null, 'native lives in the reply menu, so no backup');
 });
 
-test('backup Read aloud: a reply ⋯ menu that lacks Read aloud confirms the outage behind an overflow menu', async (t) => {
-  const app = await loadPlayer({ url: CONV_URL });
+test('backup Read aloud: a reply ⋯ menu that lacks Read aloud confirms the outage once a known native label is also gone', async (t) => {
+  // 1.8.0: the menu-learned 'absent' state no longer confirms an outage on its
+  // own — with a native toolbar button in a language we don't recognise, the
+  // menu lacking Read aloud is consistent with native still being visible, so
+  // injecting would duplicate it (P1). It only confirms once we also know a real
+  // native label (here the click signature's) and it is on no toolbar now.
+  const app = await loadPlayer({ url: CONV_URL, storage: SIG_ON });
   t.after(app.close);
-  const article = realReply(app, MID_A, { overflow: true }).article; // overflow present, no signature
+  const article = realReply(app, MID_A, { overflow: true }).article;
   openReplyMenu(app, article, ['Retry', 'Branch']);
   await tick(DEBOUNCE);
-  assert.ok(app.$(BACKUP), 'the reply menu lacked Read aloud, so the backup shows despite the overflow menu');
+  assert.ok(app.$(BACKUP), 'the known native label is gone and the reply menu lacked Read aloud, so the backup shows');
+});
+
+test('backup Read aloud: a reply ⋯ menu that lacks Read aloud no longer confirms an outage on its own (no known native label)', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL }); // no signature, no marker
+  t.after(app.close);
+  const article = realReply(app, MID_A, { overflow: true }).article;
+  openReplyMenu(app, article, ['Retry', 'Branch']);
+  await tick(DEBOUNCE);
+  assert.equal(app.$(BACKUP), null, 'without a known native label, a present native button could be unrecognised — no backup');
 });
 
 test('backup Read aloud: an UNRELATED open menu (profile / model picker) is never learned from', async (t) => {
@@ -4411,24 +4425,90 @@ test('backup Read aloud: a composer button whose test id contains "voice" is not
   assert.ok(app.$(BACKUP), 'the composer voice button is not a reply Read aloud, so the outage still shows the backup');
 });
 
-test('backup Read aloud: a remembered native-toolbar marker lets a returning user see it at once behind an overflow menu', async (t) => {
-  const app = await loadPlayer({ url: CONV_URL, storage: { 'chatgpt-read-aloud-controls:nativeToolbar': '1' } });
+test('backup Read aloud: a remembered native-toolbar LABEL lets a returning user see it at once behind an overflow menu', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL, storage: { 'chatgpt-read-aloud-controls:nativeToolbar': 'Read aloud' } });
   t.after(app.close);
-  realReply(app, MID_A, { overflow: true }); // overflow, no signature — but the marker is set
+  realReply(app, MID_A, { overflow: true }); // overflow, no signature — but the label marker is set
   await tick(DEBOUNCE);
-  assert.ok(app.$(BACKUP), 'the marker is positive outage evidence, so the backup shows despite the overflow menu');
+  assert.ok(app.$(BACKUP), 'the remembered label is gone from the toolbar, so the backup shows despite the overflow menu');
 });
 
-test('backup Read aloud: seeing native as a reply toolbar button persists the native-toolbar marker', async (t) => {
-  const app = await loadPlayer({ url: CONV_URL });
+test('backup Read aloud: a legacy marker value of "1" (no label) does NOT confirm an outage on its own', async (t) => {
+  // Migrated behaviour: a pre-1.8.0 '1' marker still means "seen" but yields no
+  // label, so behind an overflow menu it can no longer inject by itself (that
+  // could duplicate an unrecognised native button, P1). It upgrades to the real
+  // label the next time native is seen (see the persist test below).
+  const app = await loadPlayer({ url: CONV_URL, storage: { 'chatgpt-read-aloud-controls:nativeToolbar': '1' } });
+  t.after(app.close);
+  realReply(app, MID_A, { overflow: true });
+  await tick(DEBOUNCE);
+  assert.equal(app.$(BACKUP), null, 'a legacy "1" marker is not enough behind an overflow menu');
+});
+
+test('backup Read aloud: seeing native as a reply toolbar button persists its LABEL (and upgrades a legacy "1")', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL, storage: { 'chatgpt-read-aloud-controls:nativeToolbar': '1' } });
   t.after(app.close);
   const reply = realReply(app, MID_A, { native: true });
   await tick(1100);
-  assert.equal(app.window.localStorage.getItem('chatgpt-read-aloud-controls:nativeToolbar'), '1', 'marker persisted');
+  assert.equal(
+    app.window.localStorage.getItem('chatgpt-read-aloud-controls:nativeToolbar'),
+    'Read aloud',
+    'the legacy "1" marker is upgraded to the native label we saw',
+  );
   // Now ChatGPT drops its Read aloud (outage) — the backup appears at once.
   reply.toolbar.querySelector('.native-ra').remove();
   await tick(DEBOUNCE);
-  assert.ok(app.$(BACKUP), 'after the marker, the outage shows the backup');
+  assert.ok(app.$(BACKUP), 'after the label marker, the outage shows the backup');
+});
+
+// A reply whose native Read aloud button carries a label our catalogue doesn't
+// know (e.g. ChatGPT in a language we don't ship, or a UI-language mismatch).
+// Copy/feedback and an overflow menu round out a realistic toolbar.
+const FOREIGN = 'הקראה';
+function foreignNativeReply(app, id) {
+  const tb =
+    '<button aria-label="Copy"></button><button aria-label="Good"></button>' +
+    `<button class="native-ra" aria-label="${FOREIGN}"></button>` +
+    '<button aria-label="More actions" aria-haspopup="menu"></button>';
+  return realReply(app, id, { tb });
+}
+
+test('backup Read aloud: P1 case A — a native button in an unknown language + a legacy "1" marker does NOT get a duplicate', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL, storage: { 'chatgpt-read-aloud-controls:nativeToolbar': '1' } });
+  t.after(app.close);
+  foreignNativeReply(app, MID_A);
+  await tick(DEBOUNCE);
+  assert.equal(app.$(BACKUP), null, 'native is present (unknown label) and "1" carries no label, so no duplicate');
+});
+
+test('backup Read aloud: P1 case B — a native button in an unknown language + an opened reply menu lacking Read aloud does NOT get a duplicate', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL });
+  t.after(app.close);
+  const article = foreignNativeReply(app, MID_A).article;
+  openReplyMenu(app, article, ['Branch in new chat', 'Report']); // no Read aloud item
+  await tick(DEBOUNCE);
+  assert.equal(app.$(BACKUP), null, 'the present (unrecognised) native button could be ChatGPT’s own, so no duplicate');
+});
+
+test('backup Read aloud: P1 case C — a native button in an unknown language with no marker and no menu does NOT get a duplicate', async (t) => {
+  const app = await loadPlayer({ url: CONV_URL });
+  t.after(app.close);
+  foreignNativeReply(app, MID_A);
+  await tick(DEBOUNCE);
+  assert.equal(app.$(BACKUP), null, 'no positive evidence of an outage, so no duplicate beside the unrecognised native');
+});
+
+test('backup Read aloud: a persisted LABEL recognises native in an unknown language (no duplicate), and confirms its outage when gone', async (t) => {
+  // First visit in that language persisted the label; on return it is recognised.
+  const app = await loadPlayer({ url: CONV_URL, storage: { 'chatgpt-read-aloud-controls:nativeToolbar': FOREIGN } });
+  t.after(app.close);
+  const reply = foreignNativeReply(app, MID_A);
+  await tick(DEBOUNCE);
+  assert.equal(app.$(BACKUP), null, 'the persisted label recognises the native control, so no duplicate');
+  // Now ChatGPT drops it (real outage): the label is gone from the toolbar.
+  reply.toolbar.querySelector('.native-ra').remove();
+  await tick(DEBOUNCE);
+  assert.ok(app.$(BACKUP), 'with the known label now gone, the outage shows the backup');
 });
 
 test('backup Read aloud: older layout — a user turn with a role attribute is skipped, the assistant turn is not', async (t) => {

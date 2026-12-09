@@ -75,7 +75,7 @@ ChatGPT on the web only gives you Play and Stop for Read Aloud. This extension a
 
 How it works: open ChatGPT, click Read Aloud on any message, and the player appears. No setup.
 
-Privacy first: no data collection, no analytics, everything runs locally in your browser. The only permission is access to chatgpt.com. Open source on GitHub (MIT).
+Privacy first: nothing is collected by or sent to the developer; everything stays in your browser. No analytics, everything runs locally. The only permission is access to chatgpt.com. Open source on GitHub (MIT).
 
 Not affiliated with or endorsed by OpenAI.
 
