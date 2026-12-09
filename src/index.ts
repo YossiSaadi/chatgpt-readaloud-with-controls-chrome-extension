@@ -187,6 +187,16 @@ const MESSAGE_ID_SELECTOR = MESSAGE_ID_ATTRS.map((attr) => `[${attr}]`).join(','
 const MESSAGE_ID_SEARCH_DEPTH = 4;
 const UNSPOKEN = '.katex-mathml, button, svg, .sr-only, [aria-hidden="true"]';
 
+// ChatGPT's Stop control, layer 1: the stable, language-independent markup it
+// has long used for the stop-generation button. Matched exactly.
+const STOP_CONTROL_SELECTOR =
+  '[data-testid="stop-button"], button[aria-label="Stop generating"], button[aria-label="Stop streaming"]';
+// Layer 2 (the 2026-12 layout): the control loses its data-testid and becomes a
+// plain composer button whose aria-label is just "Stop" (localized). These are
+// compared trimmed and case-insensitively, and only against buttons inside the
+// composer, so a bare "Stop" can never match a stray page button.
+const COMPOSER_STOP_LABELS = new Set(['stop', 'stop generating', 'stop streaming']);
+
 // The message-id attribute and value a reply holder carries, used to re-find
 // that reply after ChatGPT remounts the node (RT-73)
 interface MessageId {
@@ -1765,11 +1775,7 @@ class ChatGPTReadAloudController {
         if (target?.closest?.('#custom-chatgpt-audio-player')) return;
         // The user pressed ChatGPT's own Stop: mark the current generation cycle
         // user-stopped, so the partial reply it leaves is never auto-read (A8).
-        if (
-          target?.closest?.(
-            '[data-testid="stop-button"], button[aria-label="Stop generating"], button[aria-label="Stop streaming"]',
-          )
-        ) {
+        if (target?.closest?.(STOP_CONTROL_SELECTOR)) {
           this.userStopped = true;
           // The partial reply being stopped is among the ids on the page now; a
           // reply regenerated after this click is not, so it is still read.
@@ -2113,10 +2119,41 @@ class ChatGPTReadAloudController {
   }
 
   // ChatGPT is generating somewhere on the page (its Stop control is present).
+  // The one shared signal for both the Autoplay new-reply watch and auto-scroll,
+  // so both react the same way. Two layers, most specific first; both fail safe.
   private chatGptGenerating(): boolean {
-    return !!document.querySelector(
-      '[data-testid="stop-button"], button[aria-label="Stop generating"], button[aria-label="Stop streaming"]',
-    );
+    // Layer 1: the stable, language-independent selectors.
+    if (document.querySelector(STOP_CONTROL_SELECTOR)) return true;
+    // Layer 2: the 2026-12 layout's plain composer Stop button (no data-testid).
+    return this.composerStopPresent();
+  }
+
+  // ChatGPT's composer: the form (or nearest container) holding the prompt
+  // textbox. Its current markup uses #prompt-textarea (a contenteditable); fall
+  // back to any form-level editable so a later id change still resolves.
+  private composerOf(): Element | null {
+    const editable =
+      document.querySelector('#prompt-textarea') ??
+      document.querySelector('form textarea, form [contenteditable]:not([contenteditable="false"])');
+    return editable ? (editable.closest('form') ?? editable.parentElement) : null;
+  }
+
+  // A Stop control sitting in the composer: the composer's primary action button
+  // during generation. The structural guard — inside the composer, never inside
+  // our own player — keeps a bare "Stop" from matching an unrelated page button
+  // (and our player's "Close player and stop playback" is both outside the
+  // composer and not an exact "Stop"); the square-stop glyph makes it
+  // language-robust where the label is localized. Fail safe: no composer, no match.
+  private composerStopPresent(): boolean {
+    const composer = this.composerOf();
+    if (!composer) return false;
+    for (const button of composer.querySelectorAll('button')) {
+      if (button.closest('#custom-chatgpt-audio-player')) continue; // never our own
+      const label = button.getAttribute('aria-label')?.trim().toLowerCase();
+      if (label && COMPOSER_STOP_LABELS.has(label)) return true;
+      if (button.querySelector('svg rect')) return true; // the square stop glyph
+    }
+    return false;
   }
 
   // The Read aloud button for this message id, found by the remembered label and
