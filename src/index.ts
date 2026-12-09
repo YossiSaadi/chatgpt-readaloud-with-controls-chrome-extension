@@ -84,17 +84,6 @@ function isEditableTarget(node: EventTarget | null): boolean {
   );
 }
 
-// A mutation that only adds or removes our own backup Read aloud buttons: our
-// upkeep, not conversation activity, so the new-reply watch ignores it (its own
-// injections must not keep resetting Autoplay's "thread settled" timer).
-function isOwnBackupRecord(record: MutationRecord): boolean {
-  if (record.type !== 'childList') return false;
-  const onlyBackup = (nodes: NodeList): boolean =>
-    [...nodes].every((node) => (node as Element).classList?.contains?.(BACKUP_BUTTON_CLASS));
-  const touched = record.addedNodes.length + record.removedNodes.length;
-  return touched > 0 && onlyBackup(record.addedNodes) && onlyBackup(record.removedNodes);
-}
-
 // Circumference of the play button's progress ring (r = 20)
 const RING_LENGTH = 2 * Math.PI * 20;
 // Idle this long (no pointer over it, no keyboard focus in it) and the
@@ -880,21 +869,6 @@ function replyForButton(button: Element): Element | null {
   return null;
 }
 
-// The lowest element that contains all of `nodes` — the toolbar container even
-// when each action button is wrapped in its own tooltip span (1.8.0 backup, N3).
-function lowestCommonAncestor(nodes: Element[]): Element | null {
-  if (!nodes.length) return null;
-  let ancestor: Element | null = nodes[0];
-  for (let i = 1; i < nodes.length && ancestor; i++) {
-    const chain = new Set<Element>();
-    for (let n: Element | null = ancestor; n; n = n.parentElement) chain.add(n);
-    let m: Element | null = nodes[i];
-    while (m && !chain.has(m)) m = m.parentElement;
-    ancestor = m;
-  }
-  return ancestor;
-}
-
 // Must match src/interceptor.ts
 const MESSAGE_SOURCE = 'chatgpt-read-aloud-controls';
 const AUDIO_ELEMENT_ID = 'chatgpt-read-aloud-controls-audio';
@@ -934,46 +908,6 @@ const AUTOREAD_LOCK = 'chatgpt-read-aloud-controls:autoread';
 // Release the auto-read lock if the clip it started sits paused this long, so a
 // tab left paused can't hold it and block other tabs from auto-reading.
 const AUTOREAD_PAUSE_RELEASE_MS = 30_000;
-
-// ---- Backup Read aloud (1.8.0) --------------------------------------------
-// ChatGPT dropped its own "Read aloud" control from the web for stretches
-// (Mar–Jun 2025, and again 2026-12-08). When it is missing, we add a backup
-// button to each reply's toolbar; clicking it asks the interceptor to make the
-// very request ChatGPT's own button would (through the page's fetch, so the
-// whole player works). How often we re-scan replies to add/remove the button.
-// Cheap and runs always — independent of the player and of Autoplay — because
-// ChatGPT's control can vanish or return at any time.
-const BACKUP_SCAN_MS = 1000;
-// Marker class on our injected button, so it is never mistaken for ChatGPT's
-// own Read aloud when we test whether the native control is present.
-const BACKUP_BUTTON_CLASS = 'ra-backup-read-aloud';
-// The conversation id, taken only from a real conversation path segment —
-// /c/<id>, the gizmo/project forms /g/…/c/<id> — never from /share/… or a
-// stray "/c/" elsewhere in the path (L4). Anchored so the id is a whole segment.
-const CONVERSATION_ID_RE = /(?:^|\/)c\/([0-9a-f-]{8,64})(?:\/|$)/i;
-// Message and conversation ids are UUID-shaped and bounded; the interceptor
-// re-validates against the same pattern (L3).
-const BACKUP_ID_RE = /^[0-9a-f-]{8,64}$/i;
-// How many consecutive scans must find ChatGPT's own Read aloud absent before we
-// inject (so a transient re-render between ChatGPT removing and re-adding its
-// toolbar never flashes our button in) (B3).
-const BACKUP_CONFIRM_SCANS = 3;
-// Debug-only: force the backup button even when ChatGPT's own Read aloud exists,
-// for live verification. Read-only (stores nothing new), off unless set.
-const FORCE_BACKUP_FLAG = 'chatgpt-read-aloud-controls:force-backup';
-// A backup click's source stays usable this long, so Autoplay / Follow along
-// still bind to it even when fetching the session token delays the request past
-// the ordinary click-to-request window (M3).
-const BACKUP_CLICK_WINDOW_MS = 20_000;
-// Persisted marker: ChatGPT's own Read aloud label, as we last saw it on a reply
-// TOOLBAR button (capped at READ_ALOUD_LABEL_MAX). It lets a returning user get
-// the backup immediately in an outage (cold start, behind an overflow menu)
-// instead of waiting to learn from an opened menu, and — because the stored
-// label joins the recognised set — keeps us from duplicating a present native
-// control whose label we don't otherwise know (owner decision 2026-12-09). The
-// legacy value '1' (pre-1.8.0, label unknown) is still honoured as "seen" and
-// upgraded to the real label the next time native is seen. Listed in privacy.md.
-const NATIVE_TOOLBAR_KEY = 'chatgpt-read-aloud-controls:nativeToolbar';
 
 // What started a clip: a Read aloud button, or a menu item under one. The
 // index (among same-labelled buttons) finds the next one if ChatGPT re-renders.
@@ -1315,22 +1249,6 @@ class ChatGPTReadAloudController {
   private holdTip = false;
   private tipTimer: ReturnType<typeof setInterval> | null = null;
   private pollIntervalId: number | null = null;
-  // Backup Read aloud (1.8.0): a low-frequency scan that adds our button to
-  // replies while ChatGPT's own Read aloud is missing, and removes it when
-  // ChatGPT's returns. Runs for the page's lifetime, regardless of the player.
-  private backupScanTimer: ReturnType<typeof setInterval> | null = null;
-  // Consecutive scans that found ChatGPT's own Read aloud absent (B3 debounce).
-  private nativeAbsentScans = 0;
-  // What we have learned, by watching menus the user opens, about where ChatGPT
-  // keeps Read aloud: 'in-menu' (a ⋯ menu showed a Read aloud item → it is
-  // available there, suppress the backup) or 'absent' (a ⋯ menu had items but no
-  // Read aloud → confirms the outage, allow the backup even behind an overflow
-  // menu). In memory only; nothing new is stored (privacy.md unchanged).
-  private menuNativeState: 'unknown' | 'in-menu' | 'absent' = 'unknown';
-  // The backup button that started the current (or most recent) backup clip, kept
-  // longer than an ordinary click so Autoplay/Follow bind even when the token
-  // fetch delays the request (M3).
-  private pendingBackupClick: ClickSource | null = null;
   // Auto-scroll (part of Follow along): keep the spoken sentence in view by
   // scrolling ChatGPT's own scroll container.
   // A small nudge suspends following until this time (0 = not suspended).
@@ -1385,15 +1303,12 @@ class ChatGPTReadAloudController {
     // new replies, with every reply now on the page treated as pre-existing.
     this.readAloudSignature = loadReadAloudSignature();
     if (loadPrefs().continuous) this.startNewReplyWatch();
-    // Watch for ChatGPT's Read aloud going missing, and add our backup when it is.
-    this.maintainBackupButtons();
-    if (this.backupScanTimer) clearInterval(this.backupScanTimer);
-    // The periodic upkeep skips a hidden tab (no UI to maintain there, L7). The
-    // skip lives ONLY here — Autoplay calls maintainBackupButtons() directly and
-    // must still inject a new reply's backup in a background tab (N1).
-    this.backupScanTimer = setInterval(() => {
-      if (!document.hidden) this.maintainBackupButtons();
-    }, BACKUP_SCAN_MS);
+    // Clear a stale native-toolbar marker left by the removed backup feature.
+    try {
+      localStorage.removeItem('chatgpt-read-aloud-controls:nativeToolbar');
+    } catch {
+      // storage may be unavailable; nothing to clean up then
+    }
     // Follow Autoplay changes made in another ChatGPT tab (shared localStorage):
     // start or stop the new-reply watch to match, and keep the button in step.
     window.addEventListener('storage', (event) => {
@@ -1518,21 +1433,10 @@ class ChatGPTReadAloudController {
           this.announce(t('pLoading', 'Loading audio'));
           // The source is the click only if the interceptor saw this request
           // is for the message clicked in (never a stray Copy/feedback click).
-          // A backup read-aloud's request can lag the click (the interceptor
-          // first fetches the session token), so fall back to the longer-lived
-          // backup click source when the ordinary click window has passed (M3).
           this.currentSource =
             message.fromClick === true && this.lastClicked && Date.now() - this.lastClicked.at < CLICK_TO_REQUEST_MS
               ? this.lastClicked
-              : message.fromClick === true &&
-                  this.pendingBackupClick &&
-                  this.pendingBackupClick.button.isConnected &&
-                  Date.now() - this.pendingBackupClick.at < BACKUP_CLICK_WINDOW_MS
-                ? this.pendingBackupClick
-                : null;
-          // A pending backup click source is one-shot: once it has (or hasn't)
-          // bound this request, drop it so it can't bind a later unrelated one.
-          this.pendingBackupClick = null;
+              : null;
           if (this.currentSource) {
             this.recordReadAloudSignature(this.currentSource);
             // A reply being read (by the user or Autoplay) must never be
@@ -1876,10 +1780,6 @@ class ChatGPTReadAloudController {
       (event) => {
         const target = event.target as Element | null;
         if (target?.closest?.('#custom-chatgpt-audio-player')) return;
-        // Any click that is not on a backup button drops a stale pending backup
-        // click source (a backup click re-sets it in onBackupClick, which runs
-        // after this capture-phase listener).
-        if (!target?.closest?.(`.${BACKUP_BUTTON_CLASS}`)) this.pendingBackupClick = null;
         // The user pressed ChatGPT's own Stop (either layout): mark the current
         // generation cycle user-stopped, so the partial reply it leaves is never
         // auto-read (A8).
@@ -1941,9 +1841,6 @@ class ChatGPTReadAloudController {
     // Only in the conversation it started in: after a chat switch the audio
     // keeps playing, but Autoplay must not start replies of another chat
     if (!source || source.page !== location.pathname) return false;
-    // During an outage the next reply's control is our backup button: make sure
-    // it is injected before we search for it by label.
-    this.maintainBackupButtons();
     const same = this.buttonsLabelled(source.label);
     // ChatGPT may have re-rendered the button: fall back to its position
     const next = source.button.isConnected
@@ -2162,7 +2059,7 @@ class ChatGPTReadAloudController {
     for (const record of records) {
       const node = record.target;
       const el = node.nodeType === Node.TEXT_NODE ? node.parentElement : (node as Element);
-      if (!this.inPlayer(node) && !isEditableTarget(el) && !isOwnBackupRecord(record)) {
+      if (!this.inPlayer(node) && !isEditableTarget(el)) {
         relevant = true;
         break;
       }
@@ -2365,10 +2262,7 @@ class ChatGPTReadAloudController {
       return;
     }
 
-    // A generation finished. If ChatGPT's own Read aloud is missing, make sure
-    // the new reply has our backup button before we look for it, so Autoplay can
-    // drive the backup exactly as it would ChatGPT's own control.
-    this.maintainBackupButtons();
+    // A generation finished.
     // Account for the whole cycle now — even with no remembered label (candidate
     // is null then) — so nothing lingers and fresh evidence is required next time.
     const candidate = this.lastAssistantReply(); // null without a signature
@@ -2399,7 +2293,6 @@ class ChatGPTReadAloudController {
     const id = this.queuedReplyId;
     this.queuedReplyId = null;
     if (!id) return false;
-    this.maintainBackupButtons(); // the queued reply's control may be our backup
     const button = this.readAloudButtonFor(id);
     if (!button) return false;
     this.startReadAloudOn(button, this.readAloudSignature?.menuItemLabel);
@@ -2486,284 +2379,6 @@ class ChatGPTReadAloudController {
       source.menuItemLabel && source.menuItemLabel.length <= READ_ALOUD_LABEL_MAX ? source.menuItemLabel : undefined;
     this.readAloudSignature = menuItemLabel ? { label: source.label, menuItemLabel } : { label: source.label };
     if (loadPrefs().continuous) saveReadAloudSignature(this.readAloudSignature);
-  }
-
-  // ---- Backup Read aloud (1.8.0) -------------------------------------------
-
-  // The conversation id for the current page, from a real conversation path
-  // segment — /c/<id>, and the gizmo/project forms /g/…/c/<id>. Null on a page
-  // with no conversation yet (a brand-new chat before it commits a URL) and on
-  // /share/… pages, where synthesis from the signed-in session isn't the right
-  // request (L4, S8/S9).
-  private conversationId(): string | null {
-    if (location.pathname.startsWith('/share/')) return null;
-    const match = location.pathname.match(CONVERSATION_ID_RE);
-    return match && BACKUP_ID_RE.test(match[1]) ? match[1] : null;
-  }
-
-  private forceBackup(): boolean {
-    try {
-      return localStorage.getItem(FORCE_BACKUP_FLAG) === '1';
-    } catch {
-      return false;
-    }
-  }
-
-  // ChatGPT's own Read aloud label as we last saw it on a reply TOOLBAR button,
-  // persisted (owner marker). A returning user is then recognised at once — the
-  // label joins nativeReadAloudLabels(), so a present native control is never
-  // duplicated — and, in an outage, its absence is the positive evidence that
-  // ChatGPT's own control is gone. The legacy marker value '1' (pre-1.8.0, label
-  // unknown) is migrated lazily: it still means "seen", but yields no label, so
-  // on its own it can no longer confirm an outage — that could duplicate a native
-  // control in a language we don't recognise (P1). It is upgraded to the real
-  // label the next time native is seen.
-  private nativeToolbarLabel(): string | null {
-    try {
-      const value = localStorage.getItem(NATIVE_TOOLBAR_KEY);
-      return value && value !== '1' ? value : null;
-    } catch {
-      return null;
-    }
-  }
-
-  private rememberNativeToolbar(label: string): void {
-    const capped = label.slice(0, READ_ALOUD_LABEL_MAX);
-    if (!capped) return;
-    try {
-      if (localStorage.getItem(NATIVE_TOOLBAR_KEY) === capped) return; // already current (avoids churn)
-      localStorage.setItem(NATIVE_TOOLBAR_KEY, capped); // also upgrades a legacy '1'
-    } catch {
-      // storage unavailable: the marker just won't persist
-    }
-  }
-
-  // Labels that identify ChatGPT's own Read aloud control: the label we last saw
-  // it use (when it was a toolbar button, not a menu item), plus the current UI
-  // language's "Read aloud" from our own catalogue (ChatGPT localizes the same
-  // way), plus the English name as a last resort. Our own backup buttons carry
-  // BACKUP_BUTTON_CLASS and are excluded wherever these labels are matched, so
-  // they are never mistaken for the native control.
-  private nativeReadAloudLabels(): Set<string> {
-    const labels = new Set<string>([t('pReadAloud', 'Read aloud'), 'Read aloud']);
-    const signature = this.readAloudSignature;
-    if (signature && !signature.menuItemLabel) labels.add(signature.label);
-    const remembered = this.nativeToolbarLabel();
-    if (remembered) labels.add(remembered); // a label we saw on a past visit (incl. a language we don't ship)
-    return labels;
-  }
-
-  // One pass over the page's buttons, grouped into each reply's action toolbar
-  // (N5: O(buttons), not O(replies×buttons)). A button belongs to a reply's
-  // toolbar when the interceptor's reply search (replyForButton) maps it to a
-  // message-id holder AND it is not inside that holder — because ChatGPT's
-  // toolbar is a sibling branch of the holder, while in-body buttons (Copy-code)
-  // are inside it (B1). Each group carries its lowest common ancestor (the
-  // toolbar container, robust to per-button tooltip <span> wrappers, N3), the
-  // first button to anchor beside, whether it has an overflow ("More actions")
-  // menu, and whether ChatGPT's own Read aloud label sits among its buttons
-  // (reply-scoped native detection — no page-wide data-testid guessing, N4).
-  private replyToolbarGroups(): Map<Element, { buttons: HTMLElement[]; ancestor: Element; anchor: HTMLElement; hasOverflow: boolean; nativeMatchedLabel: string | null }> {
-    const labels = this.nativeReadAloudLabels();
-    const byHolder = new Map<Element, HTMLElement[]>();
-    for (const button of document.querySelectorAll<HTMLElement>('button')) {
-      if (button.classList.contains(BACKUP_BUTTON_CLASS)) continue;
-      if (button.closest('#custom-chatgpt-audio-player')) continue;
-      const holder = replyForButton(button);
-      if (!holder || holder.contains(button)) continue;
-      const list = byHolder.get(holder) ?? [];
-      list.push(button);
-      byHolder.set(holder, list);
-    }
-    const groups = new Map<Element, { buttons: HTMLElement[]; ancestor: Element; anchor: HTMLElement; hasOverflow: boolean; nativeMatchedLabel: string | null }>();
-    for (const [holder, buttons] of byHolder) {
-      if (buttons.length < 2) continue; // the action bar has several buttons
-      const ancestor = lowestCommonAncestor(buttons);
-      if (!ancestor) continue;
-      const hasOverflow = buttons.some((b) => {
-        const popup = b.getAttribute('aria-haspopup');
-        return popup === 'menu' || popup === 'true';
-      });
-      // The actual label of the reply's own native Read aloud button, if one of
-      // the labels we recognise is present (reply-scoped — no page-wide guessing,
-      // N4). Kept (not just a boolean) so we can persist it for next time.
-      const nativeMatchedLabel =
-        buttons.map((b) => b.getAttribute('aria-label') || '').find((label) => labels.has(label)) ?? null;
-      groups.set(holder, { buttons, ancestor, anchor: buttons[0], hasOverflow, nativeMatchedLabel });
-    }
-    return groups;
-  }
-
-  // Learn, ONLY from a menu opened by a reply's own overflow trigger, where
-  // ChatGPT keeps Read aloud: a ⋯ menu that still lists Read aloud ('in-menu' →
-  // suppress the backup) vs one that lists other items but no Read aloud
-  // ('absent' → the outage reaches the menu too, allow the backup). An unrelated
-  // menu (profile, model picker) is never read, so it can't mislabel (N2). We tie
-  // the menu to the reply via the trigger's aria-expanded + aria-controls; we
-  // never open any menu ourselves. In memory only.
-  private learnFromReplyMenus(groups: Map<Element, { buttons: HTMLElement[] }>): void {
-    const labels = this.nativeReadAloudLabels();
-    for (const { buttons } of groups.values()) {
-      const trigger = buttons.find(
-        (b) =>
-          (b.getAttribute('aria-haspopup') === 'menu' || b.getAttribute('aria-haspopup') === 'true') &&
-          b.getAttribute('aria-expanded') === 'true',
-      );
-      if (!trigger) continue;
-      const controls = trigger.getAttribute('aria-controls');
-      const byId = controls ? document.getElementById(controls) : null;
-      const panel =
-        byId && byId.getAttribute('role') === 'menu' ? byId : (trigger.parentElement?.querySelector('[role="menu"]') ?? null);
-      if (!panel) continue;
-      const items = [...panel.querySelectorAll('[role="menuitem"]')];
-      if (!items.length) continue;
-      const hasReadAloud = items.some((item) => labels.has(item.getAttribute('aria-label') || item.textContent?.trim() || ''));
-      if (hasReadAloud) this.menuNativeState = 'in-menu';
-      else if (this.menuNativeState !== 'in-menu') this.menuNativeState = 'absent';
-    }
-  }
-
-  // Remove every backup button we injected (ChatGPT's own Read aloud is back, or
-  // we no longer want to show ours).
-  private removeBackupButtons(): void {
-    for (const button of document.querySelectorAll(`.${BACKUP_BUTTON_CLASS}`)) button.remove();
-  }
-
-  // Insert our button into a reply's toolbar beside the anchor — after the
-  // anchor's own child of the toolbar container, so it lands between tooltip
-  // <span> wrappers rather than inside one (N3).
-  private insertBackup(group: { ancestor: Element; anchor: HTMLElement }, button: HTMLButtonElement): void {
-    let child: Element = group.anchor;
-    while (child.parentElement && child.parentElement !== group.ancestor) child = child.parentElement;
-    child.after(button);
-  }
-
-  // Add or remove the backup Read aloud button across the page. Called on a timer
-  // (and before each Autoplay step) so it tracks ChatGPT's control appearing and
-  // disappearing. Fails safe: any error leaves the page untouched.
-  //
-  // Only injects on positive evidence of an outage, to avoid a false duplicate
-  // next to a native control we did not recognise (B3): ChatGPT's own Read aloud
-  // absent for several consecutive scans where a reply toolbar exists, AND — when
-  // a reply's toolbar has an overflow ("More actions") menu whose contents we
-  // cannot see — a REAL native label we have actually observed (ChatGPT's own, as
-  // it last showed it on a reply toolbar, from a click signature or persisted
-  // from a past visit) being on no toolbar now, or the debug force flag. A label
-  // we only guessed from the UI language is never enough, so a native control in
-  // a language we don't recognise is never mistaken for an outage (P1). NOTE: no
-  // document.hidden check here — Autoplay calls this directly and must still
-  // inject a new reply's backup in a background tab (N1); only the interval skips
-  // a hidden tab.
-  private maintainBackupButtons(): void {
-    try {
-      const force = this.forceBackup();
-      const groups = this.replyToolbarGroups();
-      const nativeGroup = force ? undefined : [...groups.values()].find((g) => g.nativeMatchedLabel);
-      if (nativeGroup) {
-        this.rememberNativeToolbar(nativeGroup.nativeMatchedLabel as string); // remember its label for the next outage
-        this.nativeAbsentScans = 0;
-        return this.removeBackupButtons();
-      }
-      this.learnFromReplyMenus(groups);
-      if (!force) {
-        // Count only scans where a reply toolbar exists without native (so an
-        // empty page, or a loading one, never advances the debounce).
-        if (groups.size > 0) this.nativeAbsentScans++;
-        // Native lives in a menu (remembered, or just learned): assume available.
-        if (this.readAloudSignature?.menuItemLabel || this.menuNativeState === 'in-menu') {
-          return this.removeBackupButtons();
-        }
-      }
-      if (this.chatGptGenerating()) return; // wait for the reply (and its toolbar)
-      const conversationId = this.conversationId();
-      if (!conversationId) return this.removeBackupButtons();
-      // Debounce: require several consecutive native-absent scans (B3).
-      if (!force && this.nativeAbsentScans < BACKUP_CONFIRM_SCANS) return;
-      // Positive evidence that native is gone even behind an unseen overflow
-      // menu: we know ChatGPT's own REAL label — the one it last showed on a
-      // reply toolbar, from a click signature or persisted from a past visit —
-      // AND that label is on no toolbar now. The UI-language catalogue guess is
-      // deliberately not enough: a native control under a label we have never
-      // seen (a language we don't ship, or a UI-language mismatch) must never be
-      // read as an outage, or we would inject a duplicate next to it (P1/B3).
-      // This replaces the old signals — a bare marker '1', or the menu-learned
-      // 'absent' state on its own — which fired even when such a native button
-      // was present. ('in-menu', below, still suppresses; 'absent' no longer
-      // injects by itself.)
-      const labelOnToolbar = (label: string) =>
-        [...groups.values()].some((g) => g.buttons.some((b) => (b.getAttribute('aria-label') || '') === label));
-      const signature = this.readAloudSignature;
-      const knownNativeLabels = [
-        this.nativeToolbarLabel(),
-        signature && !signature.menuItemLabel ? signature.label : null,
-      ].filter((label): label is string => !!label);
-      const knownNativeGone =
-        knownNativeLabels.length > 0 && knownNativeLabels.every((label) => !labelOnToolbar(label));
-      const outageConfirmed = force || knownNativeGone;
-      for (const [holder, group] of groups) {
-        // Older layouts also carry a holder on user turns (with a role attr);
-        // only inject on assistant turns. With no role attr (current layout) a
-        // holder is always an assistant reply (M6, LOW restore).
-        const roleEl = holder.matches('[data-message-author-role]')
-          ? holder
-          : holder.closest('[data-message-author-role]') || holder.querySelector('[data-message-author-role]');
-        if (roleEl && roleEl.getAttribute('data-message-author-role') !== 'assistant') continue;
-        if (group.ancestor.querySelector(`.${BACKUP_BUTTON_CLASS}`)) continue; // already has ours
-        // Overflow menu whose contents we can't see and no positive outage
-        // evidence: native might live in that menu, so default to NO backup (B3).
-        if (group.hasOverflow && !outageConfirmed) continue;
-        const messageId = messageIdOf(holder)?.value;
-        if (!messageId || !BACKUP_ID_RE.test(messageId)) continue;
-        this.insertBackup(group, this.makeBackupButton(messageId));
-      }
-    } catch {
-      // Never let backup upkeep break the page.
-    }
-  }
-
-  private makeBackupButton(messageId: string): HTMLButtonElement {
-    const label = t('pReadAloud', 'Read aloud');
-    const button = document.createElement('button');
-    button.className = BACKUP_BUTTON_CLASS;
-    button.type = 'button';
-    button.setAttribute('aria-label', label);
-    button.setAttribute('title', label);
-    button.dataset.raMessageId = messageId; // informational; the click re-resolves it live
-    // A speaker icon, in ChatGPT's own icon colour (currentColor).
-    button.innerHTML =
-      '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 10v4h4l5 5V5L7 10H3zm13.5 2A4.5 4.5 0 0 0 14 7.97v8.05A4.47 4.47 0 0 0 16.5 12zM14 3.23v2.06a7 7 0 0 1 0 13.42v2.06a9 9 0 0 0 0-17.54z"/></svg>';
-    button.addEventListener('click', () => this.onBackupClick(button));
-    return button;
-  }
-
-  // The backup button was clicked (by the user or by Autoplay's programmatic
-  // click): ask the interceptor to make ChatGPT's own synthesize request. The
-  // isolated-world content script cannot call the page's fetch itself. The
-  // message and conversation ids are re-resolved from the button's CURRENT
-  // position and the CURRENT URL (never a value stored at injection time), so a
-  // reply ChatGPT remounted or a chat the user switched to can't send a stale id
-  // (M1/S6). Ids are validated here and again in the interceptor.
-  private onBackupClick(button: HTMLElement): void {
-    const holder = replyForButton(button);
-    const id = messageIdOf(holder);
-    const conversationId = this.conversationId();
-    if (!id || !conversationId || !BACKUP_ID_RE.test(id.value) || !BACKUP_ID_RE.test(conversationId)) return;
-    // Remember this backup click as a click source for longer than an ordinary
-    // click, so Autoplay and Follow along bind to it even if fetching the session
-    // token delays the request past the normal click-to-request window (M3).
-    const label = button.getAttribute('aria-label') || t('pReadAloud', 'Read aloud');
-    this.pendingBackupClick = {
-      button,
-      label,
-      index: this.buttonsLabelled(label).indexOf(button),
-      at: Date.now(),
-      page: location.pathname,
-      messageId: id,
-    };
-    window.postMessage(
-      { source: MESSAGE_SOURCE, type: 'REQUEST_READ_ALOUD', messageId: id.value, conversationId },
-      window.location.origin,
-    );
   }
 
   // Loading ended without a clip: say so, and stop claiming shortcut commands
@@ -5461,37 +5076,6 @@ class ChatGPTReadAloudController {
         #custom-chatgpt-audio-player .follow-button[data-state] svg {
           opacity: 1;
         }
-      }
-      /* Backup Read aloud button (1.8.0): injected into a reply's own toolbar
-         only while ChatGPT's own Read aloud is missing, so it is NOT scoped to
-         the player. Styled to blend with ChatGPT's toolbar icon buttons —
-         transparent, currentColor, a matching hit area. */
-      .${BACKUP_BUTTON_CLASS} {
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        width: 30px;
-        height: 30px;
-        padding: 0;
-        border: none;
-        border-radius: 6px;
-        background: transparent;
-        color: inherit;
-        cursor: pointer;
-        opacity: 0.7;
-      }
-      .${BACKUP_BUTTON_CLASS}:hover {
-        opacity: 1;
-        background: rgba(127, 127, 127, 0.15);
-      }
-      .${BACKUP_BUTTON_CLASS}:focus-visible {
-        outline: 2px solid currentColor;
-        outline-offset: 1px;
-      }
-      .${BACKUP_BUTTON_CLASS} svg {
-        width: 18px;
-        height: 18px;
-        display: block;
       }
 `;
 

@@ -169,10 +169,6 @@
     "message": "വായനയിലേക്ക് മടങ്ങുക",
     "description": "Player UI. English: Back to reading"
   },
-  "pReadAloud": {
-    "message": "ഉറക്കെ വായിക്കുക",
-    "description": "Player UI. English: Read aloud"
-  },
   "pFollowUnavailable": {
     "message": "ഈ മറുപടിക്ക് ലഭ്യമല്ല",
     "description": "Player UI. English: Not available for this reply"

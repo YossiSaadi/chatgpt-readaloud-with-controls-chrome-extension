@@ -102,13 +102,6 @@ const evicted = new Set<string>();
 let armed: { messageId: string; at: number } | null = null;
 // The read-aloud the user wants to hear now; null after they closed the player
 let latestRequestId: string | null = null;
-// Request ids of downloads WE originated for the backup Read aloud button, so a
-// CANCEL_PLAYBACK for one of them (and only then) aborts that download (1.8.0).
-const backupRequestIds = new Set<string>();
-// Set true for the single wrapped-fetch call the backup path is about to make,
-// so that request stamps itself into backupRequestIds (read synchronously at the
-// top of the wrapped fetch, before any await).
-let originatingBackup = false;
 
 let cachedBytes = 0;
 
@@ -1090,10 +1083,6 @@ window.addEventListener('message', (event: MessageEvent) => {
   if (event.data.type !== 'CANCEL_PLAYBACK') return;
   const { requestId } = event.data;
   if (requestId === latestRequestId) latestRequestId = null;
-  // A backup read-aloud we originated has no ChatGPT caller to cancel it, so
-  // the player closing must abort it directly (I2) — but only when THIS cancel
-  // is for the backup's own request, so an unrelated close never cuts it.
-  if (backupRequestIds.has(requestId)) currentBackupAbort?.abort();
   // A download ChatGPT already cancelled (a chat switch) is still running
   // detached so its audio keeps playing. Now that the player is closed, stop
   // it — but only if it is detached, so a live same-page request still gets
@@ -1185,11 +1174,7 @@ function isSynthesizeRequest(rawUrl: string): boolean {
 }
 
 const originalFetch = window.fetch;
-// Our own reference to the wrapped fetch. The backup path calls THIS (not
-// window.fetch), so if a later page script replaces window.fetch, our request —
-// which carries the session token — still goes only through our wrapper and the
-// real fetch, never a script's replacement (defense-in-depth, L1).
-const wrappedFetch = async function (
+window.fetch = async function (
   this: unknown,
   input: RequestInfo | URL,
   init?: RequestInit,
@@ -1208,12 +1193,6 @@ const wrappedFetch = async function (
 
   const requestId = `ra-${++requestCounter}`;
   latestRequestId = requestId;
-  // A backup read-aloud we originated: remember its request id so a later
-  // CANCEL_PLAYBACK for THIS id (and only this id) aborts the download.
-  if (originatingBackup) {
-    backupRequestIds.add(requestId);
-    originatingBackup = false;
-  }
   postToContentScript('SYNTHESIZE_REQUEST_INTERCEPTED', requestId, { fromClick: fromClick(messageId) });
 
   // Our download follows ChatGPT's request but not its cancel signal: when
@@ -1417,7 +1396,6 @@ const wrappedFetch = async function (
   void work
     .finally(() => {
       if (inFlight.get(requestId) === abortIfDetached) inFlight.delete(requestId);
-      backupRequestIds.delete(requestId);
     })
     .catch(() => {});
   // Whichever settles first answers ChatGPT; the other is still handled
@@ -1425,237 +1403,5 @@ const wrappedFetch = async function (
   callerGone.catch(() => {});
   return Promise.race([work, callerGone]);
 };
-window.fetch = wrappedFetch;
-
-// ---- Backup Read aloud (1.8.0) --------------------------------------------
-//
-// When ChatGPT drops its own "Read aloud" control (it did on the web in
-// Mar–Jun 2025 and again on 2026-12-08), the content script injects a backup
-// button into the reply's toolbar. The isolated-world content script cannot
-// call the page's fetch, so on a click it posts REQUEST_READ_ALOUD to us and
-// we make the request ChatGPT's own button would have made — a GET to the
-// fixed path /backend-api/synthesize — through our own wrapped window.fetch,
-// so streaming, caching, pauses, the player and its controls all work exactly
-// as for a native read-aloud.
-//
-// Security: this listener accepts the message only from the same channel the
-// content script already uses (event.source === window AND the shared
-// MESSAGE_SOURCE), so no other frame can send it. A page script in the main
-// world could still forge it, but the worst it can achieve is "ChatGPT
-// synthesizes one of the user's own replies in the user's own conversation" —
-// acceptable. To keep even that from being abused, we (a) run only on
-// chatgpt.com, (b) require message and conversation ids that look like real ids
-// (so the request can never be steered to an arbitrary URL), (c) only ever hit
-// the one fixed synthesize path with encoded params, and (d) rate-limit (one
-// token/voice acquisition at a time, at most one request per second).
-const AUTH_SESSION_PATH = '/api/auth/session';
-const USER_SETTINGS_PATH = '/backend-api/settings/user';
-// Message and conversation ids are hex-and-dash tokens (UUID-shaped), bounded in
-// length. This validates the input and guarantees the value is URL-safe (L3).
-const ID_PATTERN = /^[0-9a-f-]{8,64}$/i;
-const BACKUP_MIN_INTERVAL_MS = 1000;
-
-// The ChatGPT session token, kept in memory only — never persisted, never
-// posted to the content script (privacy.md). Refreshed on a 401.
-let cachedAccessToken: string | null = null;
-// A session-token fetch already running, so concurrent callers (the token and
-// the voice GET started together) share one request instead of racing (M3).
-let tokenInFlight: Promise<string | null> | null = null;
-// The user's chosen voice from their ChatGPT settings; undefined until fetched,
-// then a string or null (null = use ChatGPT's default by omitting the param).
-// Only a successful read is cached — a failure is retried next time (M2).
-let cachedVoiceName: string | null | undefined = undefined;
-// Negative infinity so the first request is never mistaken for a too-soon repeat.
-let lastBackupRequestAt = Number.NEGATIVE_INFINITY;
-// True only while acquiring the token and voice — NOT while the audio downloads,
-// so a long clip never blocks a later backup click (B4/I1).
-let backupTokenPhase = false;
-// The current backup download's abort, so a newer backup request or a player
-// close can cancel it (B4/I1/I2). Passed to the wrapped fetch as the caller
-// signal, which it treats as a same-page Stop (it aborts the download).
-let currentBackupAbort: AbortController | null = null;
-
-// An absolute same-origin URL for one of ChatGPT's own endpoints.
-function ownUrl(path: string): string {
-  return new URL(path, window.location.origin).toString();
-}
-
-// The current page's access token, from ChatGPT's own session endpoint. Uses
-// originalFetch (not our wrapped fetch) so it never enters the synthesize path.
-async function fetchAccessToken(): Promise<string | null> {
-  try {
-    const response = await originalFetch(ownUrl(AUTH_SESSION_PATH), {
-      credentials: 'same-origin',
-      redirect: 'error',
-    });
-    if (!response.ok) return null;
-    const data = (await response.json()) as { accessToken?: unknown };
-    return typeof data.accessToken === 'string' && data.accessToken ? data.accessToken : null;
-  } catch {
-    return null;
-  }
-}
-
-async function getAccessToken(forceRefresh = false): Promise<string | null> {
-  if (forceRefresh) {
-    cachedAccessToken = null;
-    tokenInFlight = null;
-  }
-  if (cachedAccessToken) return cachedAccessToken;
-  if (!tokenInFlight) tokenInFlight = fetchAccessToken();
-  const token = await tokenInFlight;
-  tokenInFlight = null;
-  cachedAccessToken = token;
-  return token;
-}
-
-// The user's chosen voice, cached for the session once read successfully. The
-// settings endpoint needs the bearer token (401 without it, M2); the value is
-// nested at settings.voice_name (older builds put it at the top level). A
-// failure is NOT cached, so it is retried on the next backup click.
-async function getVoiceName(): Promise<string | null> {
-  if (cachedVoiceName !== undefined) return cachedVoiceName;
-  const token = await getAccessToken();
-  if (!token) return null; // no auth yet: don't cache, retry next time
-  try {
-    const response = await originalFetch(ownUrl(USER_SETTINGS_PATH), {
-      headers: { Authorization: `Bearer ${token}` },
-      credentials: 'same-origin',
-      redirect: 'error',
-    });
-    if (!response.ok) return null; // don't cache a failure
-    const data = (await response.json()) as { voice_name?: unknown; settings?: { voice_name?: unknown } };
-    const value = data.settings?.voice_name ?? data.voice_name;
-    cachedVoiceName = typeof value === 'string' && value ? value : null;
-    return cachedVoiceName;
-  } catch {
-    return null; // don't cache a failure
-  }
-}
-
-// Exactly the request ChatGPT's own Read aloud makes: the fixed synthesize path
-// with encoded params. Only ids that passed ID_PATTERN reach here.
-function buildSynthesizeUrl(messageId: string, conversationId: string, voice: string | null): string {
-  const url = new URL(SYNTHESIZE_PATH, window.location.origin);
-  url.searchParams.set('message_id', messageId);
-  url.searchParams.set('conversation_id', conversationId);
-  if (voice) url.searchParams.set('voice', voice);
-  url.searchParams.set('format', 'aac');
-  return url.toString();
-}
-
-// Tell the player a backup read-aloud could not start (no session, logged out),
-// so it shows an error instead of silently doing nothing (M4). Synthesize-level
-// failures (403, HTML, non-audio) already post FAILED from the wrapped fetch.
-function postBackupFailure(reason: string): void {
-  const requestId = `ra-${++requestCounter}`;
-  latestRequestId = requestId;
-  postToContentScript('SYNTHESIZE_REQUEST_INTERCEPTED', requestId, { fromClick: true });
-  postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, { error: reason });
-}
-
-// Acknowledge a backup click we can't act on yet (one is already acquiring the
-// session token) by showing the player its loading state, instead of dropping
-// the click silently. The in-flight request's own INTERCEPTED/COMPLETED (a newer
-// id) supersedes this moments later.
-function postBackupLoading(): void {
-  const requestId = `ra-${++requestCounter}`;
-  latestRequestId = requestId;
-  postToContentScript('SYNTHESIZE_REQUEST_INTERCEPTED', requestId, { fromClick: true });
-}
-
-// One synthesize request through OUR wrapped fetch (wrappedFetch, not
-// window.fetch — L1), so the whole player pipeline runs and the token can never
-// reach a script that replaced window.fetch. The abort signal lets a newer
-// request or a player close cancel the download. Returns the HTTP status (0 on a
-// thrown/aborted request).
-async function requestSynthesize(url: string, token: string, signal: AbortSignal): Promise<number> {
-  try {
-    originatingBackup = true; // the wrapped fetch stamps this request as a backup
-    const response = await wrappedFetch.call(window, url, {
-      headers: { Authorization: `Bearer ${token}` },
-      credentials: 'same-origin',
-      redirect: 'error',
-      signal,
-    });
-    return response.status;
-  } catch {
-    return 0;
-  }
-}
-
-async function handleBackupReadAloud(messageId: unknown, conversationId: unknown): Promise<void> {
-  // Only on chatgpt.com (the only origin this script is injected on, but
-  // belt-and-suspenders), and only for id-shaped values.
-  if (window.location.origin !== 'https://chatgpt.com') return;
-  if (typeof messageId !== 'string' || typeof conversationId !== 'string') return;
-  if (!ID_PATTERN.test(messageId) || !ID_PATTERN.test(conversationId)) return;
-  // Rate limit: at most one request a second, and only one token/voice
-  // acquisition at a time (the download itself is NOT latched, B4).
-  const now = Date.now();
-  // Another backup click is already acquiring the token: show the player a
-  // loading state rather than dropping this click silently (feedback, not drop).
-  if (backupTokenPhase) {
-    postBackupLoading();
-    return;
-  }
-  if (now - lastBackupRequestAt < BACKUP_MIN_INTERVAL_MS) return;
-  lastBackupRequestAt = now;
-  // The backup button is the click source, so mark this reply as just-clicked
-  // (the player's fromClick logic binds the player, seek map and Autoplay to it
-  // exactly as for a native click).
-  lastMessageClick = { messageId, at: Date.now() };
-
-  // We already hold this reply's audio: replay it instead of re-requesting (L5).
-  if (audioCache.has(messageId)) {
-    replayFromCache(messageId);
-    return;
-  }
-
-  // Acquire the token and voice together; this phase is latched so a second
-  // click can't start a duplicate acquisition.
-  backupTokenPhase = true;
-  let token: string | null;
-  let voice: string | null;
-  try {
-    [token, voice] = await Promise.all([getAccessToken(), getVoiceName()]);
-  } finally {
-    backupTokenPhase = false;
-  }
-  if (!token) {
-    warn('backup Read aloud: no ChatGPT session token available');
-    postBackupFailure('No ChatGPT session');
-    return;
-  }
-
-  // Supersede any still-running backup download, then make the request.
-  currentBackupAbort?.abort();
-  currentBackupAbort = new AbortController();
-  // Re-stamp the click right before the request, in case acquiring the token
-  // took longer than the click-to-request window (M3).
-  lastMessageClick = { messageId, at: Date.now() };
-  const status = await requestSynthesize(buildSynthesizeUrl(messageId, conversationId, voice), token, currentBackupAbort.signal);
-  // A 401 means the cached token expired: refresh the token (and re-read the
-  // voice, which may have been read under the stale session), then retry once.
-  if (status === 401) {
-    const fresh = await getAccessToken(true);
-    if (!fresh) {
-      postBackupFailure('No ChatGPT session');
-      return;
-    }
-    cachedVoiceName = undefined; // re-read the voice with the refreshed session
-    const freshVoice = await getVoiceName();
-    currentBackupAbort?.abort();
-    currentBackupAbort = new AbortController();
-    lastMessageClick = { messageId, at: Date.now() };
-    await requestSynthesize(buildSynthesizeUrl(messageId, conversationId, freshVoice), fresh, currentBackupAbort.signal);
-  }
-}
-
-window.addEventListener('message', (event: MessageEvent) => {
-  if (event.source !== window || event.data?.source !== MESSAGE_SOURCE) return;
-  if (event.data.type !== 'REQUEST_READ_ALOUD') return;
-  void handleBackupReadAloud(event.data.messageId, event.data.conversationId);
-});
 
 export {};

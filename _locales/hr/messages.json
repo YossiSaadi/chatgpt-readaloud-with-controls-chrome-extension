@@ -169,10 +169,6 @@
     "message": "Natrag na čitanje",
     "description": "Player UI. English: Back to reading"
   },
-  "pReadAloud": {
-    "message": "Čitaj naglas",
-    "description": "Player UI. English: Read aloud"
-  },
   "pFollowUnavailable": {
     "message": "Nije dostupno za ovaj odgovor",
     "description": "Player UI. English: Not available for this reply"

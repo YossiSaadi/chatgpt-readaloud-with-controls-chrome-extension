@@ -169,10 +169,6 @@
     "message": "చదువుతున్న చోటికి తిరిగి వెళ్లు",
     "description": "Player UI. English: Back to reading"
   },
-  "pReadAloud": {
-    "message": "బిగ్గరగా చదువు",
-    "description": "Player UI. English: Read aloud"
-  },
   "pFollowUnavailable": {
     "message": "ఈ ప్రత్యుత్తరానికి అందుబాటులో లేదు",
     "description": "Player UI. English: Not available for this reply"
