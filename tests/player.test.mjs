@@ -514,10 +514,10 @@ const PREFS_ON = {
 // toolbar starts empty, so a test can add the Read aloud button later (the
 // action bar appearing when generation ends). Clicks are recorded as read:<id>
 // (and more:<id> for the menu trigger).
-function addReplyWithId(app, id, { label = 'Read aloud', menu = false, moreLabel = 'More actions', clicks = [], withButton = true } = {}) {
+function addReplyWithId(app, id, { label = 'Read aloud', menu = false, moreLabel = 'More actions', clicks = [], withButton = true, idAttr = 'data-message-id' } = {}) {
   const doc = app.window.document;
   const turn = doc.createElement('div');
-  turn.setAttribute('data-message-id', id); // the id holder is an ancestor of the toolbar
+  turn.setAttribute(idAttr, id); // the id holder is an ancestor of the toolbar
   const toolbar = doc.createElement('div');
   const copy = doc.createElement('button');
   copy.setAttribute('aria-label', 'Copy'); // a decoy toolbar button
@@ -552,12 +552,53 @@ function addReplyWithId(app, id, { label = 'Read aloud', menu = false, moreLabel
   return { turn, trigger, toolbar, clicks };
 }
 
-// ChatGPT's Stop control while it generates.
+// ChatGPT's Stop control while it generates (the stable, data-testid layout).
 function addStop(app, label = 'Stop streaming') {
   const stop = app.window.document.createElement('button');
   stop.setAttribute('data-testid', 'stop-button');
   stop.setAttribute('aria-label', label);
   app.window.document.body.append(stop);
+  return stop;
+}
+
+// ChatGPT's 2026-12 composer, as seen live on chatgpt.com: a <form> holding a
+// ProseMirror contenteditable (role="textbox", aria-label "Ask ChatGPT") — NO
+// #prompt-textarea — plus the idle action buttons. None of the idle buttons is
+// a Stop or carries a square glyph, so the detector stays quiet at idle. The
+// form is created once and reused (returned on later calls).
+function composerForm(app) {
+  const doc = app.window.document;
+  let form = doc.querySelector('form.ra-test-composer');
+  if (form) return form;
+  form = doc.createElement('form');
+  form.className = 'ra-test-composer';
+  const box = doc.createElement('div');
+  box.setAttribute('role', 'textbox');
+  box.setAttribute('aria-label', 'Ask ChatGPT');
+  box.className = 'ProseMirror';
+  box.setAttribute('contenteditable', 'true');
+  form.append(box);
+  // Idle composer buttons (each an arrow/path icon, never a square <rect>).
+  for (const label of ['Add files and more', 'Select ChatGPT model', 'Dictate', 'Start Voice']) {
+    const b = doc.createElement('button');
+    b.setAttribute('aria-label', label);
+    b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 4h16"></path></svg>';
+    form.append(b);
+  }
+  doc.body.append(form);
+  return form;
+}
+
+// During generation the Stop control is a plain button (aria-label just "Stop",
+// no data-testid) that is the composer's primary action button. `icon` adds the
+// square stop glyph so the language-robust path (non-English label) can be
+// exercised.
+function addComposerStop(app, { label = 'Stop', icon = false } = {}) {
+  const form = composerForm(app);
+  const stop = app.window.document.createElement('button');
+  stop.setAttribute('aria-label', label);
+  if (icon) stop.innerHTML = '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"></rect></svg>';
+  form.append(stop);
   return stop;
 }
 
@@ -568,7 +609,7 @@ function addStop(app, label = 'Stop streaming') {
 //   'nobutton' (assistant node, never gets a Read aloud button), 'userstop'
 //   (the user clicks Stop; the partial reply still gets its action bar).
 //   onMid runs halfway through streaming (e.g. a URL commit).
-async function generateReply(app, id, { clicks = [], menu = false, outcome = 'reply', streamMs = 300, onMid, sendClick = false } = {}) {
+async function generateReply(app, id, { clicks = [], menu = false, outcome = 'reply', streamMs = 300, onMid, sendClick = false, makeStop = addStop, idAttr = 'data-message-id' } = {}) {
   const doc = app.window.document;
   if (sendClick) {
     // The user presses Send: a recent click, in a button outside any message.
@@ -580,8 +621,8 @@ async function generateReply(app, id, { clicks = [], menu = false, outcome = 're
     }
     send.click();
   }
-  const stop = addStop(app);
-  const reply = outcome === 'none' ? null : addReplyWithId(app, id, { clicks, menu, withButton: false });
+  const stop = makeStop(app);
+  const reply = outcome === 'none' ? null : addReplyWithId(app, id, { clicks, menu, withButton: false, idAttr });
   const steps = Math.max(1, Math.round(streamMs / 100));
   for (let i = 0; i < steps; i++) {
     if (reply) reply.turn.appendChild(doc.createTextNode('tok '));
@@ -618,6 +659,39 @@ test('Autoplay: a brand-new reply is read once ChatGPT finishes generating it', 
   await primeAutoplay(app, a);
   await generateReply(app, 'b', { clicks }); // ChatGPT generates a brand-new reply
   await tick(1200); // the thread settles
+  assert.deepEqual(clicks, ['read:a', 'read:b']);
+});
+
+test('Autoplay: a brand-new reply is read with ChatGPT’s new-layout Stop button (plain aria-label "Stop" in the composer, ids on data-dil-message-id)', async (t) => {
+  // The 2026-12 layout: the Stop control is a bare composer button (no
+  // data-testid) and message ids live on data-dil-message-id, not
+  // data-message-id. Autoplay must still see the generation and read the reply.
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks, idAttr: 'data-dil-message-id' });
+  await primeAutoplay(app, a);
+  await generateReply(app, 'b', { clicks, makeStop: addComposerStop, idAttr: 'data-dil-message-id' });
+  await tick(1200);
+  assert.deepEqual(clicks, ['read:a', 'read:b'], 'the new reply is read once the composer Stop disappears');
+});
+
+test('Autoplay: the aria-label-only Stop selector still works (no data-testid)', async (t) => {
+  // The older layer: a plain button[aria-label="Stop generating"] with no
+  // data-testid must keep marking a generation for the shared detector.
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  const makeStop = (app) => {
+    const s = app.window.document.createElement('button');
+    s.setAttribute('aria-label', 'Stop generating');
+    app.window.document.body.append(s);
+    return s;
+  };
+  await generateReply(app, 'b', { clicks, makeStop });
+  await tick(1200);
   assert.deepEqual(clicks, ['read:a', 'read:b']);
 });
 
@@ -1118,6 +1192,26 @@ test('Autoplay: a reply the user stopped (ChatGPT Stop) is not auto-read', async
   await tick(1300);
   const soon = clicks.slice();
   // Later, any page mutation (the user typing the next prompt) must not read it.
+  const typed = app.window.document.createElement('p');
+  typed.textContent = 'next prompt';
+  app.window.document.body.insertBefore(typed, app.player());
+  await tick(1300);
+  assert.deepEqual(soon, ['read:a'], 'not read right after the user stops');
+  assert.deepEqual(clicks, ['read:a'], 'and not read on later activity either');
+});
+
+test('Autoplay: a reply the user stopped via the new-layout Stop button is not auto-read', async (t) => {
+  // Pressing ChatGPT's new composer Stop (plain aria-label "Stop", no
+  // data-testid) must still mark the generation user-stopped.
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks, idAttr: 'data-dil-message-id' });
+  await primeAutoplay(app, a);
+  await generateReply(app, 'partial', { clicks, outcome: 'userstop', makeStop: addComposerStop, idAttr: 'data-dil-message-id' });
+  await tick(1300);
+  const soon = clicks.slice();
+  // Later activity (the user typing the next prompt) must not revive the read.
   const typed = app.window.document.createElement('p');
   typed.textContent = 'next prompt';
   app.window.document.body.insertBefore(typed, app.player());
@@ -3437,6 +3531,47 @@ test('auto-scroll holds while ChatGPT is generating (stop-generating control)', 
   stop.remove();
   await tick(200);
   assert.ok(s.scrolls.length > 0, 'scrolls once generation ends');
+});
+
+test('auto-scroll holds while ChatGPT’s new-layout Stop button is present (composer "Stop", no data-testid)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  const stop = addComposerStop(app);
+  await follow(app, s, NUDGE);
+  assert.equal(s.scrolls.length, 0, 'no scroll while the new-layout Stop is present');
+  stop.remove();
+  await tick(200);
+  assert.ok(s.scrolls.length > 0, 'scrolls once the Stop button disappears');
+});
+
+test('auto-scroll holds for a localized Stop via its square stop icon (language-robust)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  const stop = addComposerStop(app, { label: 'עצור', icon: true }); // non-English label; the icon carries the signal
+  await follow(app, s, NUDGE);
+  assert.equal(s.scrolls.length, 0, 'held via the square stop icon, not the word "Stop"');
+  stop.remove();
+  await tick(200);
+  assert.ok(s.scrolls.length > 0, 'follows again once it disappears');
+});
+
+test('auto-scroll: our own player’s Stop control and a "Close player and stop playback" label never count as generating', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  // A Stop-labelled control inside our own player: excluded by the player guard.
+  const ours = app.window.document.createElement('button');
+  ours.setAttribute('aria-label', 'Stop');
+  app.player().appendChild(ours);
+  // The real idle composer (ProseMirror textbox + idle buttons), plus our close
+  // label dropped into it (not an exact "Stop", no square glyph).
+  const close = app.window.document.createElement('button');
+  close.setAttribute('aria-label', 'Close player and stop playback');
+  composerForm(app).append(close);
+  await follow(app, s, NUDGE);
+  assert.ok(s.scrolls.length > 0, 'no false generating signal: auto-scroll follows normally');
 });
 
 test('auto-scroll fails open: holds while the scroller keeps growing even without the stop control (RT fix 6)', async (t) => {
