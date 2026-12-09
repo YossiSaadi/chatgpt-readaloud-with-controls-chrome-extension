@@ -169,6 +169,10 @@
     "message": "Повернутися до читання",
     "description": "Player UI. English: Back to reading"
   },
+  "pReadAloud": {
+    "message": "Читати вголос",
+    "description": "Player UI. English: Read aloud"
+  },
   "pFollowUnavailable": {
     "message": "Недоступно для цієї відповіді",
     "description": "Player UI. English: Not available for this reply"

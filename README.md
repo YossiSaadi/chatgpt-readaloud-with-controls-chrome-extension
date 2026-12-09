@@ -31,6 +31,7 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 
 - **In-Page Audio Capture**: Observes the audio request ChatGPT's own page makes for read-aloud and plays it through the extension's player — no extra permissions needed
 - **No Double Audio**: ChatGPT's own playback ends immediately while the extension's player takes over
+- **Read aloud missing? The extension brings it back**: when ChatGPT drops its own Read aloud button (it has, for stretches), the extension adds its own to each reply and plays it through the same player, using your existing ChatGPT session — only on chatgpt.com, nothing stored or sent elsewhere
 - **Auto-Reset**: Completely resets player state when switching between different audio
 
 ### 🚀 **Smart Control Management**
@@ -208,6 +209,7 @@ Runs in the page's MAIN world at `document_start` and patches `window.fetch`. Wh
 - Waits for the real audio download to finish before handing ChatGPT's own code a ~0.2s silent clip, so native playback cleanup cannot cut off that download
 - Notifies the content script via `window.postMessage` (request started / completed / failed)
 - Keeps recent clips per message, up to 48 MB in total (least recently used go first). ChatGPT replays a message from memory without a new request — and the copy it keeps is the silent clip — so when ChatGPT starts playback right after a click in a message we hold, with no request sent, the interceptor replays the real clip. Detection is by behavior, not button labels, so it works in every UI language
+- **Backup Read aloud (1.8.0):** when ChatGPT's own Read aloud button is missing, the content script injects its own button and, on a click, posts `REQUEST_READ_ALOUD {messageId, conversationId}` to the interceptor (same-channel, id-validated, rate-limited). The interceptor then **originates** the request ChatGPT's own button would — a GET to the fixed `/backend-api/synthesize` path — through its own wrapped `fetch`, so the whole pipeline above runs unchanged. It reads the session token (`/api/auth/session`) and chosen voice (`/backend-api/settings/user`) for the request; the token is kept in the tab's memory only, never stored and never posted to the content script
 
 This replaced the old `<audio>`-element hijacking (ChatGPT's own audio element is detached from the page, so there is nothing to hijack) and the old `webRequest` background worker (the extension has no `webRequest` permission).
 
@@ -254,13 +256,13 @@ Wakes when a keyboard shortcut is pressed, or when the player asks which keys ar
 
 ### **How Does the Extension Capture the Audio? (No Extra Permissions)**
 
-The extension holds **no API permissions at all** — only host access to `chatgpt.com`. Audio is captured entirely inside the ChatGPT tab: a small script observes the request ChatGPT's own page makes to `https://chatgpt.com/backend-api/synthesize` (its read-aloud audio), buffers that audio locally, and plays it through the extension's player. ChatGPT's own playback is replaced with a fraction of a second of silence so you never hear two copies at once.
+The extension holds **no API permissions at all** — only host access to `chatgpt.com`. Audio is captured entirely inside the ChatGPT tab: a small script observes the request ChatGPT's own page makes to `https://chatgpt.com/backend-api/synthesize` (its read-aloud audio), buffers that audio locally, and plays it through the extension's player. ChatGPT's own playback is replaced with a fraction of a second of silence so you never hear two copies at once. When ChatGPT's own Read aloud button is missing, the same in-page script can **originate** that request itself — the identical `/backend-api/synthesize` request ChatGPT's own button makes, using your existing signed-in session, only to `chatgpt.com`.
 
 **What it does NOT do:**
 
 - ❌ **Does not store or send your conversations** — the audio of recent clips stays in the tab's memory (up to 48 MB) for replay and download, until you close or reload the tab; for seek by text it reads the text of the reply being played, in memory only
-- ❌ **Does not access authentication tokens or login data**
-- ❌ **Does not modify or intercept any other ChatGPT requests** (only requests whose path is exactly `/backend-api/synthesize`, and only when they return audio)
+- ❌ **Does not store, log, or transmit your session token** — when ChatGPT's own Read aloud is missing, the in-page script reads your ChatGPT session token to make the same read-aloud request ChatGPT would; it never sends it anywhere but `chatgpt.com`, the token is used in the tab's memory only, and it is never stored, logged, or handed to any other part of the extension or any other site
+- ❌ **Does not modify or intercept any other ChatGPT requests** (only requests whose path is exactly `/backend-api/synthesize`, plus — for the backup button — same-origin reads of your session (`/api/auth/session`) and chosen voice (`/backend-api/settings/user`))
 - ❌ **Does not send any data to external servers**
 - ❌ **Does not track or monitor your browsing**
 
@@ -287,7 +289,7 @@ This extension requests host permission for `https://chatgpt.com/*` to enable it
 
 - ❌ **Does not store, collect or send your ChatGPT conversations** (it reads only the reply being played, in memory, for seek by text)
 - ❌ **Does not modify your messages or ChatGPT's responses**
-- ❌ **Does not access authentication tokens or account information**
+- ❌ **Does not store, log, or transmit your session token** (when ChatGPT's own Read aloud is missing it reads the token only to make ChatGPT's own read-aloud request, in the tab's memory only; it never sends it anywhere but `chatgpt.com`)
 - ❌ **Does not work on any other websites**
 - ❌ **Does not send any data to external servers**
 

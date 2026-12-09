@@ -169,6 +169,10 @@
     "message": "Bumalik sa binabasa",
     "description": "Player UI. English: Back to reading"
   },
+  "pReadAloud": {
+    "message": "Basahin nang malakas",
+    "description": "Player UI. English: Read aloud"
+  },
   "pFollowUnavailable": {
     "message": "Hindi available para sa sagot na ito",
     "description": "Player UI. English: Not available for this reply"

@@ -169,6 +169,10 @@
     "message": "Înapoi la citire",
     "description": "Player UI. English: Back to reading"
   },
+  "pReadAloud": {
+    "message": "Citește cu voce tare",
+    "description": "Player UI. English: Read aloud"
+  },
   "pFollowUnavailable": {
     "message": "Indisponibil pentru acest răspuns",
     "description": "Player UI. English: Not available for this reply"

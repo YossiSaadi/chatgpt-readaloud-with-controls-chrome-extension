@@ -169,6 +169,10 @@
     "message": "વાંચન પર પાછા જાઓ",
     "description": "Player UI. English: Back to reading"
   },
+  "pReadAloud": {
+    "message": "મોટેથી વાંચો",
+    "description": "Player UI. English: Read aloud"
+  },
   "pFollowUnavailable": {
     "message": "આ જવાબ માટે ઉપલબ્ધ નથી",
     "description": "Player UI. English: Not available for this reply"

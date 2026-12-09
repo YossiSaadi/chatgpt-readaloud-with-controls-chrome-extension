@@ -169,6 +169,10 @@
     "message": "Rudi kwenye usomaji",
     "description": "Player UI. English: Back to reading"
   },
+  "pReadAloud": {
+    "message": "Soma kwa sauti",
+    "description": "Player UI. English: Read aloud"
+  },
   "pFollowUnavailable": {
     "message": "Haipatikani kwa jibu hili",
     "description": "Player UI. English: Not available for this reply"

@@ -169,6 +169,10 @@
     "message": "Επιστροφή στην ανάγνωση",
     "description": "Player UI. English: Back to reading"
   },
+  "pReadAloud": {
+    "message": "Ανάγνωση φωναχτά",
+    "description": "Player UI. English: Read aloud"
+  },
   "pFollowUnavailable": {
     "message": "Μη διαθέσιμο για αυτήν την απάντηση",
     "description": "Player UI. English: Not available for this reply"

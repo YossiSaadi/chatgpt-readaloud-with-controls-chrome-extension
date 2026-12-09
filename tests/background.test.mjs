@@ -207,7 +207,11 @@ test('the source makes no network calls of its own', () => {
     for (const call of ['XMLHttpRequest', 'sendBeacon', 'WebSocket', 'EventSource', 'importScripts', 'new Image(']) {
       assert.ok(!text.includes(call), `${name} uses ${call}`);
     }
-    // The only fetch is ChatGPT's own, passed through by the interceptor
+    // The player and the service worker call fetch() nowhere: the player asks
+    // ChatGPT's page (via the interceptor) to make every request. The
+    // interceptor's own fetch calls — ChatGPT's read-aloud pass-through and the
+    // backup-Read-aloud path — are pinned exactly by the two tests below.
+    if (name === 'interceptor.ts') continue;
     const fetches = text.match(/\bfetch\s*\(/g) ?? [];
     assert.equal(fetches.length, 0, `${name} calls fetch() directly`);
   }
@@ -253,15 +257,63 @@ test('message lookup and protocol stay in step between the interceptor and the p
   assert.deepEqual(union(player, 'source: string;'), sent);
 });
 
-test("the interceptor's only network calls are ChatGPT's own requests, passed through", () => {
+test("the interceptor's network calls are only ChatGPT's own requests (passed through, or the backup read-aloud it originates)", () => {
   const text = readFileSync(new URL('src/interceptor.ts', root), 'utf8').replace(/\/\/.*$/gm, '');
-  // One saved reference, called in exactly two places: the plain pass-through
-  // and the detached read-aloud download (same URL and request data)
-  assert.equal((text.match(/\boriginalFetch\b/g) ?? []).length, 3);
-  // ...and window.fetch is read only to save and replace it (no aliasing)
+  // One saved reference to the real fetch, used in exactly five places: the
+  // plain pass-through, the detached read-aloud download, and the two backup
+  // helper GETs (session token and voice settings).
+  assert.equal((text.match(/\boriginalFetch\b/g) ?? []).length, 5);
+  // Lowercase `fetch` appears only as `window.fetch`, read to save it and then
+  // replaced. The backup synthesize request goes through our own saved
+  // `wrappedFetch` reference (so a script that later replaces window.fetch can
+  // never see the session token), not through window.fetch.
   assert.equal((text.match(/\bfetch\b/g) ?? []).length, 2);
+  assert.equal((text.match(/\bwrappedFetch\b/g) ?? []).length, 3); // defined, assigned to window.fetch, called by the backup path
   assert.equal((text.match(/originalFetch\.call\(this, input, init\)/g) ?? []).length, 1);
   assert.equal((text.match(/originalFetch\.call\(this, ourInput, ourInit\)/g) ?? []).length, 1);
+});
+
+test("the interceptor only ever hits ChatGPT's own three fixed paths", () => {
+  const text = readFileSync(new URL('src/interceptor.ts', root), 'utf8').replace(/\/\/.*$/gm, '');
+  // Every ChatGPT API path the interceptor references, and no others: the
+  // read-aloud synthesize path, plus the session-token and voice-settings GETs
+  // the backup path uses. All three are same-origin GETs on chatgpt.com.
+  const paths = [...text.matchAll(/'(\/(?:backend-api|api)\/[^']*)'/g)].map((m) => m[1]).sort();
+  assert.deepEqual(paths, ['/api/auth/session', '/backend-api/settings/user', '/backend-api/synthesize']);
+  // The backup synthesize request is built only from the fixed path with encoded
+  // params (never a caller-supplied URL), and sends the session token as a
+  // bearer header.
+  assert.ok(text.includes("new URL(SYNTHESIZE_PATH, window.location.origin)"), 'synthesize URL built from the fixed path');
+  assert.ok(text.includes('Authorization: `Bearer ${token}`'), 'session token sent as a bearer header');
+  // Message and conversation ids are validated so the request can never be
+  // steered to an arbitrary URL, and the path check guards the origin.
+  assert.ok(/ID_PATTERN\s*=\s*\/\^\[0-9a-f-\]\{8,64\}\$\/i/.test(text), 'ids validated against a bounded UUID-shaped pattern');
+});
+
+test('privacy.md and README disclose the backup Read aloud behaviour and the in-memory-only token', () => {
+  const privacy = readFileSync(new URL('privacy.md', root), 'utf8');
+  // The feature, the fixed request, that the in-page script makes it, and the
+  // in-memory-only, never-stored/logged token (the exact security wording).
+  assert.match(privacy, /backup Read aloud button/i, 'privacy names the backup button');
+  assert.match(privacy, /\/backend-api\/synthesize/, 'privacy names the synthesize request');
+  assert.match(privacy, /only to chatgpt\.com/i, 'privacy: requests go only to chatgpt.com');
+  assert.match(privacy, /made by the extension's in-page script/i, 'privacy: the in-page script makes the request');
+  assert.match(
+    privacy,
+    /keeps it only in that tab's memory until the tab is closed or reloaded; it is never stored, logged, or handed to any other part of the extension or any other site/i,
+    'privacy: the exact session-token guarantee',
+  );
+  // The native-toolbar marker is the sixth stored item (owner decision) — named
+  // in privacy.md with its purpose.
+  assert.match(privacy, /chatgpt-read-aloud-controls:nativeToolbar/, 'privacy names the native-toolbar marker key');
+  assert.match(privacy, /six small pieces/i, 'privacy counts six stored items');
+  const readme = readFileSync(new URL('README.md', root), 'utf8');
+  // The old blanket "does not access authentication tokens" claim is now false
+  // and must be gone; the honest session-token disclosure must be present.
+  assert.ok(!/access authentication tokens/i.test(readme), 'README drops the stale "no auth tokens" claim');
+  assert.match(readme, /Does not store, log, or transmit your session token/i, 'README discloses the session-token handling');
+  assert.match(readme, /never sends it anywhere but `?chatgpt\.com/i, 'README: token never sent anywhere but chatgpt.com');
+  assert.match(readme, /originate/i, 'README says the interceptor can originate the request');
 });
 
 test('the docs name the version being shipped', () => {

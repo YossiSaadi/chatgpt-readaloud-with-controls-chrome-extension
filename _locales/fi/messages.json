@@ -169,6 +169,10 @@
     "message": "Takaisin lukemiseen",
     "description": "Player UI. English: Back to reading"
   },
+  "pReadAloud": {
+    "message": "Lue ääneen",
+    "description": "Player UI. English: Read aloud"
+  },
   "pFollowUnavailable": {
     "message": "Ei käytettävissä tälle vastaukselle",
     "description": "Player UI. English: Not available for this reply"

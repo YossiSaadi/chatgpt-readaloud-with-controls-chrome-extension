@@ -169,6 +169,10 @@
     "message": "Terug naar het lezen",
     "description": "Player UI. English: Back to reading"
   },
+  "pReadAloud": {
+    "message": "Voorlezen",
+    "description": "Player UI. English: Read aloud"
+  },
   "pFollowUnavailable": {
     "message": "Niet beschikbaar voor dit antwoord",
     "description": "Player UI. English: Not available for this reply"

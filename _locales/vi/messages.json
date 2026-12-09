@@ -169,6 +169,10 @@
     "message": "Quay lại chỗ đang đọc",
     "description": "Player UI. English: Back to reading"
   },
+  "pReadAloud": {
+    "message": "Đọc to",
+    "description": "Player UI. English: Read aloud"
+  },
   "pFollowUnavailable": {
     "message": "Không khả dụng cho câu trả lời này",
     "description": "Player UI. English: Not available for this reply"

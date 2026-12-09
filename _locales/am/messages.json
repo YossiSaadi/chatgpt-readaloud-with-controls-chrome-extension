@@ -169,6 +169,10 @@
     "message": "ወደ ንባብ ተመለስ",
     "description": "Player UI. English: Back to reading"
   },
+  "pReadAloud": {
+    "message": "ጮክ ብሎ አንብብ",
+    "description": "Player UI. English: Read aloud"
+  },
   "pFollowUnavailable": {
     "message": "ለዚህ ምላሽ አይገኝም",
     "description": "Player UI. English: Not available for this reply"

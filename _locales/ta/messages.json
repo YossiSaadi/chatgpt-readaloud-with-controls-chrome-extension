@@ -169,6 +169,10 @@
     "message": "வாசிப்புக்குத் திரும்பு",
     "description": "Player UI. English: Back to reading"
   },
+  "pReadAloud": {
+    "message": "சத்தமாகப் படி",
+    "description": "Player UI. English: Read aloud"
+  },
   "pFollowUnavailable": {
     "message": "இந்தப் பதிலுக்குக் கிடைக்கவில்லை",
     "description": "Player UI. English: Not available for this reply"
