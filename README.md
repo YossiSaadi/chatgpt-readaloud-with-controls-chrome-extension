@@ -119,6 +119,7 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>J</kbd> | Rewind 10 seconds |
 | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>K</kbd> | Play / pause |
 | <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd> | Forward 10 seconds |
+| <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> | Back to reading: scroll to the sentence being read (needs Follow along) |
 
 - **Work from any tab**: shortcuts reach the ChatGPT tab that's playing, even while you're in another tab
 - **Work from any app**: open `chrome://extensions/shortcuts` (Edge: `edge://extensions/shortcuts`) and set a shortcut's scope to **Global**. A Global shortcut is taken from every other app, so pick a combination you don't use elsewhere. Global shortcuts aren't available on ChromeOS

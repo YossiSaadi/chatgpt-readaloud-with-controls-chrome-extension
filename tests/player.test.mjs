@@ -4080,3 +4080,277 @@ test('PAUSES_PARTIAL: provisional pauses are cleared when a new clip starts', as
   await app.command('rewind');
   assert.ok(Math.abs(audio2.currentTime - 18.55) < 0.01, 'the new clip accepts its own partials');
 });
+
+// ---- The Back to reading shortcut ----
+
+// Follows a clip, scrolls the sentence off screen as the user would, and returns
+// the scroller with its scroll log cleared.
+async function scrolledAway(app) {
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  const audio = await follow(app, s, NUDGE);
+  s.state.rect = { ...OFFSCREEN };
+  dispatchIn(app, s.reply, 'wheel');
+  await tick(150);
+  s.scrolls.length = 0;
+  return { s, audio };
+}
+
+test('back-to-reading shortcut: scrolls to the spoken sentence and hides the chip, without touching playback', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { s, audio } = await scrolledAway(app);
+  assert.ok(app.shown('.back-to-reading'), 'chip shown');
+  const time = audio.currentTime;
+  assert.equal(await app.command('back-to-reading'), true);
+  assert.equal(s.scrolls.length, 1, 'scrolled back once');
+  assert.ok(!app.shown('.back-to-reading'), 'chip hidden');
+  assert.equal(audio.paused, false, 'still playing');
+  assert.equal(audio.currentTime, time, 'same position');
+});
+
+test('back-to-reading shortcut: works after the chip has folded away with the player', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  let now = 10_000_000;
+  app.window.Date.now = () => now;
+  const { s } = await scrolledAway(app);
+  now += 6500;
+  await tick(1700); // let the idle-collapse timer fire
+  assert.ok(app.player().classList.contains('mini'), 'folded');
+  assert.equal(await app.command('back-to-reading'), true);
+  assert.equal(s.scrolls.length, 1, 'scrolled back from the folded player');
+});
+
+test('back-to-reading shortcut: works while paused with no chip, and stays paused', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  const audio = await follow(app, s, IN_BAND);
+  audio.pause();
+  await tick(150);
+  s.state.rect = { ...OFFSCREEN };
+  await tick(150);
+  assert.ok(!app.shown('.back-to-reading'), 'the chip never appeared');
+  s.scrolls.length = 0;
+  assert.equal(await app.command('back-to-reading'), true);
+  assert.equal(s.scrolls.length, 1, 'scrolled to the sentence');
+  assert.equal(audio.paused, true, 'still paused');
+});
+
+test('back-to-reading shortcut: a loading clip claims it without queueing a pause', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1', { fromClick: true });
+  assert.equal(await app.command('back-to-reading'), true, 'claimed');
+  const audio = app.addAudio('ra-1');
+  await app.send('SYNTHESIZE_REQUEST_COMPLETED', 'ra-1');
+  await tick(150);
+  assert.equal(audio.paused, false, 'the clip still starts playing');
+});
+
+// ChatGPT removes far-off replies from the page and puts them back when their
+// place is scrolled near (seen live 2026-12-23), sometimes at a shifted position.
+// The sentence sits at content position `state.at`; the reply is mounted only
+// while the view is within one screen of it.
+async function virtualized(app, { shift = 0, returns = true } = {}) {
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  const v = { at: 900, returns };
+  s.state.scrollHeight = 12000;
+  s.state.rectFor = () => {
+    const top = v.at - s.scroller.scrollTop;
+    return { top, bottom: top + 30, height: 30, left: 10, right: 110, width: 100 };
+  };
+  const place = () => {
+    const near = v.returns && Math.abs(v.at - 200 - s.scroller.scrollTop) <= 600;
+    if (near && !s.reply.isConnected) s.turn.prepend(s.reply);
+    else if (!near) s.reply.remove();
+  };
+  s.scroller.scrollBy = (o) => {
+    s.scrolls.push({ ...o });
+    s.scroller.scrollTop = Math.max(0, Math.min(11400, s.scroller.scrollTop + o.top));
+    setTimeout(place, 20);
+    s.scroller.dispatchEvent(new app.window.Event('scroll'));
+    queueMicrotask(() => s.scroller.dispatchEvent(new app.window.Event('scrollend')));
+  };
+  s.scroller.scrollTop = 700;
+  const audio = await follow(app, s);
+  // The user goes far down the chat, and ChatGPT drops the reply
+  dispatchIn(app, s.reply, 'wheel');
+  s.scroller.scrollTop = 8000;
+  await tick(150);
+  v.at += shift;
+  v.returns = returns;
+  s.reply.remove();
+  await tick(150);
+  s.scrolls.length = 0;
+  const inView = () => s.reply.isConnected && s.state.rectFor().top >= 0 && s.state.rectFor().top < 600;
+  return { s, v, audio, inView };
+}
+
+test('back-to-reading: brings back a reply that ChatGPT removed from the page, then lands on the sentence', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { audio, inView } = await virtualized(app);
+  assert.ok(!inView(), 'gone');
+  assert.equal(await app.command('back-to-reading'), true);
+  await tick(700);
+  assert.ok(inView(), 'the sentence is back on screen');
+  assert.ok(!app.shown('.back-to-reading'), 'chip hidden after returning');
+  assert.equal(audio.paused, false, 'playback untouched');
+});
+
+test('back-to-reading: finds the removed reply when the page layout shifted meanwhile', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { inView } = await virtualized(app, { shift: 1500 });
+  await app.command('back-to-reading');
+  await tick(3500);
+  assert.ok(inView(), 'found by searching around the remembered place');
+});
+
+test('back-to-reading: works for a removed reply while paused', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { audio, inView } = await virtualized(app);
+  audio.pause();
+  await tick(150);
+  await app.command('back-to-reading');
+  await tick(700);
+  assert.ok(inView(), 'returned');
+  assert.equal(audio.paused, true, 'still paused');
+});
+
+test('back-to-reading: puts the user back where they were when the reply never returns', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { s } = await virtualized(app, { returns: false });
+  await app.command('back-to-reading');
+  await tick(150);
+  assert.notEqual(s.scroller.scrollTop, 8000, 'searching');
+  await tick(6500);
+  assert.equal(s.scroller.scrollTop, 8000, 'restored');
+});
+
+test('back-to-reading: a user scroll stops the search at once', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { s } = await virtualized(app, { returns: false });
+  await app.command('back-to-reading');
+  await tick(150);
+  dispatchIn(app, s.scroller, 'wheel');
+  const count = s.scrolls.length;
+  await tick(1200);
+  assert.equal(s.scrolls.length, count, 'no more scrolling');
+});
+
+test('back-to-reading: the chip stays available while the reply is removed, and works from there', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { inView } = await virtualized(app);
+  assert.ok(app.shown('.back-to-reading'), 'still offered with the reply gone');
+  app.$('.back-to-reading').click();
+  await tick(700);
+  assert.ok(inView(), 'returned by the chip');
+});
+
+test('back-to-reading: re-aims when ChatGPT restores messages above and pushes the sentence away', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const s = scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>');
+  let at = 5000;
+  s.state.scrollHeight = 12000;
+  s.state.rectFor = () => {
+    const top = at - s.scroller.scrollTop;
+    return { top, bottom: top + 30, height: 30, left: 10, right: 110, width: 100 };
+  };
+  let shifted = false;
+  s.scroller.scrollBy = (o) => {
+    s.scrolls.push({ ...o });
+    s.scroller.scrollTop += o.top;
+    s.scroller.dispatchEvent(new app.window.Event('scroll'));
+    if (shifted) return;
+    shifted = true;
+    setTimeout(() => {
+      at += 2100; // older messages came back above the reply
+      s.state.scrollHeight += 3400;
+      s.scroller.scrollTop += 60;
+      s.scroller.dispatchEvent(new app.window.Event('scroll'));
+    }, 90);
+  };
+  s.scroller.scrollTop = 4800;
+  await follow(app, s);
+  dispatchIn(app, s.reply, 'wheel');
+  s.scroller.scrollTop = 9000;
+  await tick(150);
+  assert.equal(s.scrolls.length, 0, 'the first scroll is the return itself');
+  await app.command('back-to-reading');
+  await tick(800);
+  assert.ok(shifted);
+  const { top } = s.state.rectFor();
+  assert.ok(top >= 0 && top < 600, `the sentence is on screen after the shift: ${top}`);
+  assert.ok(!app.shown('.back-to-reading'), 'not put on hold by the page’s own shift');
+  // Once settled, a user scroll holds as usual
+  dispatchIn(app, s.reply, 'wheel');
+  s.scroller.scrollTop = 1000;
+  await tick(150);
+  const count = s.scrolls.length;
+  await tick(600);
+  assert.equal(s.scrolls.length, count, 'the user is not pulled back');
+  assert.ok(app.shown('.back-to-reading'));
+});
+
+test('back-to-reading: does nothing after switching to another chat', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { s } = await virtualized(app);
+  app.window.history.pushState({}, '', '/c/another-chat');
+  await tick(150);
+  assert.ok(!app.shown('.back-to-reading'), 'no chip in the other chat');
+  assert.equal(await app.command('back-to-reading'), true, 'still this tab’s clip');
+  await tick(500);
+  assert.equal(s.scrolls.length, 0, 'the other chat is not scrolled');
+});
+
+test('back-to-reading shortcut: with Follow along off it does nothing', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { s, audio } = await scrolledAway(app);
+  app.$('.follow-button').click();
+  assert.equal(await app.command('back-to-reading'), true);
+  assert.equal(s.scrolls.length, 0, 'no scroll');
+  assert.equal(audio.paused, false);
+});
+
+test('back-to-reading tip: rotates in with its keys only when there is a sentence to return to', async (t) => {
+  const setup = async (followable) => {
+    const app = await loadPlayer({ storage: { 'chatgpt-read-aloud-controls:coach': '1' } });
+    t.after(app.close);
+    app.window.chrome.runtime.sendMessage = async () => ({ 'back-to-reading': 'Alt+Shift+H' });
+    // Rotate fast instead of every 6 s
+    const setIntervalReal = app.window.setInterval.bind(app.window);
+    app.window.setInterval = (fn, ms) => setIntervalReal(fn, ms === 6000 ? 20 : ms);
+    if (followable) await follow(app, scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>'), IN_BAND);
+    else await app.loadClip();
+    const seen = new Set();
+    for (let i = 0; i < 90; i++) {
+      seen.add(app.$('.tip').textContent);
+      await tick(20);
+    }
+    return seen;
+  };
+  assert.ok((await setup(true)).has('AltShiftHBack to reading'), 'tip shown with Follow along available');
+  assert.ok(!(await setup(false)).has('AltShiftHBack to reading'), 'not advertised when it would do nothing');
+});
+
+test('manifest: every shortcut has a localized name, and at most four suggest a key (Chrome’s limit)', () => {
+  const read = (path) => JSON.parse(readFileSync(new URL(`../${path}`, import.meta.url), 'utf8'));
+  const { commands } = read('manifest.json');
+  assert.deepEqual(commands['back-to-reading']?.suggested_key, { default: 'Alt+Shift+H', mac: 'MacCtrl+Shift+H' });
+  assert.ok(Object.values(commands).filter((c) => c.suggested_key).length <= 4);
+  for (const lang of readdirSync(new URL('../_locales/', import.meta.url))) {
+    const messages = read(`_locales/${lang}/messages.json`);
+    for (const { description } of Object.values(commands)) {
+      assert.ok(messages[description.replace(/^__MSG_|__$/g, '')]?.message, `${lang}: ${description}`);
+    }
+  }
+});

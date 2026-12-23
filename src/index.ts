@@ -132,6 +132,15 @@ const AUTOSCROLL_GROWTH_PX = 8;
 // A selection holds following only while it is live — pointer down, or changed
 // this recently. A selection left on the page long ago must not block forever.
 const AUTOSCROLL_SELECTION_HOLD_MS = 2000;
+// Back to reading when ChatGPT has removed the reply from the page (it keeps
+// only the messages near the view): jump to the remembered place and search
+// around it until the reply is put back.
+const RETURN_HOP_MS = 400; // wait per hop; ChatGPT took ~200 ms to put a reply back (2026-12-23)
+const RETURN_HOP_VIEWS = 0.8; // hop size, in screens
+const RETURN_MAX_HOPS = 13; // the place itself, then up to 6 hops either side
+const RETURN_SETTLE_MS = 3000; // reply on the page: how long to keep aiming at its sentence
+const RETURN_STEADY_MS = 400; // done once the sentence has stayed in place this long
+const REPLY_GONE_MS = 1000; // gone this long = removed, not a quick re-render
 
 // Phrase starts from the interceptor's pause list (numbers only; anything
 // else, e.g. from a page script posting to us, is ignored)
@@ -1046,7 +1055,9 @@ const SHORTCUT_TIPS = [
   { command: 'rewind', key: 'cmdRewind', fallback: 'Rewind 10 seconds' },
   { command: 'play-pause', key: 'cmdPlayPause', fallback: 'Play / pause' },
   { command: 'forward', key: 'cmdForward', fallback: 'Forward 10 seconds' },
-] as const;
+  // Only when there is a sentence to return to, like the sentence-click tip
+  { command: 'back-to-reading', key: 'pBackToReading', fallback: 'Back to reading', seek: true },
+];
 const MEDIA_KEYS = ['⏮\uFE0E', '⏯\uFE0E', '⏭\uFE0E'];
 const MAC_KEY_NAMES: Record<string, string> = { '⌃': 'Ctrl', '⇧': 'Shift', '⌥': 'Option', '⌘': 'Cmd' };
 
@@ -1073,6 +1084,7 @@ function loadingTips(shortcuts: Record<string, string>): LoadingTip[] {
   const tips: LoadingTip[] = SHORTCUT_TIPS.filter((tip) => shortcuts[tip.command]).map((tip) => ({
     keys: shortcutKeys(shortcuts[tip.command]),
     label: t(tip.key, tip.fallback),
+    seek: tip.seek,
   }));
   tips.push({ keys: MEDIA_KEYS, label: t('pMediaKeys', 'Media keys work too') });
   tips.push({ keys: [isMacPlatform() ? 'Option' : 'Alt'], label: t('pSeekTip', '+ click a sentence to play from there'), seek: true });
@@ -1262,6 +1274,20 @@ class ChatGPTReadAloudController {
   private scrolledBeforeMap = false;
   // Our own scroll is animating: scroll events during it are ours, not the user's.
   private autoScrolling = false;
+  // Where the spoken sentence last was, as the scrollTop that shows it, so we can
+  // go back there after ChatGPT removes the reply from the page.
+  private readingPlace: { scroller: Element; top: number } | null = null;
+  private replyGoneAt = 0;
+  // A "Back to reading" in progress (see stepReturn)
+  private returning: {
+    scroller: Element;
+    origin: number;
+    place: number;
+    hops: number;
+    nextAt: number;
+    foundAt: number;
+    steadyAt: number;
+  } | null = null;
   // The in-flight scroll's start and expected target scrollTop, so a scroll
   // event that lands outside that path is recognised as the page's or the
   // user's, not ours (1.7.0 review P3).
@@ -1349,6 +1375,10 @@ class ChatGPTReadAloudController {
           break;
         case 'forward':
           this.skipForward();
+          break;
+        case 'back-to-reading':
+          // Same as clicking the chip, whether or not it is on screen
+          this.resumeReading();
           break;
         default:
           return;
@@ -1768,6 +1798,9 @@ class ChatGPTReadAloudController {
     this.lastScrollHeight = 0;
     this.scrollHeightGrewAt = 0;
     this.lastPreviousPressAt = 0;
+    this.readingPlace = null;
+    this.replyGoneAt = 0;
+    this.returning = null;
     this.clearAutoScrollInFlight();
     this.setBackToReading(false);
   }
@@ -2583,6 +2616,7 @@ class ChatGPTReadAloudController {
       this.maintainSeekMap();
       this.refreshFollowButton(); // flips loading -> unavailable once PAUSES times out (RT-84)
       this.updateSentenceHighlight();
+      this.stepReturn(); // finish a "Back to reading" the user asked for
       this.updateAutoScroll(); // follow the spoken sentence; manage the chip
       this.checkAutoReadLockIdle(); // release the cross-tab lock if left paused too long
 
@@ -3325,6 +3359,10 @@ class ChatGPTReadAloudController {
       'scroll',
       (e) => {
         if (e.target !== this.currentScroller && e.target !== document) return;
+        // While returning to the sentence, ChatGPT restores messages and moves
+        // the page; only a scrollbar drag here is the user (wheel, touch and
+        // keys are caught above).
+        if (this.returning && !this.scrollPointerDown) return;
         // Our own scroll animates toward a known target; ignore only the events
         // that land on that path. A position our animation doesn't explain (the
         // page jumped, or the user scrolled during our flight) is theirs, so
@@ -3384,6 +3422,7 @@ class ChatGPTReadAloudController {
   // if the sentence has gone off screen (owner 2026-12-07).
   private onUserScrollIntent(): void {
     if (!loadPrefs().followAlong) return;
+    this.returning = null; // the user took over: stop searching
     // No map, or a streaming map with nothing highlighted yet (acquiring): a
     // scroll arms scrolledBeforeMap so the map arriving never jumps the page
     // the user moved (design item 4).
@@ -3466,7 +3505,7 @@ class ChatGPTReadAloudController {
   private sentencePlacement(
     range: Range,
     root: Element,
-  ): { scroller: Element; delta: number; inBand: boolean; visible: boolean } | null {
+  ): { scroller: Element; delta: number; top: number; inBand: boolean; visible: boolean } | null {
     const scroller = this.scrollContainerFor(root);
     if (!scroller) return null;
     const rect = range.getBoundingClientRect();
@@ -3485,7 +3524,7 @@ class ChatGPTReadAloudController {
     const max = scroller.scrollHeight - scroller.clientHeight;
     const cur = scroller.scrollTop;
     const delta = Math.max(-cur, Math.min(max - cur, rect.top - desiredTop));
-    return { scroller, delta, inBand, visible };
+    return { scroller, delta, top: cur + delta, inBand, visible };
   }
 
   private performAutoScroll(scroller: Element, delta: number): void {
@@ -3562,6 +3601,16 @@ class ChatGPTReadAloudController {
   private updateAutoScroll(): void {
     const map = this.seekMap;
     const audio = this.audioPlayer;
+    if (this.returning) return; // stepReturn owns the page until it is done
+    if (this.replyRemoved()) {
+      // Still a place to go back to, so keep offering it. Give a quick re-render
+      // a moment first, and don't start offering it while paused.
+      this.currentScroller = null;
+      this.replyGoneAt ||= Date.now();
+      if (!audio?.paused && Date.now() - this.replyGoneAt >= REPLY_GONE_MS) this.autoScrollHeld = true;
+      return this.setBackToReading(this.autoScrollHeld);
+    }
+    this.replyGoneAt = 0;
     // Cheapest gates first (RT low: poll cost)
     if (!map || !audio || !loadPrefs().followAlong || !map.root.isConnected || document.hidden) {
       this.currentScroller = null;
@@ -3594,6 +3643,7 @@ class ChatGPTReadAloudController {
     const range = this.rangeFor(map, map.sentences[index]);
     const placement = range ? this.sentencePlacement(range, map.root) : null;
     if (!placement) return this.setBackToReading(false);
+    this.readingPlace = { scroller, top: placement.top };
 
     // 0. The user scrolled away before the map existed: start held if the
     //    sentence is off screen, so the map arriving never jumps the page
@@ -3658,26 +3708,97 @@ class ChatGPTReadAloudController {
     return !!node && scroller.contains(node) && !this.inPlayer(node);
   }
 
-  // The user clicked "Back to reading": release the hold/suspension and bring the
-  // reading position back into view, then hide the chip. Never moves focus off
-  // the page (focus stays within the player).
+  // The user clicked "Back to reading" or pressed its shortcut: release the
+  // hold/suspension and bring the reading position back into view, then hide the
+  // chip. Never moves focus off the page (focus stays within the player).
   private resumeReading(): void {
-    // The click is the user's choice: an earlier selection must not re-hold
+    // This is the user's choice: an earlier selection must not re-hold
     this.lastSelectionChangeAt = 0;
     this.autoScrollSuspendedUntil = 0;
     this.autoScrollHeld = false;
-    const map = this.seekMap;
-    const audio = this.audioPlayer;
-    if (map && audio && map.root.isConnected) {
-      this.updateSentenceHighlight(true);
-      // Nothing highlighted yet (streaming, acquiring): no sentence to bring back.
-      if (this.highlighted >= 0) {
-        const range = this.rangeFor(map, map.sentences[this.highlighted]);
-        const placement = range ? this.sentencePlacement(range, map.root) : null;
-        if (placement && !placement.inBand) this.performAutoScroll(placement.scroller, placement.delta);
-      }
+    const removed = this.replyRemoved();
+    const origin = this.readingPlace?.scroller.scrollTop ?? 0;
+    // Nothing highlighted yet (streaming, acquiring): no sentence to bring back
+    if (removed || this.aimAtSentence(true)) {
+      const { scroller, top } = this.readingPlace!;
+      this.scrolledBeforeMap = false; // or a rebuilt map would start on hold
+      this.returning = { scroller, origin, place: top, hops: 0, nextAt: 0, foundAt: 0, steadyAt: 0 };
     }
     this.setBackToReading(false);
+    if (removed) this.stepReturn();
+  }
+
+  // Scroll to the spoken sentence unless it is already in place. Returns whether
+  // it is in place, or null when there is no sentence on the page to aim at.
+  private aimAtSentence(repaint = false): { inPlace: boolean } | null {
+    const map = this.seekMap;
+    if (!map || !this.audioPlayer || !map.root.isConnected) return null;
+    if (repaint) this.updateSentenceHighlight(true);
+    if (this.highlighted < 0) return null;
+    const range = this.rangeFor(map, map.sentences[this.highlighted]);
+    const placement = range ? this.sentencePlacement(range, map.root) : null;
+    if (!placement) return null;
+    this.readingPlace = { scroller: placement.scroller, top: placement.top };
+    const inPlace = placement.inBand || Math.abs(placement.delta) < AUTOSCROLL_MIN_DELTA_PX;
+    if (!inPlace && !this.autoScrolling) this.performAutoScroll(placement.scroller, placement.delta);
+    return { inPlace };
+  }
+
+  // ChatGPT took the reply being read off the page (it keeps only the messages
+  // near the view), but this is still its chat and we know where it was.
+  private replyRemoved(): boolean {
+    const want = this.seekMapWanted;
+    return (
+      !!this.audioPlayer &&
+      !!want &&
+      want.page === location.pathname &&
+      !this.seekMap?.root.isConnected &&
+      !!this.readingPlace?.scroller.isConnected &&
+      !document.hidden &&
+      loadPrefs().followAlong
+    );
+  }
+
+  // Run every poll while returning. With the reply on the page, keep aiming at
+  // the sentence until it stays put: ChatGPT restores messages around it, which
+  // moves it. With the reply removed, hop to the remembered place, then outwards
+  // on either side of it, until ChatGPT puts the reply back.
+  private stepReturn(): void {
+    const r = this.returning;
+    if (!r) return;
+    const want = this.seekMapWanted;
+    if (!want || want.page !== location.pathname || !r.scroller.isConnected) {
+      this.returning = null;
+      return;
+    }
+    const now = Date.now();
+    if (findReplyById(want)) {
+      r.foundAt ||= now;
+      if (this.aimAtSentence()?.inPlace) r.steadyAt ||= now;
+      else r.steadyAt = 0; // still moving, or maintainSeekMap is rebuilding
+      const steady = r.steadyAt > 0 && now - r.steadyAt >= RETURN_STEADY_MS;
+      if (steady || now - r.foundAt >= RETURN_SETTLE_MS) this.returning = null;
+      return;
+    }
+    r.foundAt = 0;
+    if (now < r.nextAt) return;
+    if (r.hops >= RETURN_MAX_HOPS) {
+      // Not found: put the user back where they were, and keep offering
+      this.returning = null;
+      this.autoScrollHeld = true;
+      this.jumpTo(r.scroller, r.origin);
+      return;
+    }
+    const step = Math.ceil(r.hops / 2) * (r.hops % 2 ? -1 : 1); // 0, -1, 1, -2, 2, ...
+    this.jumpTo(r.scroller, r.place + step * r.scroller.clientHeight * RETURN_HOP_VIEWS);
+    r.hops++;
+    r.nextAt = now + RETURN_HOP_MS;
+  }
+
+  private jumpTo(scroller: Element, top: number): void {
+    const target = Math.max(0, Math.min(scroller.scrollHeight - scroller.clientHeight, top));
+    this.beginAutoScroll(scroller, scroller.scrollTop, target, true);
+    scroller.scrollBy?.({ top: target - scroller.scrollTop, behavior: 'instant' });
   }
 
   private setBackToReading(show: boolean): void {
