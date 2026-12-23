@@ -34,6 +34,13 @@
         "mac": "MacCtrl+Shift+L"
       },
       "description": "__MSG_cmdForward__"
+    },
+    "back-to-reading": {
+      "suggested_key": {
+        "default": "Alt+Shift+H",
+        "mac": "MacCtrl+Shift+H"
+      },
+      "description": "__MSG_pBackToReading__"
     }
   },
   "action": {

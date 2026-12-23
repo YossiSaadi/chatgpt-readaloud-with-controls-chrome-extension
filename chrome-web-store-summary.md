@@ -64,7 +64,7 @@ ChatGPT on the web only gives you Play and Stop for Read Aloud. This extension a
 - Volume and mute
 - Autoplay: read the next reply when one ends, and new replies as they arrive (off by default)
 - Download the audio as an .aac file
-- Keyboard shortcuts that work from any tab: rewind 10s Alt+Shift+J, play/pause Alt+Shift+K, forward 10s Alt+Shift+L (Ctrl instead of Alt on Mac)
+- Keyboard shortcuts that work from any tab: rewind 10s Alt+Shift+J, play/pause Alt+Shift+K, forward 10s Alt+Shift+L, back to the sentence being read Alt+Shift+H (Ctrl instead of Alt on Mac)
 - Media keys and headset buttons control the player
 - Instant replay of messages you've already played, no page refresh needed
 - A sleek player that folds to a mini player when idle, and remembers where you put it
