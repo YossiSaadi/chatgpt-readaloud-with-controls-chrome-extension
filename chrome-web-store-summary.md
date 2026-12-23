@@ -1,5 +1,11 @@
 # Chrome Web Store Summary
 
+## What's New in 1.9.0
+
+- New shortcut: Alt+Shift+H (Ctrl+Shift+H on Mac) takes you back to the sentence being read, however far you've scrolled.
+- The "Back to reading" button now works in long chats, where it used to disappear or miss the sentence.
+- After updating, reload any open ChatGPT tabs.
+
 ## What's New in 1.8.0
 
 - Follow along now works while the audio is still downloading — the sentence highlights and the page scrolls to follow before the whole clip has arrived.

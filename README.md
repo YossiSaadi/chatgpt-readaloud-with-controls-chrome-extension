@@ -330,7 +330,12 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 
 ## 📝 **Changelog**
 
-### v1.8.0 (Latest)
+### v1.9.0 (Latest)
+
+- **Back to reading shortcut** — <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> on Mac) scrolls back to the sentence being read. Needs Follow along.
+- "Back to reading" now works in long chats: it stays available when ChatGPT has removed the reply from the page, and lands on the sentence even when the page shifts on the way there.
+
+### v1.8.0
 
 - **Follow along while streaming** — Follow along now works while the audio is still downloading: the sentence being read is highlighted, the page auto-scrolls to keep it in view, Alt+click (Option+click on Mac) a sentence to play from there, and step by sentence — all before the whole clip has arrived.
 - Autoplay also reads brand-new replies when ChatGPT finishes writing them, in page order (the next reply first), so a reply you just prompted starts on its own.
