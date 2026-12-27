@@ -2104,3 +2104,190 @@ assert set(_FOLLOW_PAUSED) == set(PLAYER)
 assert set(_CONTINUOUS_STOPPED) == set(PLAYER)
 assert set(_FOLLOW_SYNCING) == set(PLAYER), sorted(set(_FOLLOW_SYNCING) ^ set(PLAYER))
 assert set(_FOLLOW_NOTYETLOADED) == set(PLAYER), sorted(set(_FOLLOW_NOTYETLOADED) ^ set(PLAYER))
+
+# ---------------------------------------------------------------------------
+# Honest failures (RT-96 to RT-100): a "Buffering…" status, a request that has
+# not answered yet, and distinct failure sentences. Each tuple is:
+#   (buffering, still waiting for ChatGPT, the audio stopped arriving,
+#    you're offline, ChatGPT is limiting requests + wait a moment,
+#    the rest of the audio didn't load, this clip couldn't be played)
+# The last five are followed by the sentence that says what to do, taken from
+# the strings that already say it in each language: "Try Read aloud again"
+# (pLoadError) or "Reload the page to hear it again" (pReplayUnavailable), so
+# ChatGPT's own name for Read aloud stays the same everywhere.
+# ---------------------------------------------------------------------------
+_FAILURES = {
+    "en": ("Buffering…", "Still waiting for ChatGPT…", "The audio stopped arriving.", "You're offline.",
+           "ChatGPT is limiting requests right now. Wait a moment.", "The rest of the audio didn't load.",
+           "This clip couldn't be played."),
+    "am": ("በማቋት ላይ…", "አሁንም ChatGPTን በመጠበቅ ላይ…", "ድምፁ መምጣት አቁሟል።", "ከመስመር ውጭ ነዎት።",
+           "ChatGPT አሁን ጥያቄዎችን እየገደበ ነው። ትንሽ ይጠብቁ።", "የቀረው ድምፅ አልተጫነም።", "ይህን ቅንጥብ ማጫወት አልተቻለም።"),
+    "ar": ("جارٍ التخزين المؤقت…", "ما زلنا بانتظار ChatGPT…", "توقف وصول الصوت.", "أنت غير متصل بالإنترنت.",
+           "يقيّد ChatGPT الطلبات حاليًا. انتظر قليلًا.", "لم يُحمَّل باقي الصوت.", "تعذّر تشغيل هذا المقطع."),
+    "bg": ("Буфериране…", "Все още се изчаква ChatGPT…", "Аудиото спря да пристига.", "Нямате връзка с интернет.",
+           "ChatGPT ограничава заявките в момента. Изчакайте малко.", "Останалата част от аудиото не се зареди.",
+           "Този откъс не можа да се възпроизведе."),
+    "bn": ("বাফার হচ্ছে…", "এখনও ChatGPT-এর অপেক্ষায়…", "অডিও আসা বন্ধ হয়ে গেছে।", "আপনি অফলাইনে আছেন।",
+           "ChatGPT এই মুহূর্তে অনুরোধ সীমিত করছে। একটু অপেক্ষা করুন।", "অডিওর বাকি অংশ লোড হয়নি।",
+           "এই ক্লিপটি চালানো যায়নি।"),
+    "ca": ("S'està carregant a la memòria intermèdia…", "Encara s'espera ChatGPT…", "L'àudio ha deixat d'arribar.",
+           "No tens connexió.", "ChatGPT està limitant les sol·licituds ara mateix. Espera un moment.",
+           "La resta de l'àudio no s'ha carregat.", "Aquest clip no s'ha pogut reproduir."),
+    "cs": ("Ukládání do vyrovnávací paměti…", "Stále se čeká na ChatGPT…", "Zvuk přestal přicházet.", "Jste offline.",
+           "ChatGPT teď omezuje požadavky. Chvíli počkejte.", "Zbytek zvuku se nenačetl.",
+           "Tento úryvek se nepodařilo přehrát."),
+    "da": ("Bufferer…", "Venter stadig på ChatGPT…", "Lyden holdt op med at komme.", "Du er offline.",
+           "ChatGPT begrænser anmodninger lige nu. Vent et øjeblik.", "Resten af lyden blev ikke indlæst.",
+           "Dette klip kunne ikke afspilles."),
+    "de": ("Wird gepuffert…", "Warte weiterhin auf ChatGPT…", "Es kommt kein Audio mehr an.", "Du bist offline.",
+           "ChatGPT begrenzt gerade die Anfragen. Warte einen Moment.", "Der Rest des Audios wurde nicht geladen.",
+           "Dieser Clip konnte nicht abgespielt werden."),
+    "el": ("Αποθήκευση στην προσωρινή μνήμη…", "Ακόμη σε αναμονή για το ChatGPT…", "Ο ήχος σταμάτησε να φτάνει.",
+           "Είστε εκτός σύνδεσης.", "Το ChatGPT περιορίζει τα αιτήματα αυτήν τη στιγμή. Περιμένετε λίγο.",
+           "Ο υπόλοιπος ήχος δεν φορτώθηκε.", "Δεν ήταν δυνατή η αναπαραγωγή αυτού του αποσπάσματος."),
+    "es": ("Almacenando en búfer…", "Seguimos esperando a ChatGPT…", "El audio ha dejado de llegar.",
+           "No tienes conexión.", "ChatGPT está limitando las solicitudes en este momento. Espera un momento.",
+           "El resto del audio no se ha cargado.", "No se pudo reproducir este clip."),
+    "et": ("Puhverdamine…", "Ootame endiselt ChatGPT-d…", "Heli ei tule enam juurde.", "Sa oled võrguühenduseta.",
+           "ChatGPT piirab praegu päringuid. Oota hetk.", "Ülejäänud heli ei laaditud.",
+           "Seda klippi ei õnnestunud esitada."),
+    "fa": ("در حال بافر کردن…", "هنوز در انتظار ChatGPT…", "دریافت صدا متوقف شد.", "شما آفلاین هستید.",
+           "ChatGPT در حال حاضر درخواست‌ها را محدود کرده است. کمی صبر کنید.", "بقیهٔ صدا بارگیری نشد.",
+           "این کلیپ پخش نشد."),
+    "fi": ("Puskuroidaan…", "Odotetaan yhä ChatGPT:tä…", "Ääntä ei enää saapunut.", "Olet offline-tilassa.",
+           "ChatGPT rajoittaa pyyntöjä juuri nyt. Odota hetki.", "Loppuosa äänestä ei latautunut.",
+           "Tätä leikettä ei voitu toistaa."),
+    "fil": ("Nagba-buffer…", "Naghihintay pa rin sa ChatGPT…", "Huminto ang pagdating ng audio.", "Offline ka.",
+            "Nililimitahan ng ChatGPT ang mga request ngayon. Maghintay sandali.", "Hindi na-load ang natitirang audio.",
+            "Hindi ma-play ang clip na ito."),
+    "fr": ("Mise en mémoire tampon…", "Toujours en attente de ChatGPT…", "L'audio a cessé d'arriver.",
+           "Vous êtes hors ligne.", "ChatGPT limite les requêtes pour le moment. Patientez un instant.",
+           "Le reste de l'audio n'a pas été chargé.", "Impossible de lire cet extrait."),
+    "gu": ("બફર થઈ રહ્યું છે…", "હજી ChatGPTની રાહ જોવાઈ રહી છે…", "ઑડિયો આવવાનું બંધ થઈ ગયું.", "તમે ઑફલાઇન છો.",
+           "ChatGPT હાલમાં વિનંતીઓ મર્યાદિત કરી રહ્યું છે. થોડી રાહ જુઓ.", "બાકીનો ઑડિયો લોડ થયો નથી.",
+           "આ ક્લિપ ચલાવી શકાઈ નથી."),
+    "he": ("מתבצעת טעינה למאגר…", "עדיין ממתינים ל-ChatGPT…", "האודיו הפסיק להגיע.", "אין חיבור לאינטרנט.",
+           "ChatGPT מגביל כרגע בקשות. כדאי להמתין רגע.", "שאר האודיו לא נטען.", "לא ניתן לנגן את הקטע הזה."),
+    "hi": ("बफ़र हो रहा है…", "अब भी ChatGPT का इंतज़ार है…", "ऑडियो आना बंद हो गया।", "आप ऑफ़लाइन हैं।",
+           "ChatGPT अभी अनुरोधों को सीमित कर रहा है। थोड़ी देर रुकें।", "बाकी ऑडियो लोड नहीं हुआ।",
+           "यह क्लिप चलाई नहीं जा सकी।"),
+    "hr": ("Međuspremanje…", "Još se čeka ChatGPT…", "Zvuk je prestao pristizati.", "Niste povezani s internetom.",
+           "ChatGPT trenutačno ograničava zahtjeve. Pričekajte trenutak.", "Ostatak zvuka nije se učitao.",
+           "Ovaj isječak nije se mogao reproducirati."),
+    "hu": ("Pufferelés…", "Még mindig várakozás a ChatGPT-re…", "A hang nem érkezik tovább.", "Nincs internetkapcsolat.",
+           "A ChatGPT jelenleg korlátozza a kéréseket. Várjon egy kicsit.", "A hang hátralévő része nem töltődött be.",
+           "Ezt a részletet nem sikerült lejátszani."),
+    "id": ("Melakukan buffering…", "Masih menunggu ChatGPT…", "Audio berhenti masuk.", "Anda sedang offline.",
+           "ChatGPT sedang membatasi permintaan. Tunggu sebentar.", "Sisa audio tidak termuat.",
+           "Klip ini tidak dapat diputar."),
+    "it": ("Buffering in corso…", "Ancora in attesa di ChatGPT…", "L'audio ha smesso di arrivare.", "Sei offline.",
+           "ChatGPT sta limitando le richieste in questo momento. Attendi un momento.",
+           "Il resto dell'audio non è stato caricato.", "Impossibile riprodurre questa clip."),
+    "ja": ("バッファリング中…", "ChatGPT の応答を引き続き待っています…", "音声が届かなくなりました。", "オフラインです。",
+           "現在 ChatGPT がリクエストを制限しています。しばらくお待ちください。", "音声の残りを読み込めませんでした。",
+           "このクリップを再生できませんでした。"),
+    "kn": ("ಬಫರ್ ಆಗುತ್ತಿದೆ…", "ಇನ್ನೂ ChatGPT ಗಾಗಿ ಕಾಯಲಾಗುತ್ತಿದೆ…", "ಆಡಿಯೋ ಬರುವುದು ನಿಂತಿದೆ.", "ನೀವು ಆಫ್‌ಲೈನ್‌ನಲ್ಲಿದ್ದೀರಿ.",
+           "ChatGPT ಈಗ ವಿನಂತಿಗಳನ್ನು ಮಿತಿಗೊಳಿಸುತ್ತಿದೆ. ಸ್ವಲ್ಪ ಸಮಯ ಕಾಯಿರಿ.", "ಉಳಿದ ಆಡಿಯೋ ಲೋಡ್ ಆಗಲಿಲ್ಲ.",
+           "ಈ ಕ್ಲಿಪ್ ಅನ್ನು ಪ್ಲೇ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ."),
+    "ko": ("버퍼링 중…", "아직 ChatGPT를 기다리는 중…", "오디오가 더 이상 들어오지 않습니다.", "오프라인 상태입니다.",
+           "ChatGPT가 현재 요청을 제한하고 있습니다. 잠시 기다려 주세요.", "나머지 오디오를 불러오지 못했습니다.",
+           "이 클립을 재생할 수 없습니다."),
+    "lt": ("Kaupiama buferyje…", "Vis dar laukiama ChatGPT…", "Garsas nebeatkeliauja.", "Esate neprisijungę.",
+           "ChatGPT šiuo metu riboja užklausas. Šiek tiek palaukite.", "Likusi garso dalis neįkelta.",
+           "Šio įrašo nepavyko paleisti."),
+    "lv": ("Notiek buferizācija…", "Joprojām gaida ChatGPT…", "Audio vairs nepienāk.", "Jūs esat bezsaistē.",
+           "ChatGPT pašlaik ierobežo pieprasījumus. Brīdi uzgaidiet.", "Atlikušais audio netika ielādēts.",
+           "Šo klipu neizdevās atskaņot."),
+    "ml": ("ബഫർ ചെയ്യുന്നു…", "ഇപ്പോഴും ChatGPT-നായി കാത്തിരിക്കുന്നു…", "ഓഡിയോ വരുന്നത് നിലച്ചു.", "നിങ്ങൾ ഓഫ്‌ലൈനാണ്.",
+           "ChatGPT ഇപ്പോൾ അഭ്യർത്ഥനകൾ പരിമിതപ്പെടുത്തുന്നു. അൽപ്പസമയം കാത്തിരിക്കുക.", "ബാക്കി ഓഡിയോ ലോഡ് ആയില്ല.",
+           "ഈ ക്ലിപ്പ് പ്ലേ ചെയ്യാനായില്ല."),
+    "mr": ("बफर होत आहे…", "अजूनही ChatGPT ची प्रतीक्षा आहे…", "ऑडिओ येणे थांबले.", "तुम्ही ऑफलाइन आहात.",
+           "ChatGPT सध्या विनंत्या मर्यादित करत आहे. थोडा वेळ थांबा.", "उर्वरित ऑडिओ लोड झाला नाही.",
+           "ही क्लिप प्ले करता आली नाही."),
+    "ms": ("Menimbal…", "Masih menunggu ChatGPT…", "Audio berhenti tiba.", "Anda berada di luar talian.",
+           "ChatGPT sedang mengehadkan permintaan. Tunggu sebentar.", "Baki audio tidak dimuatkan.",
+           "Klip ini tidak dapat dimainkan."),
+    "nl": ("Bufferen…", "Nog steeds aan het wachten op ChatGPT…", "Er komt geen audio meer binnen.", "Je bent offline.",
+           "ChatGPT beperkt op dit moment het aantal verzoeken. Wacht even.", "De rest van de audio is niet geladen.",
+           "Deze clip kon niet worden afgespeeld."),
+    "no": ("Bufrer…", "Venter fortsatt på ChatGPT…", "Lyden sluttet å komme.", "Du er frakoblet.",
+           "ChatGPT begrenser forespørsler akkurat nå. Vent litt.", "Resten av lyden ble ikke lastet inn.",
+           "Dette klippet kunne ikke spilles av."),
+    "pl": ("Buforowanie…", "Nadal czekamy na ChatGPT…", "Audio przestało napływać.", "Jesteś offline.",
+           "ChatGPT ogranicza teraz liczbę żądań. Poczekaj chwilę.", "Reszta audio nie została załadowana.",
+           "Nie udało się odtworzyć tego fragmentu."),
+    "pt_BR": ("Armazenando em buffer…", "Ainda aguardando o ChatGPT…", "O áudio parou de chegar.", "Você está offline.",
+              "O ChatGPT está limitando as solicitações no momento. Aguarde um momento.",
+              "O restante do áudio não foi carregado.", "Não foi possível reproduzir este trecho."),
+    "pt_PT": ("A colocar em memória intermédia…", "Ainda a aguardar o ChatGPT…", "O áudio deixou de chegar.",
+              "Está offline.", "O ChatGPT está a limitar os pedidos neste momento. Aguarde um momento.",
+              "O resto do áudio não foi carregado.", "Não foi possível reproduzir este excerto."),
+    "ro": ("Se încarcă în buffer…", "Încă se așteaptă ChatGPT…", "Audio nu mai sosește.", "Ești offline.",
+           "ChatGPT limitează solicitările în acest moment. Așteaptă puțin.",
+           "Restul conținutului audio nu s-a încărcat.", "Acest clip nu a putut fi redat."),
+    "ru": ("Буферизация…", "Всё ещё ждём ChatGPT…", "Аудио перестало поступать.", "Нет подключения к интернету.",
+           "ChatGPT сейчас ограничивает запросы. Подождите немного.", "Остальная часть аудио не загрузилась.",
+           "Не удалось воспроизвести этот фрагмент."),
+    "sk": ("Ukladá sa do vyrovnávacej pamäte…", "Stále sa čaká na ChatGPT…", "Zvuk prestal prichádzať.", "Ste offline.",
+           "ChatGPT teraz obmedzuje požiadavky. Chvíľu počkajte.", "Zvyšok zvuku sa nenačítal.",
+           "Tento úryvok sa nepodarilo prehrať."),
+    "sl": ("Medpomnjenje…", "Še vedno čakamo na ChatGPT…", "Zvok je prenehal prihajati.", "Nimate povezave.",
+           "ChatGPT trenutno omejuje zahteve. Počakajte trenutek.", "Preostali zvok se ni naložil.",
+           "Tega posnetka ni bilo mogoče predvajati."),
+    "sr": ("Баферовање…", "И даље се чека ChatGPT…", "Аудио снимак је престао да стиже.", "Нисте повезани на интернет.",
+           "ChatGPT тренутно ограничава захтеве. Сачекајте мало.", "Остатак аудио снимка није учитан.",
+           "Репродукција овог исечка није успела."),
+    "sv": ("Buffrar…", "Väntar fortfarande på ChatGPT…", "Ljudet slutade komma.", "Du är offline.",
+           "ChatGPT begränsar förfrågningar just nu. Vänta en stund.", "Resten av ljudet lästes inte in.",
+           "Klippet kunde inte spelas upp."),
+    "sw": ("Inaakibisha…", "Bado inasubiri ChatGPT…", "Sauti imeacha kufika.", "Uko nje ya mtandao.",
+           "ChatGPT inadhibiti maombi kwa sasa. Subiri kidogo.", "Sehemu iliyobaki ya sauti haikupakia.",
+           "Klipu hii haikuweza kuchezwa."),
+    "ta": ("பஃபர் ஆகிறது…", "இன்னும் ChatGPT-க்காகக் காத்திருக்கிறது…", "ஆடியோ வருவது நின்றுவிட்டது.",
+           "நீங்கள் ஆஃப்லைனில் உள்ளீர்கள்.", "ChatGPT தற்போது கோரிக்கைகளைக் கட்டுப்படுத்துகிறது. சிறிது நேரம் காத்திருக்கவும்.",
+           "மீதமுள்ள ஆடியோ ஏற்றப்படவில்லை.", "இந்தக் கிளிப்பை இயக்க முடியவில்லை."),
+    "te": ("బఫర్ అవుతోంది…", "ఇంకా ChatGPT కోసం వేచి ఉంది…", "ఆడియో రావడం ఆగిపోయింది.", "మీరు ఆఫ్‌లైన్‌లో ఉన్నారు.",
+           "ChatGPT ప్రస్తుతం అభ్యర్థనలను పరిమితం చేస్తోంది. కొద్దిసేపు వేచి ఉండండి.", "మిగిలిన ఆడియో లోడ్ కాలేదు.",
+           "ఈ క్లిప్‌ను ప్లే చేయడం సాధ్యపడలేదు."),
+    "th": ("กำลังบัฟเฟอร์…", "ยังรอ ChatGPT อยู่…", "เสียงหยุดส่งมาแล้ว", "คุณออฟไลน์อยู่",
+           "ขณะนี้ ChatGPT กำลังจำกัดคำขอ โปรดรอสักครู่", "เสียงส่วนที่เหลือโหลดไม่สำเร็จ", "เล่นคลิปนี้ไม่ได้"),
+    "tr": ("Arabelleğe alınıyor…", "Hâlâ ChatGPT bekleniyor…", "Ses gelmeyi bıraktı.", "Çevrimdışısınız.",
+           "ChatGPT şu anda istekleri sınırlıyor. Biraz bekleyin.", "Sesin geri kalanı yüklenemedi.",
+           "Bu klip oynatılamadı."),
+    "uk": ("Буферизація…", "Досі чекаємо на ChatGPT…", "Аудіо перестало надходити.", "Немає підключення до інтернету.",
+           "ChatGPT зараз обмежує запити. Зачекайте трохи.", "Решта аудіо не завантажилася.",
+           "Не вдалося відтворити цей фрагмент."),
+    "vi": ("Đang tải đệm…", "Vẫn đang chờ ChatGPT…", "Âm thanh đã ngừng truyền về.", "Bạn đang ngoại tuyến.",
+           "ChatGPT hiện đang giới hạn yêu cầu. Vui lòng đợi một lát.", "Phần âm thanh còn lại chưa tải được.",
+           "Không thể phát đoạn âm thanh này."),
+    "zh_CN": ("正在缓冲…", "仍在等待 ChatGPT…", "音频已停止传入。", "您已离线。", "ChatGPT 目前正在限制请求。请稍候。",
+              "音频的其余部分未能加载。", "无法播放此片段。"),
+    "zh_TW": ("正在緩衝…", "仍在等待 ChatGPT…", "音訊已停止傳入。", "您目前處於離線狀態。", "ChatGPT 目前正在限制請求。請稍候。",
+              "音訊的其餘部分未能載入。", "無法播放此片段。"),
+}
+
+
+def _second_sentence(text, lang):
+    """The second sentence of an existing two-sentence string, and what joins the two."""
+    if lang == "th":  # Thai separates sentences with a space, not a full stop
+        return text[text.index(" ") + 1:], " "
+    for stop, joiner in (("。", ""), ("። ", " "), ("। ", " "), (". ", " ")):
+        at = text.find(stop)
+        if at >= 0:
+            return text[at + len(stop):], joiner
+    raise AssertionError(f"{lang}: no second sentence in {text!r}")
+
+
+assert set(_FAILURES) == set(PLAYER), sorted(set(_FAILURES) ^ set(PLAYER))
+for _lang, _strings in PLAYER.items():
+    _buffering, _waiting, _stalled, _offline, _limited, _cut_short, _unplayable = _FAILURES[_lang]
+    _retry, _join = _second_sentence(_strings["pLoadError"], _lang)
+    _reload, _ = _second_sentence(_strings["pReplayUnavailable"], _lang)
+    assert _retry and _reload, _lang
+    _strings["pBuffering"] = _buffering
+    _strings["pStillWaiting"] = _waiting
+    _strings["pStalled"] = _stalled + _join + _retry
+    _strings["pOffline"] = _offline + _join + _retry
+    _strings["pRateLimited"] = _limited + _join + _retry
+    _strings["pCutShort"] = _cut_short + _join + _retry
+    _strings["pClipUnplayable"] = _unplayable + _join + _reload

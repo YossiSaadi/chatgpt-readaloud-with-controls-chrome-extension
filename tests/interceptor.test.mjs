@@ -9,9 +9,10 @@ const code = ts.transpileModule(readFileSync(new URL('../src/interceptor.ts', im
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;
 
-function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder, EncodedAudioChunk, clock = { now: 0 } } = {}) {
+function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder, EncodedAudioChunk, clock = { now: 0 }, online = true, version, manualTimers = false } = {}) {
   const messages = [];
   const elements = [];
+  let lastElement = null; // the newest element, even once it is removed
   const blobs = [];
   class TestURL extends URL {
     static createObjectURL(blob) {
@@ -40,6 +41,7 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder
     createElement: () => {
       const element = {
         src: '', style: {}, dataset: {}, isConnected: false, paused: false, currentTime: 0,
+        error: null, // a test sets a MediaError-like { code } before dispatching 'error'
         listeners: {},
         addEventListener(type, listener) { (this.listeners[type] ??= []).push(listener); },
         dispatch(type) { (this.listeners[type] ?? []).forEach((listener) => listener()); },
@@ -51,7 +53,7 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder
       };
       return element;
     },
-    body: { appendChild: (element) => { elements.push(element); element.isConnected = true; } },
+    body: { appendChild: (element) => { elements.push(element); lastElement = element; element.isConnected = true; } },
     addEventListener: (type, listener) => clickListeners.push(listener),
   };
   const clickListeners = [];
@@ -61,12 +63,28 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder
     play() { titlesAtPlay.push(mediaSession.metadata?.title ?? null); return Promise.resolve(); }
   }
   const warnings = [];
+  const navigator = { mediaSession, onLine: online };
+  // manualTimers: timeouts the interceptor sets run only when the test says
+  // so (runTimers), so "nothing happens later either" can be checked without
+  // waiting out a real delay
+  const timers = [];
+  const timeouts = manualTimers
+    ? { setTimeout: (callback) => timers.push(callback), clearTimeout: (id) => { timers[id - 1] = null; } }
+    : { setTimeout, clearTimeout };
+  const runTimers = async () => {
+    for (let rounds = 0; rounds < 50 && timers.some(Boolean); rounds++) {
+      for (const callback of timers.splice(0)) callback?.();
+      await setImmediate();
+    }
+  };
   vm.runInNewContext(code, {
     window, document, URL: TestURL, Response, Request, AbortController, DOMException, Uint8Array, Int16Array, Float32Array, Blob, atob, exports: {}, MediaSource, OfflineAudioContext, AudioDecoder, EncodedAudioChunk,
     localStorage: { getItem: () => null },
-    console: { warn: (message) => warnings.push(message), log: () => {} }, setTimeout, clearTimeout,
+    console: { warn: (message) => warnings.push(message), log: () => {} }, ...timeouts,
     HTMLMediaElement: TestMediaElement, Date: { now: () => clock.now },
-    navigator: { mediaSession },
+    navigator,
+    // The build puts the version here (vite.config.ts); without it the line just omits it
+    ...(version ? { __EXTENSION_VERSION__: version } : {}),
     MediaMetadata: class { constructor(init) { this.title = init.title; } },
   });
   // A click on a toolbar button of a message. The id holder sits in a sibling
@@ -103,10 +121,19 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder
     messageNodes.push(node);
     return node;
   };
-  return { window, messages, blobs, elements, clickInMessage, clickMenuItem, clickElsewhere, chatGPTPlays, clock, cancel, titlesAtPlay, warnings, addMessageNode };
+  return { window, messages, blobs, elements, lastElement: () => lastElement, clickInMessage, clickMenuItem, clickElsewhere, chatGPTPlays, clock, cancel, titlesAtPlay, warnings, addMessageNode, navigator, runTimers };
 }
 
-const audioResponse = () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/aac' } });
+// The smallest thing that counts as audio: one whole ADTS frame (a 200 with
+// no frame in it is a failure, RT-99)
+const audioFrame = () => adts(20)[0];
+const audioResponse = () => new Response(audioFrame(), { headers: { 'content-type': 'audio/aac' } });
+// `size` bytes that open with one whole ADTS frame
+const clipOfSize = (size) => {
+  const clip = new Uint8Array(size);
+  clip.set(adts(Math.min(size, 4000))[0]);
+  return clip;
+};
 const synthesizeUrl = (messageId) => `/backend-api/synthesize?message_id=${messageId}&format=aac`;
 const types = (messages) => messages.map((message) => message.type);
 // Messages other than the pause reports: the interceptor now always reports
@@ -122,7 +149,7 @@ test('finishes downloading audio before the caller can finish playback and abort
     start(controller) {
       stream = controller;
       abort.signal.addEventListener('abort', () => controller.error(abort.signal.reason));
-      controller.enqueue(new Uint8Array([1, 2]));
+      controller.enqueue(audioFrame().slice(0, 12));
     },
   });
   const app = loadInterceptor(async () => new Response(body, { headers: { 'content-type': 'audio/aac' } }));
@@ -135,13 +162,13 @@ test('finishes downloading audio before the caller can finish playback and abort
   });
   await setImmediate();
   if (!abort.signal.aborted) {
-    stream.enqueue(new Uint8Array([3, 4]));
+    stream.enqueue(audioFrame().slice(12));
     stream.close();
   }
   await result;
   await setImmediate();
   assert.equal(returnedEarly, false, 'silent playback finished while the real download was still pending');
-  assert.deepEqual([...new Uint8Array(await app.blobs[0].arrayBuffer())], [1, 2, 3, 4]);
+  assert.deepEqual([...new Uint8Array(await app.blobs[0].arrayBuffer())], [...audioFrame()]);
   assert.equal(settled(app).at(-1).type, 'SYNTHESIZE_REQUEST_COMPLETED');
 });
 
@@ -259,7 +286,7 @@ const slowAudio = () => {
   let release;
   const body = new ReadableStream({
     start(controller) {
-      controller.enqueue(new Uint8Array([1]));
+      controller.enqueue(audioFrame());
       release = () => controller.close();
     },
   });
@@ -359,7 +386,7 @@ test('keeps any number of small clips (no count cap)', async () => {
 
 test('evicts the least recently used clips past 48 MB, and says so on replay', async () => {
   const MB = 1024 * 1024;
-  const big = () => new Response(new Uint8Array(20 * MB), { headers: { 'content-type': 'audio/aac' } });
+  const big = () => new Response(clipOfSize(20 * MB), { headers: { 'content-type': 'audio/aac' } });
   const app = loadInterceptor(async () => big());
   await app.window.fetch(synthesizeUrl('m0'));
   await app.window.fetch(synthesizeUrl('m1'));
@@ -730,7 +757,7 @@ function abortableResponse(signal, pieces = 4) {
     start(controller) { signal?.addEventListener('abort', () => controller.error(new DOMException('Aborted', 'AbortError'))); },
     async pull(controller) {
       await new Promise((r) => setTimeout(r, 5));
-      if (i++ < pieces) controller.enqueue(new Uint8Array([1, 2, 3]));
+      if (i++ < pieces) controller.enqueue(audioFrame());
       else controller.close();
     },
   });
@@ -1074,8 +1101,7 @@ test('RT-90: a late stream error after the player cleared the src does not resur
 
 test('RT-89: a replay larger than 10 MB plays from a Blob and flags an approximate timeline', async () => {
   const MB = 1024 * 1024;
-  const big = new Uint8Array(10 * MB + 1); // just over the MediaSource-replay cap
-  big.set([0xff, 0xf9, 0x58, 0x40, 0x00, 0x1f, 0xfc]); // an ADTS-looking header
+  const big = clipOfSize(10 * MB + 1); // just over the MediaSource-replay cap (opens with one whole frame)
   const mse = fakeMediaSource();
   // A real decoder is wired in, so PAUSES *would* be posted — the point is that
   // an approximate clip suppresses it (not that there is simply no decoder).
@@ -1675,4 +1701,399 @@ test('the quiet threshold sits ~6% of speech: a 4%-of-speech dip is a pause, a 9
   assert.ok(ends.some((e) => Math.abs(e - quietDipEnd) < 0.1), `the 4% dip is a pause ending ~${quietDipEnd.toFixed(2)} s: ${ends}`);
   // The 9% dip (frames 110..119, would end ~frame 120 ≈ 5.12 s) must NOT be a pause.
   assert.ok(!ends.some((e) => e > 4.8 && e < 5.4), `the 9% dip must not be a pause: ${ends}`);
+});
+
+// ---- Honest failures (RT-96, 99, 100, 109, 110, 111) ----
+
+// A response that delivers the given pieces and then breaks, like a dropped
+// connection. `before` runs just ahead of the break, so a test can wait for
+// playback to have started first.
+function brokenResponse(pieces, { error = new TypeError('network error'), type = 'audio/aac', before } = {}) {
+  let i = 0;
+  const body = new ReadableStream({
+    async pull(controller) {
+      await new Promise((r) => setTimeout(r, 2));
+      if (i < pieces.length) return controller.enqueue(pieces[i++]);
+      await before?.();
+      controller.error(error);
+    },
+  });
+  return new Response(body, { headers: { 'content-type': type } });
+}
+const streamingStarted = (app) => () => waitFor(() => types(app.messages).includes('SYNTHESIZE_REQUEST_STREAMING'));
+// The one line the interceptor prints per failed or cancelled read-aloud
+const outcomeLines = (app) => app.warnings.filter((w) => /read-aloud (failed|cancelled):/.test(w));
+const realAudio = () => new Response(join(...adts(300, 200)), { headers: { 'content-type': 'audio/aac' } });
+
+test('RT-96: a download that breaks after playback started keeps the buffered audio playing and never ends the stream', async () => {
+  const mse = fakeMediaSource();
+  const error = new TypeError('network error');
+  let app;
+  app = loadInterceptor(async () => brokenResponse(adts(300, 200, 250), { error, before: () => streamingStarted(app)() }), mse);
+  await assert.rejects(app.window.fetch(synthesizeUrl('m1')), (caught) => caught === error, 'ChatGPT sees the failure');
+  await settle();
+
+  const audio = app.elements[0];
+  assert.equal(app.elements.length, 1, 'the element is kept');
+  assert.equal(audio.paused, false, 'and not paused');
+  assert.equal(audio.dataset.streaming, 'true', 'still marked as an unfinished stream (no Download)');
+  assert.equal(audio.dataset.downloadUrl, undefined, 'the partial clip is never offered for download');
+  assert.deepEqual(mse.sources[0].buffer.appended.map((bytes) => bytes.length), [300, 200, 250], 'everything received is buffered');
+  assert.ok(!mse.sources[0].ended, 'the stream is never ended, so "ended" cannot fire');
+  const failed = app.messages.at(-1);
+  assert.equal(failed.type, 'SYNTHESIZE_REQUEST_FAILED');
+  assert.equal(failed.buffered, true, 'the player is told audio is still playing');
+  assert.notEqual(failed.aborted, true);
+  assert.ok(!types(app.messages).includes('SYNTHESIZE_REQUEST_COMPLETED'));
+
+  // The partial clip was not cached: a click on that reply replays nothing
+  app.messages.length = 0;
+  app.clickInMessage('m1');
+  await app.chatGPTPlays();
+  assert.equal(app.messages.length, 0, 'not cached');
+
+  // Close in this state removes the element
+  app.cancel(audio.dataset.requestId);
+  assert.equal(app.elements.length, 0);
+  assert.equal(audio.paused, true);
+});
+
+test('RT-96: a new read-aloud replaces a clip that is playing out its buffer', async () => {
+  const mse = fakeMediaSource();
+  let app;
+  const responses = [
+    () => brokenResponse(adts(300, 200), { before: () => streamingStarted(app)() }),
+    () => streamedResponse(adts(300, 200)),
+  ];
+  app = loadInterceptor(async () => responses.shift()(), mse);
+  await assert.rejects(app.window.fetch(synthesizeUrl('m1')));
+  const first = app.elements[0];
+  await app.window.fetch(synthesizeUrl('m2'));
+  await settle();
+  assert.equal(app.elements.length, 1);
+  assert.equal(app.elements[0].dataset.requestId, 'ra-2');
+  assert.equal(first.isConnected, false, 'the played-out clip is gone');
+  assert.ok(mse.sources[1].ended, 'the new clip completes normally');
+});
+
+test('RT-96: a download that breaks before anything was playable removes the element at once', async () => {
+  const mse = fakeMediaSource();
+  const app = loadInterceptor(async () => brokenResponse([]), mse);
+  await assert.rejects(app.window.fetch(synthesizeUrl('m1')));
+  await settle();
+  assert.equal(app.elements.length, 0);
+  assert.equal(app.messages.at(-1).type, 'SYNTHESIZE_REQUEST_FAILED');
+  assert.notEqual(app.messages.at(-1).buffered, true);
+});
+
+test('RT-96: a real Stop while the clip streams still removes it (no buffered play-out)', async () => {
+  const mse = fakeMediaSource();
+  const app = loadInterceptor(async (url, init) => abortableAdts(init?.signal, adts(300, 200, 250, 280, 260)), mse);
+  app.window.location.pathname = '/c/one';
+  const caller = new AbortController();
+  const chatGPT = app.window.fetch(synthesizeUrl('m1'), { signal: caller.signal });
+  await waitFor(() => types(app.messages).includes('SYNTHESIZE_REQUEST_STREAMING'));
+  caller.abort();
+  await assert.rejects(chatGPT, (e) => e.name === 'AbortError');
+  await waitFor(() => types(app.messages).includes('SYNTHESIZE_REQUEST_FAILED'));
+  assert.equal(app.messages.at(-1).aborted, true);
+  assert.notEqual(app.messages.at(-1).buffered, true);
+  assert.equal(app.elements.length, 0, 'Stop stops it');
+});
+
+// A response whose body (and request) fail with the signal's own reason,
+// whatever it is — as fetch does
+function reasonedResponse(signal, frames) {
+  let i = 0;
+  const body = new ReadableStream({
+    start(controller) { signal?.addEventListener('abort', () => controller.error(signal.reason)); },
+    async pull(controller) {
+      await new Promise((r) => setTimeout(r, 5));
+      if (i < frames.length) controller.enqueue(frames[i++]);
+      else controller.close();
+    },
+  });
+  return new Response(body, { headers: { 'content-type': 'audio/aac' } });
+}
+
+test('RT-110: a Stop with a non-default abort reason is still an abort, mid-download and before the response', async () => {
+  const mse = fakeMediaSource();
+  const app = loadInterceptor(async (url, init) => reasonedResponse(init?.signal, adts(300, 200, 250, 280, 260)), mse);
+  app.window.location.pathname = '/c/one';
+  const caller = new AbortController();
+  const chatGPT = app.window.fetch(synthesizeUrl('m1'), { signal: caller.signal });
+  await waitFor(() => types(app.messages).includes('SYNTHESIZE_REQUEST_STREAMING'));
+  const reason = new Error('stopped by the user'); // not an AbortError
+  caller.abort(reason);
+  await assert.rejects(chatGPT, (e) => e === reason, 'ChatGPT gets its own reason back');
+  await waitFor(() => types(app.messages).includes('SYNTHESIZE_REQUEST_FAILED'));
+  assert.equal(app.messages.at(-1).aborted, true, 'our aborted signal makes it an abort');
+  assert.notEqual(app.messages.at(-1).buffered, true);
+  assert.equal(app.elements.length, 0);
+
+  // ...and when the request itself has not answered yet
+  const early = loadInterceptor((url, init) => new Promise((_, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason))));
+  early.window.location.pathname = '/c/one';
+  const caller2 = new AbortController();
+  const pending = early.window.fetch(synthesizeUrl('m1'), { signal: caller2.signal });
+  caller2.abort('plain string reason');
+  await assert.rejects(pending);
+  await settle();
+  assert.equal(early.messages.at(-1).type, 'SYNTHESIZE_REQUEST_FAILED');
+  assert.equal(early.messages.at(-1).aborted, true);
+});
+
+test('RT-99: an empty 200, or AAC without a single whole frame, is a failure: not cached, and ChatGPT is told', async () => {
+  const cases = [
+    ['zero bytes', () => new Response(new Uint8Array(0), { headers: { 'content-type': 'audio/aac' } })],
+    ['zero bytes, another audio type', () => new Response(new Uint8Array(0), { headers: { 'content-type': 'audio/mpeg' } })],
+    ['no ADTS frame', () => new Response(new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9]), { headers: { 'content-type': 'audio/aac' } })],
+    ['a truncated first frame', () => new Response(adts(300)[0].slice(0, 120), { headers: { 'content-type': 'audio/aac' } })],
+  ];
+  for (const [name, respond] of cases) {
+    for (const mse of [undefined, fakeMediaSource()]) {
+      let networkCalls = 0;
+      const app = loadInterceptor(async () => { networkCalls++; return respond(); }, mse);
+      await assert.rejects(app.window.fetch(synthesizeUrl('m1')), (e) => e.name === 'TypeError', `${name}: ChatGPT's promise rejects`);
+      await settle();
+      const failed = settled(app).at(-1);
+      assert.equal(failed.type, 'SYNTHESIZE_REQUEST_FAILED', name);
+      assert.equal(failed.reason, 'empty', name);
+      assert.notEqual(failed.aborted, true, name);
+      assert.equal(app.elements.length, 0, `${name}: nothing plays`);
+      // Not cached: the next click is not a replay...
+      app.messages.length = 0;
+      app.clickInMessage('m1');
+      await app.chatGPTPlays();
+      assert.equal(app.messages.length, 0, `${name}: not cached`);
+      // ...and since ChatGPT got a rejection it sends a new request, which we pass on once
+      assert.equal(networkCalls, 1, `${name}: no request of our own`);
+    }
+  }
+});
+
+test('RT-99: audio that is not AAC needs only to be non-empty', async () => {
+  const app = loadInterceptor(async () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/mpeg' } }));
+  const response = await app.window.fetch(synthesizeUrl('m1'));
+  assert.equal(response.status, 200);
+  assert.equal(settled(app).at(-1).type, 'SYNTHESIZE_REQUEST_COMPLETED');
+});
+
+test('RT-99: AAC behind an ID3 tag, or in an MP4 container, is a clip, not an empty response', async () => {
+  // Neither streams (no ADTS frame at the start), but the browser can play the
+  // whole file, so it must still reach the player once downloaded
+  const id3 = join(new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0]), adts(300)[0]);
+  const mp4 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20]);
+  for (const [name, bytes] of [['ID3', id3], ['MP4', mp4]]) {
+    for (const mse of [undefined, fakeMediaSource()]) {
+      const app = loadInterceptor(async () => new Response(bytes, { headers: { 'content-type': 'audio/aac' } }), mse);
+      const response = await app.window.fetch(synthesizeUrl('m1'));
+      await settle();
+      assert.equal(response.status, 200, name);
+      assert.equal(settled(app).at(-1).type, 'SYNTHESIZE_REQUEST_COMPLETED', name);
+      assert.equal(app.elements.length, 1, `${name}: the player has a clip`);
+    }
+  }
+});
+
+test('RT-99: a media error on an element already dropped does not claim a clip is playing instead', async () => {
+  // Chrome reports an error on the removed element once its URL is revoked
+  const app = loadInterceptor(async () => new Response(new Uint8Array(0), { headers: { 'content-type': 'audio/aac' } }), fakeMediaSource());
+  await app.window.fetch(synthesizeUrl('m1')).catch(() => {});
+  const dropped = app.lastElement();
+  assert.equal(dropped.isConnected, false);
+  dropped.error = { code: 4 };
+  dropped.dispatch('error');
+  assert.equal(outcomeLines(app).length, 1);
+  assert.ok(!app.warnings.some((w) => /playing the downloaded clip instead/.test(w)), app.warnings.join('|'));
+});
+
+test('RT-99: a clip whose playback fails for good is evicted, so the next click says to reload instead of replaying it', async () => {
+  // Blob path (no MediaSource): there is nothing to fall back to
+  const app = loadInterceptor(async () => realAudio());
+  await app.window.fetch(synthesizeUrl('m1'));
+  const audio = app.elements[0];
+  audio.error = { code: 4 };
+  audio.dispatch('error');
+  assert.equal(outcomeLines(app).length, 1, app.warnings.join('|'));
+  assert.match(outcomeLines(app)[0], /stage=playback/);
+  app.messages.length = 0;
+  app.clickInMessage('m1');
+  await app.chatGPTPlays();
+  assert.deepEqual(types(app.messages), ['REPLAY_UNAVAILABLE'], 'evicted: the player says to reload');
+
+  // MediaSource path: the first error fails over to the full clip (kept); a
+  // second error, on the full clip itself, evicts
+  const mse = fakeMediaSource();
+  const streamed = loadInterceptor(async () => streamedResponse(adts(300, 200)), mse);
+  await streamed.window.fetch(synthesizeUrl('m2'));
+  await settle();
+  const element = streamed.elements[0];
+  element.error = { code: 3 };
+  element.dispatch('error');
+  assert.equal(element.src, element.dataset.downloadUrl, 'failed over to the full clip');
+  assert.equal(outcomeLines(streamed).length, 0, 'a failover is not a failed read-aloud');
+  element.dispatch('error'); // the full clip cannot be played either
+  assert.equal(outcomeLines(streamed).length, 1);
+  streamed.messages.length = 0;
+  streamed.clickInMessage('m2');
+  await streamed.chatGPTPlays();
+  assert.deepEqual(types(streamed.messages), ['REPLAY_UNAVAILABLE']);
+});
+
+test('RT-99: a media error after the player closed (src emptied) evicts nothing', async () => {
+  const app = loadInterceptor(async () => realAudio());
+  await app.window.fetch(synthesizeUrl('m1'));
+  const audio = app.elements[0];
+  audio.src = ''; // the player cleared it while closing
+  audio.dispatch('error');
+  app.messages.length = 0;
+  app.clickInMessage('m1');
+  await app.chatGPTPlays();
+  assert.deepEqual(types(settled(app)), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED'], 'still replayable');
+});
+
+test('RT-100: every failure prints one line with stage, status, cause, seconds and bytes, and gives the player a fixed reason code', async () => {
+  // The request never answers (network error)
+  const secret = new TypeError('Failed to fetch https://chatgpt.com/backend-api/synthesize?message_id=m1');
+  const offline = loadInterceptor(async () => { throw secret; }, { version: '9.9.9' });
+  offline.clock.now = 1000;
+  await assert.rejects(offline.window.fetch(synthesizeUrl('m1')));
+  assert.equal(outcomeLines(offline).length, 1, offline.warnings.join('|'));
+  assert.match(outcomeLines(offline)[0], /read-aloud failed: stage=request cause=TypeError after=0\.0s bytes=0 v9\.9\.9$/);
+  assert.equal(offline.messages.at(-1).reason, 'error');
+
+  // Offline has its own code
+  const noNet = loadInterceptor(async () => { throw new TypeError('Failed to fetch'); }, { online: false });
+  await assert.rejects(noNet.window.fetch(synthesizeUrl('m1')));
+  assert.equal(noNet.messages.at(-1).reason, 'offline');
+  assert.match(outcomeLines(noNet)[0], /stage=request cause=offline /);
+
+  // HTTP errors pass through untouched; 429 has its own code
+  for (const [status, reason] of [[500, 'error'], [429, 'rate-limited'], [401, 'error']]) {
+    const response = new Response('nope', { status });
+    const app = loadInterceptor(async () => response);
+    assert.equal(await app.window.fetch(synthesizeUrl('m1')), response);
+    assert.equal(app.messages.at(-1).reason, reason, String(status));
+    assert.equal(outcomeLines(app).length, 1);
+    assert.match(outcomeLines(app)[0], new RegExp(`stage=response status=${status} cause=http after=0\\.0s bytes=0$`));
+  }
+
+  // Not audio
+  const json = loadInterceptor(async () => new Response('{}', { headers: { 'content-type': 'application/json; charset=utf-8' } }));
+  await json.window.fetch(synthesizeUrl('m1'));
+  assert.match(outcomeLines(json)[0], /stage=response status=200 cause=not-audio after=0\.0s bytes=0$/);
+  assert.equal(json.messages.at(-1).reason, 'error');
+
+  // The download breaks midway: seconds and bytes say how far it got
+  const mse = fakeMediaSource();
+  let midway;
+  midway = loadInterceptor(
+    async () => brokenResponse(adts(300, 200), { before: async () => { await streamingStarted(midway)(); midway.clock.now += 12_340; } }),
+    mse,
+  );
+  await assert.rejects(midway.window.fetch(synthesizeUrl('m1')));
+  assert.equal(outcomeLines(midway).length, 1, midway.warnings.join('|'));
+  assert.match(outcomeLines(midway)[0], /read-aloud failed: stage=download status=200 cause=TypeError after=12\.3s bytes=500$/);
+
+  // Empty audio
+  const empty = loadInterceptor(async () => new Response(new Uint8Array(0), { headers: { 'content-type': 'audio/aac' } }));
+  await assert.rejects(empty.window.fetch(synthesizeUrl('m1')));
+  assert.match(outcomeLines(empty)[0], /stage=download status=200 cause=empty after=0\.0s bytes=0$/);
+
+  // Nothing page- or network-supplied is printed or posted as a reason: no
+  // URL, no id, no error text
+  for (const app of [offline, noNet, json, midway, empty]) {
+    for (const line of outcomeLines(app)) assert.doesNotMatch(line, /m1|synthesize|https?:|Failed to fetch|message_id/, line);
+    assert.ok(['error', 'offline', 'rate-limited', 'empty'].includes(app.messages.at(-1).reason));
+  }
+});
+
+test('RT-100: a cause that is not a plain error name is never printed', async () => {
+  const odd = Object.assign(new Error('x'), { name: 'conversation 1234 "My title"' });
+  const app = loadInterceptor(async () => { throw odd; });
+  await assert.rejects(app.window.fetch(synthesizeUrl('m1')));
+  assert.match(outcomeLines(app)[0], /cause=error /);
+  assert.doesNotMatch(outcomeLines(app)[0], /1234|title/);
+});
+
+test('RT-111: a same-page abort (Stop) prints one line; a chat switch that keeps playing prints none', async () => {
+  const stop = loadInterceptor(async (url, init) => abortableResponse(init?.signal));
+  stop.window.location.pathname = '/c/one';
+  const caller = new AbortController();
+  const chatGPT = stop.window.fetch(synthesizeUrl('m1'), { signal: caller.signal });
+  await new Promise((r) => setTimeout(r, 8));
+  stop.clock.now += 2500;
+  caller.abort();
+  await assert.rejects(chatGPT);
+  await waitFor(() => types(stop.messages).includes('SYNTHESIZE_REQUEST_FAILED'));
+  assert.equal(outcomeLines(stop).length, 1, stop.warnings.join('|'));
+  assert.match(outcomeLines(stop)[0], /read-aloud cancelled: stage=download status=200 cause=stop\/AbortError after=2\.5s bytes=\d+$/);
+
+  // A timeout-style reason shows up by name (would settle whether ChatGPT times requests out)
+  const timeout = loadInterceptor(async (url, init) => reasonedResponse(init?.signal, adts(300, 200, 250, 280, 260)));
+  timeout.window.location.pathname = '/c/one';
+  const caller2 = new AbortController();
+  const timedOut = timeout.window.fetch(synthesizeUrl('m1'), { signal: caller2.signal });
+  await new Promise((r) => setTimeout(r, 8));
+  caller2.abort(new DOMException('signal timed out', 'TimeoutError'));
+  await assert.rejects(timedOut);
+  await waitFor(() => types(timeout.messages).includes('SYNTHESIZE_REQUEST_FAILED'));
+  assert.match(outcomeLines(timeout)[0], /read-aloud cancelled: .* cause=stop\/TimeoutError /);
+
+  const switched = loadInterceptor(async (url, init) => abortableResponse(init?.signal));
+  switched.window.location.pathname = '/c/one';
+  const caller3 = new AbortController();
+  const gone = switched.window.fetch(synthesizeUrl('m1'), { signal: caller3.signal });
+  await new Promise((r) => setTimeout(r, 8));
+  switched.window.location.pathname = '/c/two';
+  caller3.abort();
+  await assert.rejects(gone);
+  await waitFor(() => types(switched.messages).includes('SYNTHESIZE_REQUEST_COMPLETED'));
+  assert.equal(outcomeLines(switched).length, 0, switched.warnings.join('|'));
+});
+
+test('RT-111: closing the player on a download detached by a chat switch prints one line', async () => {
+  const app = loadInterceptor(async (url, init) => abortableResponse(init?.signal, 20));
+  app.window.location.pathname = '/c/one';
+  const caller = new AbortController();
+  const chatGPT = app.window.fetch(synthesizeUrl('m1'), { signal: caller.signal });
+  await new Promise((r) => setTimeout(r, 8));
+  app.window.location.pathname = '/c/two';
+  caller.abort();
+  await assert.rejects(chatGPT);
+  app.cancel('ra-1');
+  await waitFor(() => types(app.messages).includes('SYNTHESIZE_REQUEST_FAILED'));
+  assert.equal(outcomeLines(app).length, 1);
+  assert.match(outcomeLines(app)[0], /read-aloud cancelled: stage=download status=200 cause=closed\/AbortError /);
+});
+
+test('RT-109: no failure makes the extension send the request again, then or later', async () => {
+  const neverEnds = () => new Response(new ReadableStream({ start(controller) { controller.enqueue(adts(300)[0]); } }), { headers: { 'content-type': 'audio/aac' } });
+  const failures = [
+    ['network error', async () => { throw new TypeError('Failed to fetch'); }],
+    ['HTTP 500', async () => new Response('nope', { status: 500 })],
+    ['HTTP 429', async () => new Response('slow down', { status: 429 })],
+    ['HTTP 503', async () => new Response('busy', { status: 503 })],
+    ['not audio', async () => new Response('{}', { headers: { 'content-type': 'application/json' } })],
+    ['empty audio', async () => new Response(new Uint8Array(0), { headers: { 'content-type': 'audio/aac' } })],
+    ['no ADTS frames', async () => new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'audio/aac' } })],
+    ['broken midway', async () => brokenResponse(adts(300, 200))],
+    ['broken at once', async () => brokenResponse([])],
+    ['a body that stalls', async () => neverEnds()],
+  ];
+  for (const [name, respond] of failures) {
+    for (const mse of [undefined, fakeMediaSource()]) {
+      let networkCalls = 0;
+      const app = loadInterceptor(async (...args) => { networkCalls++; return respond(...args); }, { ...mse, manualTimers: true });
+      const outcome = app.window.fetch(synthesizeUrl('m1')).then(() => 'resolved', () => 'rejected');
+      // Let it fail (a stalled body never does), then run every timer the
+      // interceptor set, as if any amount of time had passed
+      await Promise.race([outcome, new Promise((r) => setTimeout(r, 60))]);
+      await settle();
+      await app.runTimers();
+      await settle();
+      assert.equal(networkCalls, 1, `${name}: exactly ChatGPT's one request went out`);
+    }
+  }
 });

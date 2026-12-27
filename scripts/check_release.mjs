@@ -70,6 +70,11 @@ if (!existsSync(join(dist, '_locales', manifest.default_locale, 'messages.json')
 const { version } = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 if (manifest.version !== version) fail(`dist manifest is ${manifest.version}, package.json is ${version}`);
 
+// The interceptor's failure line names the version (it cannot ask chrome.runtime)
+if (built.includes('interceptor.js') && !readFileSync(join(dist, 'interceptor.js'), 'utf8').includes(`v${version}`)) {
+  fail(`interceptor.js does not carry the version ${version}`);
+}
+
 // The store zip: the same files and bytes, the dev-only key removed
 if (zip) {
   try {

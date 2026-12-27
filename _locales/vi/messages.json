@@ -196,5 +196,33 @@
   "langTag": {
     "message": "vi",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "Đang tải đệm…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "Vẫn đang chờ ChatGPT…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "Âm thanh đã ngừng truyền về. Hãy thử Đọc to lại.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "Bạn đang ngoại tuyến. Hãy thử Đọc to lại.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT hiện đang giới hạn yêu cầu. Vui lòng đợi một lát. Hãy thử Đọc to lại.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "Phần âm thanh còn lại chưa tải được. Hãy thử Đọc to lại.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "Không thể phát đoạn âm thanh này. Hãy tải lại trang để nghe lại.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

@@ -196,5 +196,33 @@
   "langTag": {
     "message": "lv",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "Notiek buferizācija…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "Joprojām gaida ChatGPT…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "Audio vairs nepienāk. Mēģiniet vēlreiz Lasīt skaļi.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "Jūs esat bezsaistē. Mēģiniet vēlreiz Lasīt skaļi.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT pašlaik ierobežo pieprasījumus. Brīdi uzgaidiet. Mēģiniet vēlreiz Lasīt skaļi.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "Atlikušais audio netika ielādēts. Mēģiniet vēlreiz Lasīt skaļi.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "Šo klipu neizdevās atskaņot. Pārlādējiet lapu, lai to noklausītos vēlreiz.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

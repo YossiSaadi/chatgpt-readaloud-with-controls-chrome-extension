@@ -196,5 +196,33 @@
   "langTag": {
     "message": "fil",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "Nagba-buffer…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "Naghihintay pa rin sa ChatGPT…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "Huminto ang pagdating ng audio. Subukan ulit ang Basahin nang malakas.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "Offline ka. Subukan ulit ang Basahin nang malakas.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "Nililimitahan ng ChatGPT ang mga request ngayon. Maghintay sandali. Subukan ulit ang Basahin nang malakas.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "Hindi na-load ang natitirang audio. Subukan ulit ang Basahin nang malakas.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "Hindi ma-play ang clip na ito. I-reload ang page para marinig ito ulit.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

@@ -196,5 +196,33 @@
   "langTag": {
     "message": "tr",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "Arabelleğe alınıyor…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "Hâlâ ChatGPT bekleniyor…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "Ses gelmeyi bıraktı. Sesli oku özelliğini yeniden deneyin.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "Çevrimdışısınız. Sesli oku özelliğini yeniden deneyin.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT şu anda istekleri sınırlıyor. Biraz bekleyin. Sesli oku özelliğini yeniden deneyin.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "Sesin geri kalanı yüklenemedi. Sesli oku özelliğini yeniden deneyin.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "Bu klip oynatılamadı. Tekrar dinlemek için sayfayı yeniden yükleyin.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

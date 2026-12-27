@@ -196,5 +196,33 @@
   "langTag": {
     "message": "kn",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "ಬಫರ್ ಆಗುತ್ತಿದೆ…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "ಇನ್ನೂ ChatGPT ಗಾಗಿ ಕಾಯಲಾಗುತ್ತಿದೆ…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "ಆಡಿಯೋ ಬರುವುದು ನಿಂತಿದೆ. ಗಟ್ಟಿಯಾಗಿ ಓದು ಅನ್ನು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "ನೀವು ಆಫ್‌ಲೈನ್‌ನಲ್ಲಿದ್ದೀರಿ. ಗಟ್ಟಿಯಾಗಿ ಓದು ಅನ್ನು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT ಈಗ ವಿನಂತಿಗಳನ್ನು ಮಿತಿಗೊಳಿಸುತ್ತಿದೆ. ಸ್ವಲ್ಪ ಸಮಯ ಕಾಯಿರಿ. ಗಟ್ಟಿಯಾಗಿ ಓದು ಅನ್ನು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "ಉಳಿದ ಆಡಿಯೋ ಲೋಡ್ ಆಗಲಿಲ್ಲ. ಗಟ್ಟಿಯಾಗಿ ಓದು ಅನ್ನು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "ಈ ಕ್ಲಿಪ್ ಅನ್ನು ಪ್ಲೇ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಕೇಳಲು ಪುಟವನ್ನು ರೀಲೋಡ್ ಮಾಡಿ.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

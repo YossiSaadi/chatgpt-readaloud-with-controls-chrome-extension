@@ -1,7 +1,13 @@
+import { readFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import copy from 'rollup-plugin-copy';
 
+const { version } = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
+
 export default defineConfig({
+  // The interceptor runs in the page's world, where it cannot ask
+  // chrome.runtime for the version; its failure line in the console names it
+  define: { __EXTENSION_VERSION__: JSON.stringify(version) },
   // public/ holds the README image; icons are copied below on purpose
   publicDir: false,
   build: {

@@ -196,5 +196,33 @@
   "langTag": {
     "message": "no",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "Bufrer…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "Venter fortsatt på ChatGPT…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "Lyden sluttet å komme. Prøv Les høyt på nytt.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "Du er frakoblet. Prøv Les høyt på nytt.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT begrenser forespørsler akkurat nå. Vent litt. Prøv Les høyt på nytt.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "Resten av lyden ble ikke lastet inn. Prøv Les høyt på nytt.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "Dette klippet kunne ikke spilles av. Last inn siden på nytt for å høre det igjen.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

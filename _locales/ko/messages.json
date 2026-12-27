@@ -196,5 +196,33 @@
   "langTag": {
     "message": "ko",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "버퍼링 중…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "아직 ChatGPT를 기다리는 중…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "오디오가 더 이상 들어오지 않습니다. 소리 내어 읽기를 다시 시도하세요.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "오프라인 상태입니다. 소리 내어 읽기를 다시 시도하세요.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT가 현재 요청을 제한하고 있습니다. 잠시 기다려 주세요. 소리 내어 읽기를 다시 시도하세요.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "나머지 오디오를 불러오지 못했습니다. 소리 내어 읽기를 다시 시도하세요.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "이 클립을 재생할 수 없습니다. 다시 들으려면 페이지를 새로고침하세요.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

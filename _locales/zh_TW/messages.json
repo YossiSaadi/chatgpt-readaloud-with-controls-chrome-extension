@@ -196,5 +196,33 @@
   "langTag": {
     "message": "zh-TW",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "正在緩衝…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "仍在等待 ChatGPT…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "音訊已停止傳入。請再試一次「朗讀」。",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "您目前處於離線狀態。請再試一次「朗讀」。",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT 目前正在限制請求。請稍候。請再試一次「朗讀」。",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "音訊的其餘部分未能載入。請再試一次「朗讀」。",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "無法播放此片段。請重新載入頁面以再次收聽。",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

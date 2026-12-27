@@ -25,6 +25,13 @@ interface SynthesizeMessage {
   statusCode?: number;
   error?: string;
   aborted?: boolean;
+  // FAILED: why, as one of the interceptor's fixed codes ('error', 'offline',
+  // 'rate-limited', 'empty'). Only ever compared against those codes: the
+  // sentence shown is always the player's own.
+  reason?: unknown;
+  // FAILED: the download broke off, but audio that already arrived is still
+  // playing from the element (RT-96)
+  buffered?: unknown;
   // INTERCEPTED: the request is for the message just clicked in
   fromClick?: boolean;
   // COMPLETED: the clip plays from a plain Blob, so its timeline is only
@@ -54,6 +61,41 @@ function debugLog(...args: unknown[]): void {
 // only; nothing is sent anywhere)
 function warn(reason: string): void {
   console.warn(`[ChatGPT Read Aloud Controls] ${reason}`);
+}
+
+// For the console lines a user may be asked to copy into a report
+function versionTag(): string {
+  try {
+    return ` v${chrome.runtime.getManifest().version}`;
+  } catch {
+    return ''; // extension context invalidated (e.g. after an update)
+  }
+}
+
+// Seconds of audio buffered ahead of the playhead; 0 when the playhead is
+// outside everything buffered (so nothing can play from there)
+function bufferedAhead(audio: HTMLAudioElement): number {
+  try {
+    const ranges = audio.buffered;
+    const at = audio.currentTime;
+    for (let i = 0; i < ranges.length; i++) {
+      // (a range may begin a few milliseconds after zero)
+      if (ranges.start(i) - 0.1 <= at && at <= ranges.end(i)) return ranges.end(i) - at;
+    }
+  } catch {
+    // no buffered info available
+  }
+  return 0;
+}
+
+// Where the buffered audio ends; it moves on while audio is still arriving
+function bufferedEnd(audio: HTMLAudioElement): number {
+  try {
+    const ranges = audio.buffered;
+    return ranges.length ? ranges.end(ranges.length - 1) : 0;
+  } catch {
+    return 0;
+  }
 }
 
 // The interceptor marks a clip that is still downloading while it plays
@@ -917,6 +959,28 @@ const AUTOREAD_LOCK = 'chatgpt-read-aloud-controls:autoread';
 // Release the auto-read lock if the clip it started sits paused this long, so a
 // tab left paused can't hold it and block other tabs from auto-reading.
 const AUTOREAD_PAUSE_RELEASE_MS = 30_000;
+// Playback that ran out of audio shows "Buffering…" only once it has lasted
+// this long, so a seek settling or a one-chunk hiccup shows nothing...
+const BUFFERING_AFTER_MS = 300;
+// ...and only with this little audio left ahead of the playhead: with more,
+// the element is busy seeking or decoding, not starved.
+const STARVED_AHEAD_S = 0.5;
+// Starved this long with no new audio arriving: say that it stopped arriving.
+const NO_AUDIO_MS = 20_000;
+// A clip whose download broke off has played out with this little left ahead
+const PLAYED_OUT_S = 0.1;
+// How long a request may go unanswered before the player says so...
+const STILL_WAITING_MS = 18_000;
+// ...and before Autoplay and the cross-tab lock stop waiting on it. The first
+// audio normally arrives within a few seconds (a 192 s clip was measured fully
+// downloaded in 9 s), so a minute of silence is far outside a slow answer.
+// Giving up early costs little, because nothing is cancelled: ChatGPT's
+// request is left alone, and if the answer does come the clip still plays.
+// Waiting longer only keeps new replies queued behind a request that is dead.
+const NO_RESPONSE_RELEASE_MS = 60_000;
+const LOADING_CHECK_MS = 250;
+// The status line that stands in for the tips while playback is held up
+type PlayerNotice = 'buffering' | 'stalled' | 'waiting';
 
 // What started a clip: a Read aloud button, or a menu item under one. The
 // index (among same-labelled buttons) finds the next one if ChatGPT re-renders.
@@ -1254,6 +1318,27 @@ class ChatGPTReadAloudController {
   private advanceTimer: number | null = null;
   // Releases the cross-tab auto-read lock held while a clip we auto-started plays.
   private releaseAutoReadLock: (() => void) | null = null;
+  // The download broke off while this clip was streaming, and what had arrived
+  // is playing out (RT-96): the sentence to show once it has. Null otherwise.
+  private cutShortError: string | null = null;
+  // When playback last ran out of audio (the element's "waiting") without
+  // resuming since; 0 when it is not starved (RT-97)
+  private starvedSince = 0;
+  // Where the playhead was when it ran out: once it is past there, playback
+  // has resumed, whichever events did or did not fire
+  private starvedAt = 0;
+  // The buffered end last seen and when it last moved (audio still arriving)
+  private lastBufferedEnd = 0;
+  private bufferGrewAt = 0;
+  private warnedStalled = false;
+  // What the status line currently says in place of a tip, if anything
+  private notice: PlayerNotice | null = null;
+  // When the request being waited on went out, and the timer watching it (RT-98)
+  private loadingSince = 0;
+  private loadingTimer: number | null = null;
+  // The request has gone unanswered for so long that Autoplay and the
+  // cross-tab lock no longer wait for it (the player itself still does)
+  private requestOverdue = false;
   private tipIndex = Math.floor(Math.random() * (SHORTCUT_TIPS.length + 1));
   private tips: LoadingTip[] | null = null;
   // Keep the current tip for one rotation (used by the one-time Follow-along
@@ -1458,6 +1543,7 @@ class ChatGPTReadAloudController {
           // disabled state until the clip has downloaded
           this.resetToInitialState();
           this.pendingRequestId = message.requestId;
+          this.startLoadingWatch();
           this.pauseWhenBound = false;
           this.focusToken++; // a pending focus move belonged to the old clip
           this.announce(t('pLoading', 'Loading audio'));
@@ -1550,13 +1636,21 @@ class ChatGPTReadAloudController {
             // error, and not the user closing our player — restore focus
             // quietly without scrolling the page (RT-82)
             this.stopAudio(true);
+          } else if (streaming && message.buffered === true && this.audioPlayer && isStreaming(this.audioPlayer)) {
+            // The download broke off, but the interceptor kept the element:
+            // what already arrived plays to its end, and the error shows then
+            // (RT-96). No "ended" fires for it, so Autoplay does not move on
+            // as if the reply had been read through.
+            this.cutShortError = this.failureCopy(message.reason, true);
+            this.checkCutShort(); // nothing left to play already: show it now
           } else if (streaming) {
-            // The stream broke off: the interceptor removed the element
+            // The stream broke off with nothing to play: the interceptor
+            // removed the element
             this.resetToInitialState();
             this.showPlayerDisabled();
-            this.failLoading();
+            this.failLoading(this.failureCopy(message.reason));
           } else {
-            this.failLoading();
+            this.failLoading(this.failureCopy(message.reason));
           }
           break;
         }
@@ -1600,6 +1694,7 @@ class ChatGPTReadAloudController {
     }
     // Hold still while the user is pointing at or using the player
     if (!tip || !this.tips || document.hidden || this.playerUI?.matches(':hover, :focus-within')) return;
+    if (this.notice) return; // a status ("Buffering…") is up in the tip's place
     tip.classList.add('tip-out');
     setTimeout(() => {
       this.renderTip();
@@ -1612,7 +1707,7 @@ class ChatGPTReadAloudController {
 
   private renderTip(): void {
     const tip = this.playerUI?.querySelector('.tip') as HTMLElement | null;
-    if (!tip || !this.tips || this.holdTip) return; // don't clobber the coach mark
+    if (!tip || !this.tips || this.holdTip || this.notice) return; // don't clobber the coach mark or a status
     const tips = this.seekMap ? this.tips : this.tips.filter((tip) => !tip.seek);
     if (!tips.length) return;
     const { keys, label } = tips[this.tipIndex++ % tips.length];
@@ -1655,7 +1750,7 @@ class ChatGPTReadAloudController {
 
   private renderSeekTip(): void {
     const tip = this.playerUI?.querySelector('.tip') as HTMLElement | null;
-    if (!tip || this.holdTip) return; // don't clobber a coach mark
+    if (!tip || this.holdTip || this.notice) return; // don't clobber a coach mark or a status
     this.writeTip(tip, [isMacPlatform() ? 'Option' : 'Alt'], t('pSeekTip', '+ click a sentence to play from there'));
   }
 
@@ -1664,7 +1759,7 @@ class ChatGPTReadAloudController {
   // returns whether it was shown on screen (RT-72).
   private showFollowCoach(): boolean {
     const tip = this.playerUI?.querySelector('.tip') as HTMLElement | null;
-    if (!tip || !this.playerUI) return false;
+    if (!tip || !this.playerUI || this.notice) return false; // a status is up: try on a later clip
     this.expand(); // full size (not mini) and cancel any pending fold
     const onScreen =
       this.playerUI.classList.contains('visible') && !this.playerUI.classList.contains('mini') && !document.hidden;
@@ -2247,8 +2342,10 @@ class ChatGPTReadAloudController {
 
   // A clip is bound, loading, playing or paused, or an auto-start is in flight:
   // the new reply must wait (the ended chain reads it), never cut current audio.
+  // A request that has gone unanswered past NO_RESPONSE_RELEASE_MS no longer
+  // counts (RT-98): otherwise one hung request would queue every later reply.
   private busyWithClip(): boolean {
-    return !!this.audioPlayer || !!this.pendingRequestId || this.autoAdvancing;
+    return !!this.audioPlayer || (!!this.pendingRequestId && !this.requestOverdue) || this.autoAdvancing;
   }
 
   // The thread has been quiet for a moment: if Autoplay is on and a brand-new
@@ -2416,11 +2513,174 @@ class ChatGPTReadAloudController {
 
   // Loading ended without a clip: say so, and stop claiming shortcut commands
   // for this tab
-  private failLoading(): void {
+  private failLoading(copy = t('pLoadError', "Couldn't load the audio. Try Read aloud again.")): void {
     this.pendingRequestId = null;
+    this.stopLoadingWatch();
     this.autoAdvancing = false;
     this.freeAutoReadLock(); // the auto-read we started errored: let other tabs read
-    this.handleAudioError(t('pLoadError', "Couldn't load the audio. Try Read aloud again."));
+    this.handleAudioError(copy);
+  }
+
+  // The sentence for a failed read-aloud. The interceptor sends a fixed code,
+  // and anything else (a page can forge these messages) gets the general
+  // sentence, so no text from a message is ever shown (RT-100). partway: the
+  // clip had started and played what arrived.
+  private failureCopy(reason: unknown, partway = false): string {
+    if (reason === 'offline') return t('pOffline', "You're offline. Try Read aloud again.");
+    if (reason === 'rate-limited') {
+      return t('pRateLimited', 'ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again.');
+    }
+    if (partway) return t('pCutShort', "The rest of the audio didn't load. Try Read aloud again.");
+    return t('pLoadError', "Couldn't load the audio. Try Read aloud again.");
+  }
+
+  // ---- A request that never answers (RT-98) ----
+
+  // Watch the request that just went out. The extension never cancels or
+  // repeats it: it only says that it is still waiting and, much later, stops
+  // Autoplay and the cross-tab lock from waiting on it.
+  private startLoadingWatch(): void {
+    this.stopLoadingWatch();
+    this.loadingSince = Date.now();
+    this.loadingTimer = window.setInterval(() => this.checkLoading(), LOADING_CHECK_MS);
+  }
+
+  private stopLoadingWatch(): void {
+    if (this.loadingTimer !== null) clearInterval(this.loadingTimer);
+    this.loadingTimer = null;
+    this.requestOverdue = false;
+  }
+
+  private checkLoading(): void {
+    if (!this.pendingRequestId) return this.stopLoadingWatch();
+    const waited = Date.now() - this.loadingSince;
+    if (waited >= STILL_WAITING_MS) this.setNotice('waiting');
+    if (waited >= NO_RESPONSE_RELEASE_MS && !this.requestOverdue) {
+      // Still pending, so a late answer binds and plays as usual; but new
+      // replies may now be read, here or in another tab.
+      this.requestOverdue = true;
+      this.autoAdvancing = false;
+      this.freeAutoReadLock();
+      warn(`no answer from ChatGPT: stage=request cause=no-response after=${Math.round(waited / 1000)}s${versionTag()}`);
+    }
+  }
+
+  // ---- Buffering, and a broken download playing out (RT-96, RT-97) ----
+
+  private noticeText(notice: PlayerNotice): string {
+    if (notice === 'buffering') return t('pBuffering', 'Buffering…');
+    if (notice === 'stalled') return t('pStalled', 'The audio stopped arriving. Try Read aloud again.');
+    return t('pStillWaiting', 'Still waiting for ChatGPT…');
+  }
+
+  // Show a status in place of the rotating tip (with the spinner), or go back
+  // to the tips. Announced through the polite status region, and only when it
+  // changes, so a screen reader hears "Buffering…" once per stall rather than
+  // on every poll. quiet: the player is being reset or showing an error, which
+  // says what it needs to itself.
+  private setNotice(notice: PlayerNotice | null, quiet = false): void {
+    if (this.notice === notice) return;
+    this.notice = notice;
+    this.playerUI?.classList.toggle('ra-notice', notice !== null);
+    const tip = this.playerUI?.querySelector('.tip') as HTMLElement | null;
+    if (notice) {
+      const text = this.noticeText(notice);
+      this.expand(); // folded, the status line is hidden
+      if (tip) this.writeTip(tip, [], text);
+      this.announce(text);
+    } else {
+      this.holdTip = false; // the notice replaced whatever was held
+      this.renderTip();
+      if (quiet) {
+        this.announce(''); // not left saying "Buffering…"
+      } else {
+        this.announcePlaybackStatus();
+        this.scheduleCollapse();
+      }
+    }
+    this.updatePlayerContent(); // the spinner
+  }
+
+  // The element ran out of audio to play ("waiting", or "stalled")
+  private onStarved(): void {
+    if (!this.starvedSince) this.starvedSince = Date.now();
+    this.starvedAt = this.audioPlayer?.currentTime ?? 0;
+    this.checkCutShort(); // a broken download may just have run dry
+  }
+
+  // Every poll: keep the "Buffering…" status in step with the element.
+  // Starved means the element said it is waiting, has not resumed, is not
+  // paused, and has next to nothing buffered ahead.
+  private updateBuffering(): void {
+    const audio = this.audioPlayer;
+    if (!audio) return;
+    const now = Date.now();
+    const end = bufferedEnd(audio);
+    if (end !== this.lastBufferedEnd) {
+      this.lastBufferedEnd = end;
+      this.bufferGrewAt = now;
+    }
+    if (this.starvedSince && audio.currentTime > this.starvedAt + 0.05) this.starvedSince = 0; // moved on: playing
+
+    this.checkCutShort();
+    if (this.audioPlayer !== audio) return; // it had played out: the error is up
+    const starved =
+      this.starvedSince > 0 &&
+      !audio.paused &&
+      !audio.ended &&
+      !this.currentState.hasError &&
+      this.cutShortError === null && // no more audio is coming: the error follows instead
+      bufferedAhead(audio) < STARVED_AHEAD_S;
+    if (!starved) {
+      if (this.notice === 'buffering' || this.notice === 'stalled') this.setNotice(null);
+      return;
+    }
+    // Only a clip still downloading can have audio "stop arriving"
+    if (isStreaming(audio) && now - Math.max(this.starvedSince, this.bufferGrewAt) >= NO_AUDIO_MS) {
+      this.setNotice('stalled');
+      if (!this.warnedStalled) {
+        this.warnedStalled = true;
+        const seconds = Math.round((now - this.starvedSince) / 1000);
+        warn(`the audio stopped arriving: stage=playback cause=stalled after=${seconds}s${versionTag()}`);
+      }
+    } else if (now - this.starvedSince >= BUFFERING_AFTER_MS) {
+      this.setNotice('buffering');
+    }
+  }
+
+  // A clip whose download broke off (RT-96) has nothing more coming. Once the
+  // playhead reaches the end of what arrived — or the element stops just short
+  // of it for want of more, or is somewhere no audio exists — show the error.
+  // Paused with audio still ahead is left alone.
+  private checkCutShort(): void {
+    const audio = this.audioPlayer;
+    if (!audio || this.cutShortError === null) return;
+    const ahead = bufferedAhead(audio);
+    if (ahead > PLAYED_OUT_S && !(this.starvedSince > 0 && ahead < STARVED_AHEAD_S)) return;
+    this.endCutShort();
+  }
+
+  private endCutShort(): void {
+    const copy = this.cutShortError ?? undefined;
+    // The interceptor kept the element for the play-out; have it removed now
+    const requestId = this.audioPlayer?.dataset.requestId;
+    if (requestId) {
+      window.postMessage({ source: MESSAGE_SOURCE, type: 'CANCEL_PLAYBACK', requestId }, window.location.origin);
+    }
+    this.resetToInitialState();
+    this.showPlayerDisabled();
+    this.failLoading(copy);
+  }
+
+  // Per clip: forget the previous clip's stall and wait state
+  private resetPlaybackWatch(): void {
+    this.cutShortError = null;
+    this.starvedSince = 0;
+    this.lastBufferedEnd = 0;
+    this.bufferGrewAt = 0;
+    this.warnedStalled = false;
+    this.stopLoadingWatch();
+    this.setNotice(null, true);
   }
 
   // The interceptor creates the element and sets its blob URL before it posts
@@ -2437,6 +2697,8 @@ class ChatGPTReadAloudController {
       return;
     }
     this.pendingRequestId = null;
+    this.stopLoadingWatch();
+    this.setNotice(null); // "Still waiting": it answered
     this.hijackAudioElement(audio);
     // Play/pause pressed while it loaded: honour it now
     if (this.pauseWhenBound) audio.pause();
@@ -2524,20 +2786,55 @@ class ChatGPTReadAloudController {
     // path on an uncommon Chromium build). Without this the player would sit on
     // "Calculating…" and an Autoplay chain would stall silently (RT-81). Skip:
     //  - a streaming clip, so a mid-stream decode error lets the interceptor
-    //    swap in the full clip silently (it keeps playing, no error state);
+    //    swap in the full clip silently (it keeps playing, no error state).
+    //    The interceptor's own listener runs first and swaps the src, which
+    //    clears the element's error, so only an error with nothing left to
+    //    fall back to gets past the checks below;
     //  - an element with no MediaError (a src cleared on close, not a decode
     //    error), or one already replaced by a newer clip.
     this.audioPlayer.addEventListener(
       'error',
       () => {
-        if (this.audioPlayer !== boundAudio || isStreaming(boundAudio) || !boundAudio.error) return;
+        if (this.audioPlayer !== boundAudio || !boundAudio.error) return;
+        // (a clip whose download broke off has no full clip coming, RT-96)
+        if (isStreaming(boundAudio) && this.cutShortError === null) return;
         if (!boundAudio.getAttribute('src')) return;
-        warn(`audio playback failed (media error ${boundAudio.error.code ?? '?'})`);
+        warn(`audio playback failed (media error ${boundAudio.error.code ?? '?'})${versionTag()}`);
         this.autoAdvancing = false;
-        this.handleAudioError(t('pLoadError', "Couldn't load the audio. Try Read aloud again."));
+        if (this.cutShortError !== null) {
+          this.endCutShort();
+          return;
+        }
+        // The interceptor has dropped this clip, and ChatGPT holds only our
+        // silent copy of it, so another click would play nothing: say what
+        // does bring it back (RT-99).
+        this.handleAudioError(
+          t('pClipUnplayable', "This clip couldn't be played. Reload the page to hear it again."),
+        );
       },
       { passive: true },
     );
+
+    // Playback ran out of audio, and resumed (RT-97). "stalled" is the network
+    // side of the same thing; both only count while almost nothing is buffered
+    // ahead (see updateBuffering).
+    const onStarved = (): void => {
+      if (this.audioPlayer === boundAudio) this.onStarved();
+    };
+    this.audioPlayer.addEventListener('waiting', onStarved, { passive: true });
+    this.audioPlayer.addEventListener('stalled', onStarved, { passive: true });
+    this.audioPlayer.addEventListener(
+      'playing',
+      () => {
+        if (this.audioPlayer !== boundAudio) return;
+        this.starvedSince = 0;
+        this.updateBuffering();
+      },
+      { passive: true },
+    );
+    // Bound after it had already run dry (its "waiting" fired before we were
+    // listening): some data, but not enough to play on
+    if (!boundAudio.paused && boundAudio.readyState > 0 && boundAudio.readyState < 3) this.onStarved();
 
     // A user seek cancels a reconcile hold (design E): the held streaming
     // sentence should give way to wherever they jumped.
@@ -2554,6 +2851,13 @@ class ChatGPTReadAloudController {
       'ended',
       () => {
         if (this.audioPlayer !== boundAudio) return;
+        // A clip whose download broke off did not reach the reply's end, even
+        // if the element says it ended: show the error, never the next reply
+        // (RT-96). (Its stream is left open, so this should not fire at all.)
+        if (this.cutShortError !== null) {
+          this.endCutShort();
+          return;
+        }
         this.currentState.isPlaying = false;
         this.updatePlayPauseButton();
         debugLog('[ChatGPT Read Aloud Controller]: Audio playback ended');
@@ -2619,6 +2923,8 @@ class ChatGPTReadAloudController {
       this.stepReturn(); // finish a "Back to reading" the user asked for
       this.updateAutoScroll(); // follow the spoken sentence; manage the chip
       this.checkAutoReadLockIdle(); // release the cross-tab lock if left paused too long
+      this.updateBuffering(); // "Buffering…", and a broken download playing out
+      if (!this.audioPlayer) return; // that clip just ended in an error
 
       // Update current time and progress (with validation)
       const currentTime = this.audioPlayer.currentTime;
@@ -3122,7 +3428,7 @@ class ChatGPTReadAloudController {
       : t('pFollowNotYetLoaded', "That part hasn't loaded yet");
     this.announce(msg);
     const tip = this.playerUI?.querySelector('.tip') as HTMLElement | null;
-    if (tip && !this.holdTip) this.writeTip(tip, [], msg);
+    if (tip && !this.holdTip && !this.notice) this.writeTip(tip, [], msg);
   }
 
   // Holding Alt/Option over the reply previews the sentence a click would play.
@@ -3838,6 +4144,7 @@ class ChatGPTReadAloudController {
   }
 
   private handleAudioError(errorMessage: string): void {
+    this.setNotice(null, true); // the error replaces any "Buffering…" or "Still waiting"
     this.currentState.hasError = true;
     this.currentState.errorMessage = errorMessage;
     this.updatePlayerContent();
@@ -5147,8 +5454,9 @@ class ChatGPTReadAloudController {
         flex: none;
       }
       /* The chip stands in for the tip line, so the pill never grows a row (RT
-         fix 5). !important overrides the inline display the loading state sets. */
-      #custom-chatgpt-audio-player.ra-chip .loading-indicator {
+         fix 5). !important overrides the inline display the loading state sets.
+         A status ("Buffering…") still shows: it says why there is no sound. */
+      #custom-chatgpt-audio-player.ra-chip:not(.ra-notice) .loading-indicator {
         display: none !important;
       }
 
@@ -5259,7 +5567,7 @@ class ChatGPTReadAloudController {
       if (loadingIndicator) {
         loadingIndicator.style.display = 'flex';
         const spinner = loadingIndicator.querySelector('.loading-spinner') as HTMLElement | null;
-        if (spinner) spinner.style.display = isLoading ? '' : 'none';
+        if (spinner) spinner.style.display = isLoading || this.notice ? '' : 'none';
       }
     }
     this.refreshFollowButton();
@@ -5825,7 +6133,7 @@ class ChatGPTReadAloudController {
   private collapseIfIdle(): void {
     const ui = this.playerUI;
     if (!ui || !ui.classList.contains('visible') || ui.classList.contains('disabled')) return;
-    if (this.currentState.isLoading || this.currentState.hasError || !this.audioPlayer) return;
+    if (this.currentState.isLoading || this.currentState.hasError || !this.audioPlayer || this.notice) return;
     // Hold the player open while a one-time coach mark is up, so it is seen (RT-72)
     if (Date.now() < this.tipHoldUntil) {
       this.scheduleCollapse();
@@ -5909,6 +6217,7 @@ class ChatGPTReadAloudController {
     this.queuedReplyId = null;
     this.clearAdvanceTimeout();
     this.freeAutoReadLock();
+    this.resetPlaybackWatch();
     this.seekMap = null;
     this.seekMapWanted = null;
     this.resetAutoScroll();
@@ -5978,6 +6287,7 @@ class ChatGPTReadAloudController {
     // clip would start with holdTip stuck on and freeze its tip area for a
     // rotation or two (stale coach line, 1.8.0 polish).
     this.holdTip = false;
+    this.resetPlaybackWatch();
     this.clearSentenceHighlight();
     this.resetAutoScroll();
     debugLog('[ChatGPT Read Aloud Controller]: Resetting to initial state');

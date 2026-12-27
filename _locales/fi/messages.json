@@ -196,5 +196,33 @@
   "langTag": {
     "message": "fi",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "Puskuroidaan…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "Odotetaan yhä ChatGPT:tä…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "Ääntä ei enää saapunut. Kokeile Lue ääneen -toimintoa uudelleen.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "Olet offline-tilassa. Kokeile Lue ääneen -toimintoa uudelleen.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT rajoittaa pyyntöjä juuri nyt. Odota hetki. Kokeile Lue ääneen -toimintoa uudelleen.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "Loppuosa äänestä ei latautunut. Kokeile Lue ääneen -toimintoa uudelleen.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "Tätä leikettä ei voitu toistaa. Lataa sivu uudelleen kuullaksesi sen uudestaan.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

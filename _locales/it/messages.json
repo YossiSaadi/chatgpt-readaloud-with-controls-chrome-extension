@@ -196,5 +196,33 @@
   "langTag": {
     "message": "it",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "Buffering in corso…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "Ancora in attesa di ChatGPT…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "L'audio ha smesso di arrivare. Riprova con Leggi ad alta voce.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "Sei offline. Riprova con Leggi ad alta voce.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT sta limitando le richieste in questo momento. Attendi un momento. Riprova con Leggi ad alta voce.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "Il resto dell'audio non è stato caricato. Riprova con Leggi ad alta voce.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "Impossibile riprodurre questa clip. Ricarica la pagina per ascoltarla di nuovo.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

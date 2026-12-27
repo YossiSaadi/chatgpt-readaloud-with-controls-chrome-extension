@@ -196,5 +196,33 @@
   "langTag": {
     "message": "et",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "Puhverdamine…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "Ootame endiselt ChatGPT-d…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "Heli ei tule enam juurde. Proovi ettelugemist uuesti.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "Sa oled võrguühenduseta. Proovi ettelugemist uuesti.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT piirab praegu päringuid. Oota hetk. Proovi ettelugemist uuesti.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "Ülejäänud heli ei laaditud. Proovi ettelugemist uuesti.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "Seda klippi ei õnnestunud esitada. Selle uuesti kuulamiseks laadi leht uuesti.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

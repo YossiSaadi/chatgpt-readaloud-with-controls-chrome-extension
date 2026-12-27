@@ -196,5 +196,33 @@
   "langTag": {
     "message": "hr",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "Međuspremanje…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "Još se čeka ChatGPT…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "Zvuk je prestao pristizati. Pokušajte ponovno s opcijom Čitaj naglas.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "Niste povezani s internetom. Pokušajte ponovno s opcijom Čitaj naglas.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT trenutačno ograničava zahtjeve. Pričekajte trenutak. Pokušajte ponovno s opcijom Čitaj naglas.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "Ostatak zvuka nije se učitao. Pokušajte ponovno s opcijom Čitaj naglas.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "Ovaj isječak nije se mogao reproducirati. Ponovno učitajte stranicu da biste ga opet čuli.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }
