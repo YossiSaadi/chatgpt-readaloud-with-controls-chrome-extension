@@ -158,6 +158,7 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 
 - Turn on the Autoplay switch in the player and it keeps reading: when a clip ends, the next reply on the page starts by itself
 - It also reads brand-new replies — send a prompt and, once ChatGPT finishes generating the reply (including the very first reply of a new chat), the extension starts reading it automatically (a new reply that arrives while a clip is still playing simply waits its turn, so your current audio is never cut off)
+- With ChatGPT open in more than one tab, only one tab reads at a time: a new reply waits while another tab is playing and is read when that audio ends. A reply you click yourself plays at once
 - It reads a reply only when it actually saw ChatGPT generate it in the conversation you're in — so it never re-reads a reply that was already on the page, a reply that loads when you switch chats, or one you reach with the branch arrows
 - Clicks ChatGPT's own Read aloud — never a Copy or feedback button — and works if Read aloud is under the "More actions" menu
 - Off by default; your choice is remembered
@@ -408,6 +409,10 @@ That line holds only fixed words and numbers — the stage, the HTTP status, the
 - After an extension update, an already open tab now says "Reload this page to use shortcuts" instead of the shortcuts silently doing nothing.
 - README: a troubleshooting section for audio that freezes or cuts out, and what to include in a report.
 - Very long replies (about 14 minutes or more) play properly: the position no longer jumps and Follow along no longer turns off when the browser's audio buffer fills up, seeking back to an earlier part no longer hangs, and replaying a long reply keeps an exact timeline too.
+- Autoplay: a new reply that finishes just as a clip ends, or while a clip is failing to load, is no longer lost or read much later. It is read at that ending; Close, ChatGPT's Stop, switching chats or turning Autoplay off still cancel it.
+- Autoplay: two ChatGPT tabs no longer read aloud at the same time. While one tab is playing (also a clip you started yourself), a new reply in another tab waits and is read when that audio ends. A reply you click yourself always plays at once.
+- Autoplay: a start that fails no longer sets off a series of further clicks, and a clip that failed no longer holds back the next new reply. Closing the player cancels a start that is still opening ChatGPT's "More actions" menu.
+- Clicking Read aloud on another reply just as a download completes no longer gets swallowed or replaced by the wrong clip.
 
 ### v1.9.0 (Latest)
 

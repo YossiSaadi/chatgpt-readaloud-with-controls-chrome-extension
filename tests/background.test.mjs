@@ -53,10 +53,22 @@ function loadWorker(tabs, reply, { commands = true, create = async () => ({}), u
   };
   if (!commands) delete chrome.commands;
   const navigator = { userAgent, ...(brands ? { userAgentData: { brands } } : {}) };
-  vm.runInNewContext(code, { chrome, exports: {}, setTimeout, navigator, URL });
+  // The worker's waits run on the test's say-so (RT-107): each is recorded
+  // with its length, and elapse() lets them all run out. No test waits for
+  // real, so none depends on how busy the machine is.
+  const waits = [];
+  const fakeSetTimeout = (callback, ms) => waits.push({ callback, ms });
+  vm.runInNewContext(code, { chrome, exports: {}, setTimeout: fakeSetTimeout, navigator, URL });
+  const settle = async () => {
+    for (let i = 0; i < 10; i++) await setImmediate();
+  };
   const press = async (command) => {
     onCommand(command);
-    for (let i = 0; i < 10; i++) await setImmediate();
+    await settle();
+  };
+  const elapse = async () => {
+    for (const wait of waits.splice(0)) wait.callback();
+    await settle();
   };
   // Returns the reply, or 'no reply' if the listener declined the message
   // `sender` is an extension id, or a whole sender object
@@ -66,7 +78,7 @@ function loadWorker(tabs, reply, { commands = true, create = async () => ({}), u
       const async = onMessage(message, from, (value) => resolve(JSON.parse(JSON.stringify(value ?? null))));
       if (async !== true) resolve('no reply');
     });
-  return { press, queries, sent, ask, created };
+  return { press, queries, sent, ask, created, waits, elapse };
 }
 
 test('asks only chatgpt.com tabs, to the top frame', async () => {
@@ -125,8 +137,9 @@ test('skips sleeping tabs and does not wait on a tab that never answers', async 
     (tab) => (tab.id === 3 ? new Promise(() => {}) : tab.id === 4),
   );
   await worker.press('rewind');
-  await new Promise((resolve) => setTimeout(resolve, 350));
-  for (let i = 0; i < 10; i++) await setImmediate();
+  assert.deepEqual(worker.sent.map((s) => s.tabId), [3], 'still waiting on the tab that hangs');
+  assert.deepEqual(worker.waits.map((wait) => wait.ms), [300], 'for 300 ms');
+  await worker.elapse();
   assert.deepEqual(worker.sent.map((s) => s.tabId), [3, 4]);
 });
 
@@ -136,9 +149,10 @@ test('a busy playing tab is not skipped in favour of another tab', async () => {
     (tab) => (tab.id === 1 ? new Promise(() => {}) : true),
   );
   await worker.press('play-pause');
-  await new Promise((resolve) => setTimeout(resolve, 1600));
-  for (let i = 0; i < 10; i++) await setImmediate();
+  assert.deepEqual(worker.waits.map((wait) => wait.ms), [1500], 'the playing tab gets longer');
+  await worker.elapse(); // it never answers
   assert.deepEqual(worker.sent.map((s) => s.tabId), [1]);
+  assert.equal(worker.waits.length, 0, 'and nothing else is waited for');
 });
 
 test('RT-74: the audible tab gets a generous (bounded) deadline, so a late answer still acts; other tabs get a tight one', async () => {
