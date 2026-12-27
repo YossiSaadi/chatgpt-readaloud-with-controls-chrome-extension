@@ -26,6 +26,10 @@ async function loadPlayer({
   storage = {},
   html = '<!DOCTYPE html><body><textarea id="composer"></textarea></body>',
   locks,
+  // What the service worker answers: the assigned keys (null = unknown), and
+  // whether it could open the browser's shortcut settings
+  shortcuts = { rewind: 'Alt+Shift+J', 'play-pause': '', forward: 'Alt+Shift+L' },
+  openSettings = true,
 } = {}) {
   const dom = new JSDOM(html, {
     url,
@@ -38,13 +42,27 @@ async function loadPlayer({
   window.console.warn = (...args) => warnings.push(args.join(' '));
   const posted = [];
   let onCommand;
+  // What the player asked the service worker, and a switch for "the extension
+  // was updated under this page": the old script's chrome.* calls then throw
+  const asked = [];
+  const worker = { shortcuts, openSettings, alive: true };
+  const gone = () => {
+    throw new Error('Extension context invalidated.');
+  };
   window.chrome = {
     runtime: {
-      id: runtimeId,
+      get id() {
+        return worker.alive ? runtimeId : undefined;
+      },
       onMessage: { addListener: (listener) => (onCommand = listener) },
-      sendMessage: async () => ({ rewind: 'Alt+Shift+J', 'play-pause': '', forward: 'Alt+Shift+L' }),
+      sendMessage: (message) => {
+        if (!worker.alive) gone();
+        asked.push(message);
+        const answer = message?.type === 'open-shortcut-settings' ? worker.openSettings : worker.shortcuts;
+        return Promise.resolve(typeof answer === 'function' ? answer() : answer);
+      },
     },
-    i18n: { getMessage, getUILanguage: () => uiLanguage },
+    i18n: { getMessage: (...args) => (worker.alive ? getMessage(...args) : gone()), getUILanguage: () => uiLanguage },
   };
   const mediaSession = { metadata: null, handlers: {}, setActionHandler(action, handler) { this.handlers[action] = handler; } };
   Object.defineProperty(window.navigator, 'mediaSession', { value: mediaSession });
@@ -105,7 +123,7 @@ async function loadPlayer({
     const element = $(selector);
     return !!element && element.style.display !== 'none';
   };
-  return { window, $, player, send, addAudio, loadClip, command, key, shown, posted, warnings, mediaSession, close: () => window.close() };
+  return { window, $, player, send, addAudio, loadClip, command, key, shown, posted, warnings, mediaSession, asked, worker, close: () => window.close() };
 }
 
 test('loading: shows the player disabled with a spinner, then enables it on completion', async (t) => {
@@ -4811,4 +4829,862 @@ test('RT-100: the new failure and waiting copy is translated and escaped like ev
   seen.push(['pClipUnplayable', app.$('.error-text').textContent]);
   for (const [key, text] of seen) assert.ok(text.includes(`«${key}»`), `${key}: got ${text}`);
   assert.equal(app.player().querySelectorAll('b').length, 0, 'inserted as text');
+});
+
+// ---- Try again: press ChatGPT's own Read aloud for the reply that failed ----
+
+// Shown: neither it nor anything it sits in is display:none or hidden
+const visible = (app, selector) => {
+  let element = app.$(selector);
+  if (!element) return false;
+  for (; element && element !== app.window.document.body; element = element.parentElement) {
+    if (element.style.display === 'none' || element.hidden) return false;
+  }
+  return true;
+};
+const RETRY = '.error-message .retry-button';
+const NOTICE_RETRY = '.loading-indicator .retry-button';
+const FULL_COPY = "Couldn't load the audio. Try Read aloud again.";
+const SHORT_COPY = "Couldn't load the audio.";
+
+// The user presses a reply's Read aloud (through its menu, if it lives there),
+// ChatGPT asks for the audio, and the request fails
+async function failedClip(app, reply, { requestId = 'ra-1', reason = 'error', fromClick = true } = {}) {
+  reply.trigger.click();
+  app.window.document.querySelector('[role="menuitem"]')?.click();
+  reply.clicks.length = 0; // count only what Try again presses
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', requestId, { fromClick });
+  await app.send('SYNTHESIZE_REQUEST_FAILED', requestId, { reason });
+}
+
+test('Try again: a failed load offers a button that presses ChatGPT’s own Read aloud for that reply, once', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  addReplyWithId(app, 'm1', { clicks });
+  const reply = addReplyWithId(app, 'm2', { clicks });
+  addReplyWithId(app, 'm3', { clicks });
+  await failedClip(app, reply);
+  assert.ok(visible(app, RETRY), 'the button is offered');
+  assert.equal(app.$(RETRY).textContent, 'Try again');
+  assert.equal(app.$('.error-text').textContent, SHORT_COPY, 'the sentence does not repeat the button');
+
+  app.$(RETRY).click();
+  app.$(RETRY).click(); // a double click
+  await tick(250);
+  assert.deepEqual(clicks, ['read:m2'], 'that reply’s own control, pressed once');
+  assert.equal(app.$(RETRY).getAttribute('aria-disabled'), 'true', 'busy while ChatGPT starts it');
+
+  // ChatGPT answers the press with a new request: the error gives way to loading
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-2', { fromClick: true });
+  assert.ok(!app.shown('.error-message'));
+  assert.ok(!visible(app, RETRY));
+  assert.ok(app.shown('.loading-spinner'));
+  await tick(ADVANCE_TIMEOUT + 300);
+  assert.deepEqual(clicks, ['read:m2'], 'nothing is pressed again later');
+  assert.ok(!app.shown('.error-message'), 'and the new clip is left alone');
+  // The player itself sends nothing but its usual messages to the interceptor
+  assert.deepEqual([...new Set(app.posted.map((m) => m.type))].filter((type) => !type.startsWith('SYNTHESIZE_')), []);
+});
+
+test('Try again: the other failure sentences get the button too, each without the repeated instruction', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const reply = addReplyWithId(app, 'm1');
+  for (const [reason, short] of [['offline', "You're offline."], ['rate-limited', 'ChatGPT is limiting requests right now. Wait a moment.']]) {
+    await failedClip(app, reply, { requestId: `ra-${reason}`, reason });
+    assert.ok(visible(app, RETRY), reason);
+    assert.equal(app.$('.error-text').textContent, short);
+  }
+  // A download that broke off, once the buffered audio has played out
+  reply.trigger.click();
+  const audio = await streamClip(app, 'ra-cut');
+  setBuffered(audio, 5);
+  audio.currentTime = 5;
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-cut', { reason: 'error', buffered: true });
+  assert.ok(visible(app, RETRY), 'cut short');
+  assert.equal(app.$('.error-text').textContent, "The rest of the audio didn't load.");
+});
+
+test('Try again: not offered when ChatGPT’s control for that reply cannot be found', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const expectNoButton = (why) => {
+    assert.ok(app.shown('.error-message'), why);
+    assert.ok(!visible(app, RETRY), `${why}: no button`);
+    assert.equal(app.$('.error-text').textContent, FULL_COPY, `${why}: the sentence says what to do`);
+  };
+  const reply = addReplyWithId(app, 'm1');
+  await failedClip(app, reply, { requestId: 'ra-1', fromClick: false });
+  expectNoButton('a request that no click on the page explains');
+
+  // A click in no message (so no reply to go back to)
+  const stray = app.window.document.createElement('button');
+  stray.setAttribute('aria-label', 'Read aloud');
+  app.window.document.body.prepend(stray);
+  stray.click();
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-2', { fromClick: true });
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-2', { reason: 'error' });
+  expectNoButton('a button outside any reply');
+
+  // Read aloud then Copy in the same reply: which label is Read aloud is unsure
+  reply.trigger.click();
+  reply.toolbar.querySelector('[aria-label="Copy"]').click();
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-3', { fromClick: true });
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-3', { reason: 'error' });
+  expectNoButton('an ambiguous click');
+
+  // The reply left the page before the failure
+  reply.trigger.click();
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-4', { fromClick: true });
+  reply.turn.remove();
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-4', { reason: 'error' });
+  expectNoButton('the reply is off the page');
+
+  // The user switched chats (the same message id may even exist there)
+  const again = addReplyWithId(app, 'm1');
+  again.trigger.click();
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-5', { fromClick: true });
+  app.window.history.pushState({}, '', '/c/another-chat');
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-5', { reason: 'error' });
+  expectNoButton('another chat');
+});
+
+test('Try again: the offer follows the page — withdrawn when the reply leaves, back when it returns, and never pressed blind', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const reply = addReplyWithId(app, 'm1');
+  await failedClip(app, reply);
+  assert.ok(visible(app, RETRY));
+  await tick(150); // past the player's own open-focus
+  app.$(RETRY).focus();
+
+  const next = reply.turn.nextSibling;
+  reply.turn.remove(); // ChatGPT took the reply off the page
+  await until(() => !visible(app, RETRY), 'the offer to be withdrawn', 2500);
+  assert.equal(app.$('.error-text').textContent, FULL_COPY);
+  assert.equal(app.window.document.activeElement, app.$('.close-button'), 'focus is not left on a hidden button');
+
+  app.window.document.body.insertBefore(reply.turn, next);
+  await until(() => visible(app, RETRY), 'the offer to return', 2500);
+  assert.equal(app.$('.error-text').textContent, SHORT_COPY);
+
+  // Gone again, and pressed before the player noticed: nothing is clicked
+  reply.turn.remove();
+  app.$(RETRY).click();
+  await tick(300);
+  assert.deepEqual(reply.clicks, []);
+  assert.ok(!visible(app, RETRY));
+});
+
+test('Try again: not offered where only a page reload helps, or after a failed Autoplay advance', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const reply = addReplyWithId(app, 'm1', { clicks });
+  addReplyWithId(app, 'm2', { clicks });
+  reply.trigger.click();
+  await app.send('REPLAY_UNAVAILABLE', 'ra-1');
+  assert.ok(app.shown('.error-message'));
+  assert.match(app.$('.error-text').textContent, /Reload the page/);
+  assert.ok(!visible(app, RETRY), 'a clip no longer in memory');
+
+  reply.trigger.click();
+  const audio = await app.loadClip('ra-2');
+  failWith(audio);
+  assert.match(app.$('.error-text').textContent, /Reload the page/);
+  assert.ok(!visible(app, RETRY), 'a clip that cannot be played');
+  app.$('.close-button').click();
+
+  // Autoplay pressed the next reply and nothing started: another reply, so no button
+  reply.trigger.click();
+  const second = await app.loadClip('ra-3');
+  app.$('.continuous-button').click();
+  await end(app, second);
+  await until(() => app.shown('.error-message'), 'the advance failure', ADVANCE_TIMEOUT + 1000);
+  assert.match(app.$('.error-text').textContent, /Autoplay stopped/);
+  assert.ok(!visible(app, RETRY), 'a failed advance');
+});
+
+test('Try again: after ChatGPT re-renders the reply it still presses that reply’s control, never another reply’s', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  addReplyWithId(app, 'm1', { clicks });
+  const reply = addReplyWithId(app, 'm2', { clicks });
+  await failedClip(app, reply);
+  // A remount: the same message id on new nodes, placed first on the page
+  reply.turn.remove();
+  const remounted = addReplyWithId(app, 'm2', { clicks });
+  app.window.document.body.prepend(remounted.turn);
+  await until(() => visible(app, RETRY), 'the offer', 2500);
+  let pressed = null;
+  remounted.trigger.addEventListener('click', () => (pressed = 'remounted'));
+  reply.trigger.addEventListener('click', () => (pressed = 'detached'));
+  app.$(RETRY).click();
+  await tick(250);
+  assert.deepEqual(clicks, ['read:m2']);
+  assert.equal(pressed, 'remounted');
+});
+
+test('Try again: Read aloud under "More actions" is opened and pressed; a menu without it is closed again', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const reply = addReplyWithId(app, 'm1', { clicks, menu: true });
+  await failedClip(app, reply);
+  assert.ok(visible(app, RETRY));
+  app.$(RETRY).click();
+  await until(() => clicks.length === 2, 'the menu item press');
+  assert.deepEqual(clicks, ['more:m1', 'read:m1']);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-2', { fromClick: true });
+  assert.ok(!app.shown('.error-message'));
+
+  // Now ChatGPT's menu has no such item (say it shows "Stop" instead)
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-2', { reason: 'error' });
+  assert.ok(visible(app, RETRY));
+  const doc = app.window.document;
+  let escaped = 0;
+  reply.trigger.addEventListener(
+    'click',
+    () => {
+      const item = doc.querySelector('[role="menu"] [role="menuitem"]');
+      item.setAttribute('aria-label', 'Stop');
+      item.parentElement.addEventListener('keydown', (e) => e.key === 'Escape' && escaped++);
+    },
+  );
+  clicks.length = 0;
+  app.$(RETRY).click();
+  await until(() => !visible(app, RETRY), 'the offer to be withdrawn', 4000);
+  assert.deepEqual(clicks, ['more:m1'], 'the unknown item was not pressed');
+  assert.equal(escaped, 1, 'the menu we opened is closed');
+  assert.equal(doc.querySelector('[role="menu"]'), null);
+  assert.equal(app.$('.error-text').textContent, FULL_COPY);
+});
+
+test('Try again: a press that starts nothing withdraws the button, says how to do it by hand, and wedges nothing', async (t) => {
+  const app = await loadPlayer({ storage: PREFS_ON });
+  t.after(app.close);
+  const clicks = [];
+  const reply = addReplyWithId(app, 'm1', { clicks });
+  await failedClip(app, reply);
+  await tick(150); // past the player's own open-focus
+  app.$(RETRY).focus();
+  app.$(RETRY).click();
+  await tick(300);
+  assert.deepEqual(clicks, ['read:m1']);
+  assert.ok(visible(app, RETRY), 'still waiting for ChatGPT');
+  await until(() => !visible(app, RETRY), 'the offer to be withdrawn', ADVANCE_TIMEOUT + 1500);
+  assert.equal(app.$('.error-text').textContent, FULL_COPY);
+  assert.equal(app.window.document.activeElement, app.$('.close-button'));
+  assert.ok(app.warnings.some((w) => /Try again/.test(w)), 'one console line');
+  assert.deepEqual(clicks, ['read:m1'], 'pressed once: no retry loop');
+  await tick(1300);
+  assert.ok(!visible(app, RETRY), 'not offered again for this failure');
+
+  // Autoplay is not left thinking a clip is on its way: a new reply is read
+  await generateReply(app, 'm2', { clicks });
+  await until(() => clicks.includes('read:m2'), 'Autoplay to read the new reply', 4000);
+});
+
+test('Try again: the audio stopped arriving — ChatGPT’s control shows Stop, so it is stopped first, then started again', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clock = jumpableClock(app);
+  const reply = addReplyWithId(app, 'm1');
+  // ChatGPT's control toggles: Read aloud -> Stop while it reads, and back
+  const pressed = [];
+  reply.trigger.addEventListener('click', () => {
+    const label = reply.trigger.getAttribute('aria-label');
+    pressed.push(label);
+    reply.trigger.setAttribute('aria-label', label === 'Read aloud' ? 'Stop' : 'Read aloud');
+  });
+  reply.trigger.click();
+  const audio = await streamClip(app);
+  setBuffered(audio, 12);
+  audio.currentTime = 12;
+  fire(app, audio, 'waiting');
+  await until(() => BUFFERING.test(tipText(app)), 'Buffering');
+  assert.ok(!visible(app, NOTICE_RETRY), 'no button while it is only buffering');
+  clock.advance(21_000);
+  await until(() => STOPPED_ARRIVING.test(tipText(app)), 'the stopped-arriving message');
+  await until(() => visible(app, NOTICE_RETRY), 'the button');
+  assert.equal(tipText(app), 'The audio stopped arriving.', 'the sentence does not repeat the button');
+  assert.match(statusText(app), /stopped arriving/);
+
+  pressed.length = 0;
+  app.$(NOTICE_RETRY).click();
+  app.$(NOTICE_RETRY).click();
+  await tick(50);
+  assert.deepEqual(pressed, ['Stop'], 'ChatGPT’s own Stop first');
+  // ChatGPT cancels its request; the interceptor reports the abort
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { aborted: true });
+  await until(() => pressed.length === 2, 'the second press');
+  assert.deepEqual(pressed, ['Stop', 'Read aloud']);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-2', { fromClick: true });
+  assert.ok(app.player().classList.contains('visible') && app.shown('.loading-spinner'), 'loading the new clip');
+  await tick(ADVANCE_TIMEOUT + 300);
+  assert.deepEqual(pressed, ['Stop', 'Read aloud'], 'and nothing more');
+  assert.ok(!app.shown('.error-message'));
+});
+
+test('Try again: when the audio stopped arriving and Read aloud never comes back, it says so instead of closing silently', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clock = jumpableClock(app);
+  const reply = addReplyWithId(app, 'm1');
+  reply.trigger.click();
+  const audio = await streamClip(app);
+  reply.trigger.setAttribute('aria-label', 'Stop'); // reading: the control now stops
+  reply.clicks.length = 0;
+  setBuffered(audio, 12);
+  audio.currentTime = 12;
+  fire(app, audio, 'waiting');
+  await until(() => BUFFERING.test(tipText(app)), 'Buffering');
+  clock.advance(21_000);
+  await until(() => visible(app, NOTICE_RETRY), 'the button', 4000);
+  app.$(NOTICE_RETRY).click();
+  await tick(50);
+  assert.deepEqual(reply.clicks, ['read:m1'], 'one press: the Stop');
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { aborted: true });
+  assert.ok(app.player().classList.contains('hidden'), 'the old clip is over');
+  clock.advance(4000); // the label never returns to Read aloud
+  await until(() => app.shown('.error-message'), 'the failure to be shown');
+  assert.equal(app.$('.error-text').textContent, FULL_COPY);
+  assert.ok(!visible(app, RETRY));
+  assert.deepEqual(reply.clicks, ['read:m1'], 'an unknown label is never pressed twice');
+});
+
+test('Try again: Close while it is restarting cancels it; a new read-aloud from elsewhere also ends it', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clock = jumpableClock(app);
+  const reply = addReplyWithId(app, 'm1');
+  const stall = async (requestId) => {
+    reply.trigger.setAttribute('aria-label', 'Read aloud');
+    reply.trigger.click();
+    const audio = await streamClip(app, requestId);
+    reply.trigger.setAttribute('aria-label', 'Stop');
+    reply.clicks.length = 0;
+    setBuffered(audio, 12);
+    audio.currentTime = 12;
+    fire(app, audio, 'waiting');
+    await until(() => BUFFERING.test(tipText(app)), 'Buffering');
+    clock.advance(21_000);
+    await until(() => visible(app, NOTICE_RETRY), 'the button', 4000);
+  };
+  await stall('ra-1');
+  app.$(NOTICE_RETRY).click();
+  await tick(50);
+  assert.deepEqual(reply.clicks, ['read:m1']);
+  app.$('.close-button').click(); // the user gives up
+  reply.trigger.setAttribute('aria-label', 'Read aloud');
+  await tick(500);
+  assert.deepEqual(reply.clicks, ['read:m1'], 'nothing is started after Close');
+  assert.ok(app.player().classList.contains('hidden'));
+
+  await stall('ra-2');
+  app.$(NOTICE_RETRY).click();
+  await tick(50);
+  // Another read-aloud begins first (the user pressed one themselves)
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-3', { fromClick: false });
+  reply.trigger.setAttribute('aria-label', 'Read aloud');
+  await tick(500);
+  assert.deepEqual(reply.clicks, ['read:m1'], 'no second clip is started on top of it');
+});
+
+test('Try again: focus goes to the button when the error takes the controls away, and to Play once the retry loads', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const doc = app.window.document;
+  const reply = addReplyWithId(app, 'm1');
+  app.key(doc.body, 'Tab'); // a keyboard user
+  reply.trigger.click();
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1', { fromClick: true });
+  await tick(150); // focus lands on play while it loads
+  assert.equal(doc.activeElement, app.$('.play-pause-button'));
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { reason: 'error' });
+  assert.equal(doc.activeElement, app.$(RETRY), 'on Try again, the one thing to do');
+  // Close comes right after it for Tab, and Escape still closes
+  assert.ok(app.$(RETRY).compareDocumentPosition(app.$('.close-button')) & app.window.Node.DOCUMENT_POSITION_PRECEDING);
+
+  app.$(RETRY).click();
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-2', { fromClick: true });
+  await tick(150);
+  assert.equal(doc.activeElement, app.$('.play-pause-button'), 'not dropped to the page');
+
+  // With focus elsewhere on the page, an error never pulls it in
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-2', { reason: 'error' });
+  doc.getElementById('composer').focus();
+  await failedClip(app, reply, { requestId: 'ra-3' });
+  assert.equal(doc.activeElement, doc.getElementById('composer'));
+});
+
+test('Try again: the button is clickable in the failed (disabled) player, labelled in the user’s language, and inserted as text', async (t) => {
+  const app = await loadPlayer({ getMessage: (key) => `«${key}» "<b>&'` });
+  t.after(app.close);
+  const reply = addReplyWithId(app, 'm1');
+  await failedClip(app, reply);
+  assert.ok(app.player().classList.contains('disabled'), 'the failed player is in its disabled state');
+  const css = [...app.window.document.querySelectorAll('style')].map((s) => s.textContent).join('\n');
+  const rule = (selector) => css.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+  // .disabled turns pointer events off for every button; like Close, this one is exempt
+  assert.match(rule('#custom-chatgpt-audio-player.disabled .retry-button'), /pointer-events:\s*auto/);
+  assert.match(rule('#custom-chatgpt-audio-player.disabled .retry-button'), /opacity:\s*1/);
+  assert.ok(app.$(RETRY).textContent.includes('«pTryAgain»'));
+  assert.ok(app.$('.error-text').textContent.includes('«pLoadErrorShort»'));
+  assert.equal(app.$(RETRY).getAttribute('type'), 'button');
+  assert.equal(app.player().querySelectorAll('b').length, 0);
+});
+
+test('Try again: withdrawn when the user switches chats, even if the old reply is still in the page', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const reply = addReplyWithId(app, 'm1');
+  await failedClip(app, reply);
+  assert.ok(visible(app, RETRY));
+  app.window.history.pushState({}, '', '/c/another-chat');
+  await until(() => !visible(app, RETRY), 'the button to be withdrawn');
+  assert.equal(app.$('.error-text').textContent, FULL_COPY);
+  const before = reply.clicks.length;
+  app.$(RETRY).click(); // a press that was already on its way
+  await tick(50);
+  assert.equal(reply.clicks.length, before, 'nothing is pressed in the other chat');
+});
+
+// ---- Shortcuts people can learn: real keys on the controls, and a Shortcuts list ----
+
+const ALL_KEYS = { rewind: 'Alt+Shift+J', 'play-pause': 'Alt+Shift+K', forward: 'Alt+Shift+L', 'back-to-reading': 'Alt+Shift+H' };
+const describedBy = (app, element) =>
+  (element.getAttribute('aria-describedby') ?? '')
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((id) => app.window.document.getElementById(id)?.textContent ?? '(missing)');
+const openShortcuts = async (app) => {
+  app.$('.shortcuts-button').click();
+  await tick(10);
+};
+// The panel's rows as [name, keys…] (or [name, 'Not set'])
+const shortcutRows = (app) =>
+  [...app.$('.shortcuts-list').children].map((row) => [
+    row.querySelector('.shortcut-name').textContent,
+    ...[...row.querySelectorAll('kbd')].map((kbd) => kbd.textContent),
+    ...[...row.querySelectorAll('.shortcut-none')].map((none) => none.textContent),
+  ]);
+
+test('shortcut hints: each control shows its real key in the tooltip and accessible description; an unassigned key is never advertised', async (t) => {
+  const app = await loadPlayer(); // rewind and forward assigned, play/pause unassigned, back-to-reading unreported
+  t.after(app.close);
+  await app.loadClip();
+  await tick(10);
+  const rewind = app.$('.skip-backward');
+  assert.equal(rewind.title, 'Rewind 10 seconds (Alt+Shift+J)');
+  assert.equal(rewind.getAttribute('aria-label'), 'Rewind 10 seconds', 'the name stays the name');
+  assert.equal(rewind.getAttribute('aria-keyshortcuts'), 'Alt+Shift+J');
+  assert.deepEqual(describedBy(app, rewind), ['Shortcuts: Alt+Shift+J']);
+  assert.equal(app.$('.skip-forward').title, 'Forward 10 seconds (Alt+Shift+L)');
+
+  const play = app.$('.play-pause-button');
+  assert.ok(!/\(/.test(play.title), 'no key in the tooltip of an unassigned command');
+  assert.equal(play.getAttribute('aria-keyshortcuts'), null);
+  assert.equal(play.getAttribute('aria-describedby'), 'chatgpt-ra-playback-status', 'only its playback status');
+  const chip = app.$('.back-to-reading');
+  assert.equal(chip.title, 'Back to reading');
+  assert.equal(chip.getAttribute('aria-keyshortcuts'), null);
+  assert.equal(chip.getAttribute('aria-describedby'), null);
+});
+
+test('shortcut hints: play/pause keeps its key as the label changes; macOS glyph keys are spelled out for assistive tech', async (t) => {
+  const app = await loadPlayer({ shortcuts: { ...ALL_KEYS, rewind: '⌃⇧J', 'play-pause': '⌥⇧K' } });
+  t.after(app.close);
+  const audio = await app.loadClip();
+  await tick(150);
+  const play = app.$('.play-pause-button');
+  assert.equal(play.title, 'Pause (⌥⇧K)');
+  assert.equal(play.getAttribute('aria-keyshortcuts'), 'Alt+Shift+K');
+  assert.deepEqual(describedBy(app, play), ['Audio is playing', 'Shortcuts: Option+Shift+K']);
+  audio.pause();
+  await until(() => play.getAttribute('aria-label') === 'Play', 'the paused state');
+  assert.equal(play.title, 'Play (⌥⇧K)');
+  assert.equal(app.$('.skip-backward').title, 'Rewind 10 seconds (⌃⇧J)');
+  assert.equal(app.$('.skip-backward').getAttribute('aria-keyshortcuts'), 'Control+Shift+J');
+  assert.deepEqual(describedBy(app, app.$('.skip-backward')), ['Shortcuts: Ctrl+Shift+J']);
+  assert.equal(app.$('.back-to-reading').title, 'Back to reading (Alt+Shift+H)');
+});
+
+test('shortcut hints: keys the worker cannot report are not shown at all, and a key removed later disappears', async (t) => {
+  const app = await loadPlayer({ shortcuts: null });
+  t.after(app.close);
+  await app.loadClip();
+  await tick(10);
+  for (const selector of ['.skip-backward', '.skip-forward', '.play-pause-button', '.back-to-reading']) {
+    assert.ok(!/\(/.test(app.$(selector).title), selector);
+    assert.equal(app.$(selector).getAttribute('aria-keyshortcuts'), null, selector);
+  }
+  // The keys are read again each time the player opens
+  app.$('.close-button').click();
+  app.worker.shortcuts = ALL_KEYS;
+  await app.loadClip('ra-2');
+  await tick(10);
+  assert.equal(app.$('.skip-backward').title, 'Rewind 10 seconds (Alt+Shift+J)');
+  app.$('.close-button').click();
+  app.worker.shortcuts = { ...ALL_KEYS, rewind: '' };
+  await app.loadClip('ra-3');
+  await tick(10);
+  assert.equal(app.$('.skip-backward').title, 'Rewind 10 seconds');
+  assert.deepEqual(describedBy(app, app.$('.skip-backward')), []);
+  // Anything that is not a string never reaches the page
+  app.$('.close-button').click();
+  app.worker.shortcuts = { rewind: { toString: () => 'x' }, forward: 7 };
+  await app.loadClip('ra-4');
+  await tick(10);
+  assert.equal(app.$('.skip-backward').title, 'Rewind 10 seconds');
+  assert.equal(app.$('.skip-forward').title, 'Forward 10 seconds');
+});
+
+test('Shortcuts entry: one small button lists the live keys, marks unassigned ones, and mentions media keys, arrows and the sentence click', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.loadClip();
+  await tick(10);
+  const entry = app.$('.shortcuts-button');
+  const panel = app.$('.shortcuts-panel');
+  assert.ok(visible(app, '.shortcuts-button'), 'in the status line, while the player is open');
+  assert.equal(entry.textContent.trim(), 'Shortcuts');
+  assert.equal(entry.getAttribute('aria-expanded'), 'false');
+  assert.equal(entry.getAttribute('aria-controls'), panel.id);
+  assert.ok(panel.hidden, 'closed to begin with');
+
+  await openShortcuts(app);
+  assert.ok(!panel.hidden);
+  assert.equal(entry.getAttribute('aria-expanded'), 'true');
+  assert.equal(panel.getAttribute('aria-label'), 'Shortcuts');
+  assert.deepEqual(shortcutRows(app), [
+    ['Rewind 10 seconds', 'Alt', 'Shift', 'J'],
+    ['Play / pause', 'Not set'],
+    ['Forward 10 seconds', 'Alt', 'Shift', 'L'],
+    ['Back to reading', 'Not set'],
+    ['Media keys work too', '⏮︎', '⏯︎', '⏭︎'],
+    ['Skip 10 seconds while the player is focused', '←', '→'],
+    ['+ click a sentence to play from there', 'Alt'],
+  ]);
+  assert.ok(visible(app, '.shortcuts-change'));
+  assert.equal(app.$('.shortcuts-change').textContent, 'Change shortcuts');
+
+  // A key changed in the browser's settings shows when the user comes back
+  app.worker.shortcuts = { ...ALL_KEYS, rewind: 'Ctrl+Shift+9' };
+  app.window.document.dispatchEvent(new app.window.Event('visibilitychange'));
+  await tick(10);
+  assert.deepEqual(shortcutRows(app).slice(0, 2), [['Rewind 10 seconds', 'Ctrl', 'Shift', '9'], ['Play / pause', 'Alt', 'Shift', 'K']]);
+  assert.equal(app.$('.skip-backward').title, 'Rewind 10 seconds (Ctrl+Shift+9)');
+
+  // With Follow along off the sentence click does nothing, so it is not listed
+  app.$('.follow-button').click();
+  entry.click();
+  await openShortcuts(app);
+  assert.ok(!shortcutRows(app).some(([name]) => /click a sentence/.test(name)));
+});
+
+test('Shortcuts entry: the open list keeps the pill unfolded, Escape closes it before the player, and closing the player closes it', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  await app.loadClip();
+  await tick(150);
+  const entry = app.$('.shortcuts-button');
+  const panel = app.$('.shortcuts-panel');
+  await openShortcuts(app);
+  app.window.document.getElementById('composer').focus(); // reading the list, focus elsewhere
+  await tick(1800); // past the idle fold
+  assert.ok(!app.player().classList.contains('mini'), 'not folded while the list is open');
+
+  app.$('.shortcuts-change').focus();
+  app.key(app.$('.shortcuts-change'), 'Escape');
+  assert.ok(panel.hidden, 'Escape closes the list');
+  assert.ok(app.player().classList.contains('visible'), 'not the player');
+  assert.equal(app.window.document.activeElement, entry, 'focus returns to the entry');
+  assert.equal(entry.getAttribute('aria-expanded'), 'false');
+
+  await openShortcuts(app);
+  entry.click(); // the entry toggles
+  assert.ok(panel.hidden);
+  await openShortcuts(app);
+  app.$('.close-button').click();
+  assert.ok(panel.hidden, 'closed with the player');
+  await app.loadClip('ra-2');
+  assert.ok(panel.hidden, 'and still closed when the player opens again');
+
+  // An error takes the status line away, and the list with it
+  await openShortcuts(app);
+  failWith(app.window.document.getElementById(AUDIO_ID));
+  assert.ok(panel.hidden);
+});
+
+test('Change shortcuts: asks the service worker once to open the browser settings; nothing else is sent', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await app.loadClip();
+  await tick(10);
+  await openShortcuts(app);
+  app.asked.length = 0;
+  app.$('.shortcuts-change').click();
+  app.$('.shortcuts-change').click(); // a double click
+  await tick(10);
+  assert.equal(JSON.stringify(app.asked), JSON.stringify([{ type: 'open-shortcut-settings' }]));
+  // A real double click is two events: the worker has answered between them
+  app.$('.shortcuts-change').click();
+  await tick(10);
+  assert.equal(app.asked.length, 1, 'one settings tab for a double click, not two');
+  assert.equal(audio.paused, false, 'playback is not disturbed');
+  assert.ok(app.$('.shortcuts-note').hidden, 'no note when it opened');
+  assert.ok(visible(app, '.shortcuts-change'));
+});
+
+test('Change shortcuts: a browser that cannot open the page gets a quiet note saying where to look', async (t) => {
+  const app = await loadPlayer({ openSettings: false });
+  t.after(app.close);
+  await app.loadClip();
+  await tick(10);
+  await openShortcuts(app);
+  app.$('.shortcuts-change').focus();
+  app.$('.shortcuts-change').click();
+  await tick(10);
+  assert.ok(!visible(app, '.shortcuts-change'), 'the action that does nothing is withdrawn');
+  assert.ok(visible(app, '.shortcuts-note'));
+  assert.equal(app.$('.shortcuts-note').textContent, "You can change shortcuts in your browser's extension settings.");
+  assert.equal(app.window.document.activeElement, app.$('.shortcuts-button'), 'focus is not dropped');
+  assert.ok(!app.shown('.error-message'), 'not an error');
+  assert.equal(app.warnings.length, 0, 'and nothing in the console');
+
+  // A worker that does not answer at all is handled the same way
+  const silent = await loadPlayer({ openSettings: () => new Promise((_, reject) => reject(new Error('no receiver'))) });
+  t.after(silent.close);
+  await silent.loadClip();
+  await tick(10);
+  await openShortcuts(silent);
+  silent.$('.shortcuts-change').click();
+  await tick(10);
+  assert.ok(visible(silent, '.shortcuts-note'));
+});
+
+test('Shortcuts entry: a browser with no shortcut keys lists what does work, with no "Not set" rows and no dead button', async (t) => {
+  const app = await loadPlayer({ shortcuts: null });
+  t.after(app.close);
+  await app.loadClip();
+  await tick(10);
+  await openShortcuts(app);
+  assert.deepEqual(shortcutRows(app).map(([name]) => name), [
+    'Media keys work too',
+    'Skip 10 seconds while the player is focused',
+    '+ click a sentence to play from there',
+  ]);
+  assert.ok(!visible(app, '.shortcuts-change'));
+  assert.equal(app.$('.shortcuts-note').textContent, "You can change shortcuts in your browser's extension settings.");
+});
+
+test('Shortcuts entry: usable while a clip is still loading, by touch-sized targets, and its text is translated and escaped', async (t) => {
+  const app = await loadPlayer({ getMessage: (key) => `«${key}» "<b>&'`, shortcuts: ALL_KEYS });
+  t.after(app.close);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1', { fromClick: true });
+  await tick(10);
+  assert.ok(app.player().classList.contains('disabled'), 'loading');
+  const css = [...app.window.document.querySelectorAll('style')].map((s) => s.textContent).join('\n');
+  const rule = (selector) => css.match(new RegExp(`${selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*\\{([^}]*)\\}`))?.[1] ?? '';
+  const enabled = rule('#custom-chatgpt-audio-player.disabled .shortcuts-button,\n      #custom-chatgpt-audio-player.disabled .shortcuts-change');
+  assert.match(enabled, /pointer-events:\s*auto/, 'not switched off with the loading controls');
+  assert.match(css, /@media \(pointer: coarse\)[^}]*\{[^}]*\.shortcuts-button[^}]*\{[^}]*min-height:\s*3\dpx/s, 'a finger-sized target on touch screens');
+  assert.match(rule('#custom-chatgpt-audio-player .shortcuts-panel'), /contain:\s*inline-size/, 'the list never widens the pill');
+
+  await openShortcuts(app);
+  const texts = [
+    app.$('.shortcuts-button').textContent,
+    app.$('.shortcuts-panel').getAttribute('aria-label'),
+    app.$('.shortcuts-change').textContent,
+    ...shortcutRows(app).map(([name]) => name),
+  ];
+  assert.deepEqual(texts.filter((text) => !text.includes('«')), [], 'untranslated strings');
+  assert.equal(app.player().querySelectorAll('b').length, 0, 'inserted as text');
+  assert.ok(app.$('.skip-backward').title.includes('«cmdRewind»') && app.$('.skip-backward').title.includes('(Alt+Shift+J)'));
+});
+
+test('arrow keys: Left/Right inside the player skip 10 s, without touching the sliders, the speed menu or the page', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const doc = app.window.document;
+  const audio = await app.loadClip('ra-1', { duration: 120 });
+  await tick(10);
+  // Returns whether the key was taken (default prevented)
+  const press = (element, key, modifiers = {}) =>
+    !element.dispatchEvent(new app.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...modifiers }));
+  audio.currentTime = 50;
+  assert.equal(press(app.$('.play-pause-button'), 'ArrowRight'), true);
+  assert.equal(audio.currentTime, 60);
+  assert.equal(press(app.$('.follow-button'), 'ArrowLeft'), true);
+  assert.equal(press(app.$('.close-button'), 'ArrowLeft'), true);
+  assert.equal(audio.currentTime, 40, 'from any control');
+  assert.equal(app.$('.current-time').textContent, '0:40', 'the time display follows at once');
+
+  // The progress slider keeps its own ±5 s arrows and Shift+arrow steps
+  audio.currentTime = 50;
+  press(app.$('.progress-bar'), 'ArrowRight');
+  assert.equal(audio.currentTime, 55, 'not 5 + 10');
+  press(app.$('.progress-bar'), 'ArrowLeft', { shiftKey: true });
+  assert.equal(audio.currentTime, 45, 'Shift+arrow on the slider: one 10 s step, not two');
+
+  // The volume slider and the speed menu keep the arrows to themselves
+  audio.currentTime = 50;
+  assert.equal(press(app.$('.volume-input'), 'ArrowRight'), false);
+  assert.equal(press(app.$('.speed-button'), 'ArrowRight'), false);
+  app.key(app.$('.speed-button'), 'ArrowDown');
+  assert.equal(press(doc.activeElement, 'ArrowLeft'), false);
+  assert.equal(audio.currentTime, 50);
+  app.key(doc.activeElement, 'Escape');
+
+  // Modified arrows are the browser's or the system's (Alt+Left is Back)
+  for (const modifier of ['altKey', 'ctrlKey', 'metaKey', 'shiftKey']) {
+    assert.equal(press(app.$('.play-pause-button'), 'ArrowLeft', { [modifier]: true }), false, modifier);
+  }
+  assert.equal(audio.currentTime, 50);
+
+  // Keys on the page are never taken, and there is no player-wide Space
+  const composer = doc.getElementById('composer');
+  assert.equal(press(composer, 'ArrowLeft'), false);
+  assert.equal(press(doc.body, 'ArrowRight'), false);
+  assert.equal(audio.currentTime, 50);
+  assert.equal(press(app.$('.follow-button'), ' '), false);
+  assert.equal(press(app.player(), ' '), false);
+  assert.equal(audio.paused, false, 'Space pressed on another control does not pause');
+
+  // With no clip there is nothing to skip: the key is left alone
+  app.$('.close-button').click();
+  assert.equal(press(app.$('.play-pause-button'), 'ArrowRight'), false);
+});
+
+test('arrow keys: Left is always back and Right forward, also in a right-to-left player', async (t) => {
+  const app = await loadPlayer({ getMessage: (key) => (key === 'langTag' ? 'he' : '') });
+  t.after(app.close);
+  assert.equal(app.player().dir, 'rtl');
+  const audio = await app.loadClip('ra-1', { duration: 120 });
+  audio.currentTime = 50;
+  app.key(app.$('.play-pause-button'), 'ArrowLeft');
+  assert.equal(audio.currentTime, 40);
+  app.key(app.$('.play-pause-button'), 'ArrowRight');
+  assert.equal(audio.currentTime, 50);
+});
+
+// ---- RT-105: after an extension update the old script loses its connection ----
+
+const RELOAD_HINT = 'Reload this page to use shortcuts';
+
+test('RT-105: a lost extension context says "Reload this page to use shortcuts" in the tip line and the list, quietly', async (t) => {
+  const app = await loadPlayer({ shortcuts: ALL_KEYS });
+  t.after(app.close);
+  let audio = await app.loadClip();
+  await tick(10);
+  assert.equal(app.$('.skip-backward').title, 'Rewind 10 seconds (Alt+Shift+J)');
+  app.$('.close-button').click();
+
+  app.worker.alive = false; // the extension was updated: this script is orphaned
+  audio = await app.loadClip('ra-2');
+  await tick(10);
+  assert.equal(tipText(app), RELOAD_HINT, 'the first tip when the player opens');
+  assert.equal(app.$('.tip').querySelectorAll('kbd').length, 0);
+  assert.doesNotMatch(statusText(app), /Reload/, 'not announced over the playback status');
+  assert.ok(!app.shown('.error-message'), 'not an error');
+  assert.equal(audio.paused, false, 'playback goes on');
+  assert.equal(app.warnings.length, 0);
+  // The keys no longer work, so they are no longer advertised
+  assert.equal(app.$('.skip-backward').title, 'Rewind 10 seconds');
+  assert.equal(app.$('.skip-backward').getAttribute('aria-keyshortcuts'), null);
+
+  await openShortcuts(app);
+  assert.equal(app.$('.shortcuts-note').textContent, RELOAD_HINT);
+  assert.ok(visible(app, '.shortcuts-note'));
+  assert.ok(!visible(app, '.shortcuts-change'), 'the settings cannot be opened from an orphaned page');
+  assert.deepEqual(shortcutRows(app).map(([name]) => name), [
+    'Media keys work too', // these still work without the extension's worker
+    'Skip 10 seconds while the player is focused',
+    '+ click a sentence to play from there',
+  ]);
+  // The player itself still works
+  app.$('.play-pause-button').click();
+  assert.equal(audio.paused, true);
+});
+
+test('RT-105: a context lost while the player is open is noticed when the list is opened or the action pressed, and stays in the user’s language', async (t) => {
+  const app = await loadPlayer({ shortcuts: ALL_KEYS, getMessage: (key) => (key === 'langTag' ? 'de' : `«${key}»`) });
+  t.after(app.close);
+  await app.loadClip();
+  await tick(10);
+  await openShortcuts(app);
+  assert.ok(visible(app, '.shortcuts-change'));
+  app.worker.alive = false;
+  app.$('.shortcuts-change').click();
+  await tick(10);
+  assert.equal(app.$('.shortcuts-note').textContent, '«pReloadForShortcuts»', 'translated, though chrome.i18n is gone too');
+  assert.ok(!visible(app, '.shortcuts-change'));
+  assert.equal(shortcutRows(app).length, 3, 'the dead keys are no longer listed');
+  assert.equal(app.$('.skip-backward').title, '«cmdRewind»');
+  assert.equal(app.asked.filter((m) => m.type === 'open-shortcut-settings').length, 0);
+
+  // Opening the list is enough to notice
+  const other = await loadPlayer({ shortcuts: ALL_KEYS });
+  t.after(other.close);
+  await other.loadClip();
+  await tick(10);
+  other.worker.alive = false;
+  await openShortcuts(other);
+  assert.equal(other.$('.shortcuts-note').textContent, RELOAD_HINT);
+  // ...and the hint is the next tip, without the pill being forced open or anything announced
+  assert.doesNotMatch(statusText(other), /Reload/);
+});
+
+// ---- Owner rule (2026-12-27): every 1.9.0 shortcut keeps working exactly as it did ----
+
+test('1.9.0 shortcuts are kept: the four commands keep their names, default keys and actions', async (t) => {
+  // Users' own key assignments are tied to these command names, so a rename
+  // would silently unassign them. New keys may be added; these may not change.
+  const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
+  assert.deepEqual(manifest.commands, {
+    rewind: { suggested_key: { default: 'Alt+Shift+J', mac: 'MacCtrl+Shift+J' }, description: '__MSG_cmdRewind__' },
+    'play-pause': { suggested_key: { default: 'Alt+Shift+K', mac: 'MacCtrl+Shift+K' }, description: '__MSG_cmdPlayPause__' },
+    forward: { suggested_key: { default: 'Alt+Shift+L', mac: 'MacCtrl+Shift+L' }, description: '__MSG_cmdForward__' },
+    'back-to-reading': { suggested_key: { default: 'Alt+Shift+H', mac: 'MacCtrl+Shift+H' }, description: '__MSG_pBackToReading__' },
+  });
+
+  // What each command does in the player
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await app.loadClip('ra-1', { duration: 120 });
+  audio.currentTime = 50;
+  assert.equal(await app.command('rewind'), true);
+  assert.equal(audio.currentTime, 40, 'rewind: back 10 s');
+  assert.equal(await app.command('forward'), true);
+  assert.equal(audio.currentTime, 50, 'forward: on 10 s');
+  assert.equal(await app.command('play-pause'), true);
+  assert.equal(audio.paused, true, 'play-pause: pauses');
+  assert.equal(await app.command('play-pause'), true);
+  assert.equal(audio.paused, false, 'play-pause: plays');
+  assert.equal(await app.command('back-to-reading'), true);
+  assert.equal(audio.currentTime, 50, 'back-to-reading: playback untouched');
+  assert.equal(audio.paused, false);
+  assert.equal(await app.command('something-else'), 'no reply', 'and nothing else is a command');
+
+  // Media keys, the slider's keys and Escape, with the Shortcuts list closed
+  audio.currentTime = 50;
+  app.mediaSession.handlers.previoustrack();
+  assert.equal(audio.currentTime, 40);
+  app.mediaSession.handlers.nexttrack();
+  app.mediaSession.handlers.seekforward();
+  app.mediaSession.handlers.seekbackward();
+  assert.equal(audio.currentTime, 50);
+  const slider = app.$('.progress-bar');
+  for (const [key, expected] of [['ArrowRight', 55], ['ArrowUp', 60], ['ArrowLeft', 55], ['ArrowDown', 50], ['PageUp', 60], ['PageDown', 50], ['End', 120], ['Home', 0]]) {
+    app.key(slider, key);
+    assert.equal(audio.currentTime, expected, `slider ${key}`);
+  }
+  audio.currentTime = 50;
+  slider.dispatchEvent(new app.window.KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true, cancelable: true }));
+  assert.equal(audio.currentTime, 60, 'slider Shift+Right (no sentence map: 10 s)');
+  app.key(app.$('.play-pause-button'), 'Escape');
+  assert.ok(app.player().classList.contains('hidden'), 'Escape closes the player');
 });
