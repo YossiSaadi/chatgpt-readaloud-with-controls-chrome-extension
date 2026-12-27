@@ -925,6 +925,7 @@ const scenarios = [
         res.writeHead(200, { 'content-type': 'audio/aac' });
         res.write(n === 0 ? clip(8) : clip(1.5)); // the second download is held short of the place
       };
+      await savedSettings(t, { speed: 2 }); // (keeps the run short)
       let s = await dropAt(t, 8);
       const first = Object.keys(s.maxPos)[0];
       const stoppedAt = s.maxPos[first];

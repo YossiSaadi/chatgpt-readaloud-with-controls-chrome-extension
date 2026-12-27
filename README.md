@@ -193,7 +193,7 @@ Chrome (plain Chromium has no AAC decoder), read `dist/`, talk only to a server 
 on `127.0.0.1`, never open chatgpt.com, and stop only the Chrome they started. CI runs both
 in its `playback` job, beside the main checks.
 
-- `pnpm lane:playback` (`scripts/playback-lane.mjs`, about 40 seconds) plays clips through
+- `pnpm lane:playback` (`scripts/playback-lane.mjs`, about a minute) plays clips through
   the real interceptor and player on a small stand-in page, with real mouse clicks. Its
   scenarios: a clip plays to its end and the player closes; a download that drops plays out
   what arrived and then shows the error; a stall shows "Buffering…" and resumes; a stall
