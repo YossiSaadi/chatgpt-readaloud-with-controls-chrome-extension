@@ -287,17 +287,44 @@ function createAudioElement(requestId: string): HTMLAudioElement {
 // instead of after the whole clip. The full clip is still collected: it is
 // cached for replay, offered for download, and — if MediaSource ever rejects
 // the stream — swapped in on the same element at the same position.
+//
+// Very long clips (RT-101, RT-89). Chrome's SourceBuffer holds a bounded
+// amount of audio (measured in Chrome 160: about 10.5 MB of AAC at ChatGPT's
+// bitrate, some 14 minutes). Past that it frees audio behind the playhead by
+// itself, and when there is not enough behind the playhead, appendBuffer
+// throws QuotaExceededError. So the stream keeps every piece it was given and
+// treats the SourceBuffer as a window onto them:
+// - a full buffer is not a failure: the piece stays queued and goes in once
+//   played audio has been freed, a margin behind the playhead being kept for
+//   rewinds. This is driven by the element's own events (timeupdate,
+//   seeking), never by a timer, so it works in a hidden or throttled tab.
+// - when the playhead lands outside what is buffered (a seek back into freed
+//   audio, or ahead of the window), the buffer is emptied and filled again
+//   from the frame at that time. Every ADTS frame is 1024 samples, so frame
+//   n starts at n × 1024 / sampleRate, and timestampOffset puts it exactly
+//   there. That assumption is checked on every append; if it ever fails the
+//   stream never places audio by time and falls back to the full clip.
+// - the stream is ended only once the clip's last frame is buffered. Until
+//   then the duration is set by hand, so it is exact from the moment the
+//   download completes.
 const STREAM_TYPE = 'audio/aac';
 // An ADTS frame is a few hundred bytes; this much without one means the
 // stream isn't ADTS
 const MAX_UNFRAMED_BYTES = 64 * 1024;
-const REPLAY_PIECE_BYTES = 1024 * 1024;
-// Stopgap (RT-89): a replay this large is played from a plain Blob instead of
-// MediaSource. Queuing a whole long clip for MediaSource at once can exceed the
-// browser's buffer quota; the Blob path always works, at the cost of a seek
-// timeline Chrome estimates from the bitrate (~9% off), so the player is told
-// to turn off the seek map and phrase snapping for it.
-const MAX_MEDIASOURCE_REPLAY_BYTES = 10 * 1024 * 1024;
+// Audio is fed to MediaSource in pieces no larger than a network chunk
+// usually is: once the SourceBuffer is full, a piece this small fits as soon
+// as a few seconds of played audio have been freed. (A replay hands over the
+// whole clip at once.)
+const STREAM_PIECE_BYTES = 64 * 1024;
+// How much audio is kept behind the playhead, so several 10-second rewinds
+// stay instant: played audio this close is not freed, and a run placed by
+// time starts this long before its target. And the least worth freeing in one
+// go. Both shrink for a SourceBuffer that holds very little.
+const KEEP_BEHIND_SECONDS = 60;
+const MIN_FREE_SECONDS = 10;
+// How far the buffered end may be from frames × frame seconds (the same
+// allowance as the live analysis's timeline canary)
+const TIMELINE_SLACK_FRAMES = 1.5;
 
 function canStream(contentType: string): boolean {
   try {
@@ -341,10 +368,11 @@ function wholeFrames(bytes: Uint8Array): { cut: number; frames: number } {
 
 interface ClipStream {
   audio: HTMLAudioElement;
-  // Queues bytes for playback; false once streaming has failed or stopped.
-  // `frames` is how many whole ADTS frames `bytes` holds, for the live
-  // analysis's timeline canary (0 when unknown, e.g. a replay or a partial tail).
-  append(bytes: Uint8Array, frames?: number): boolean;
+  // Queues whole ADTS frames for playback (`frames` of them); false once
+  // streaming has failed or stopped. The stream keeps the bytes for as long as
+  // it plays, without copying them, so freed audio can be buffered again.
+  // The caller must not change them afterwards.
+  append(bytes: Uint8Array, frames: number): boolean;
   // Give up streaming; the full clip plays once downloaded
   abandon(reason: string): void;
   // The download broke off and no more audio is coming: what is already
@@ -356,9 +384,9 @@ interface ClipStream {
 }
 
 // onBufferedUpdate (fresh network streams only) is called after each append is
-// parsed by MediaSource, with the running count of whole frames appended so far
-// and the SourceBuffer's buffered end — the inputs to the live analysis's
-// timeline canary (same pipeline, so they must agree within a frame).
+// parsed by MediaSource, with the number of the frame the buffered audio now
+// runs up to and the SourceBuffer's buffered end — the inputs to the live
+// analysis's timeline canary (same pipeline, so they must agree within a frame).
 // onUnplayable is called when the element reports a media error with nothing
 // left to fall back to (the full clip itself would not play).
 function startStream(
@@ -377,17 +405,62 @@ function startStream(
   let cutShort = false; // the download broke off: there will be no full clip
   let onFullClip = false; // the element now plays the downloaded clip, not the stream
   let fullClip: string | null = null; // the downloaded clip's URL, once finished
-  const queue: { bytes: Uint8Array; frames: number }[] = [];
-  let appendedFrames = 0; // whole frames MediaSource has parsed so far
-  let inFlightFrames = 0; // frames of the append currently being parsed
-  const bufferedEnd = (): number | null => {
+  // Every piece given to append(), in order: `start` is the number of its
+  // first frame in the clip
+  const pieces: { bytes: Uint8Array; frames: number; start: number }[] = [];
+  let frameCount = 0; // whole frames received so far
+  let frameSeconds = 0; // one frame (1024 samples), from the first frame's header
+  // The run of audio being buffered: it was started for a playhead in frame
+  // `aim` (-1 once the playhead has been inside it), and the next append is
+  // pieces[next] less its first `skip` frames
+  let aim = 0;
+  let next = 0;
+  let skip = 0;
+  let anchor: number | null = null; // frame the next append must be placed at by time
+  let parsing = 0; // frames of the append MediaSource is parsing
+  let exact = true; // frames have landed where frame seconds says, so far
+  // Seconds of audio the SourceBuffer takes, known once it has been full: an
+  // append was refused, or Chrome freed played audio by itself to take one
+  let capacity = Infinity;
+  // The buffered range our appends extend. There is normally one range; if
+  // Chrome ever leaves more, ours is the last.
+  const run = (): { start: number; end: number } | null => {
     try {
       const ranges = buffer?.buffered;
-      if (ranges && ranges.length > 0) return ranges.end(ranges.length - 1);
+      if (ranges && ranges.length > 0) return { start: ranges.start(ranges.length - 1), end: ranges.end(ranges.length - 1) };
     } catch {
       // no buffered info available
     }
     return null;
+  };
+  // The number of the frame the next append starts with
+  const cursor = (): number => (next < pieces.length ? pieces[next].start + skip : frameCount);
+  // Start a new run at `frame`: the next append is the piece holding it
+  const startRunAt = (frame: number): void => {
+    let low = 0;
+    let high = pieces.length - 1;
+    while (low < high) {
+      const middle = (low + high + 1) >> 1;
+      if (pieces[middle].start <= frame) low = middle;
+      else high = middle - 1;
+    }
+    next = low;
+    skip = frame - pieces[low].start;
+    anchor = frame;
+  };
+  // The buffered run must end where the frame count says; if it does not,
+  // audio is never placed by time. Only meaningful while no append is being
+  // parsed. Returns the buffered end.
+  const checkTimeline = (): number | null => {
+    const end = run()?.end ?? null;
+    if (end === null || Math.abs(end - cursor() * frameSeconds) > TIMELINE_SLACK_FRAMES * frameSeconds) exact = false;
+    return end;
+  };
+  // A piece without its first `frames` frames
+  const after = (bytes: Uint8Array, frames: number): Uint8Array => {
+    let at = 0;
+    for (let i = 0; i < frames; i++) at += ((bytes[at + 3] & 0x03) << 11) | (bytes[at + 4] << 3) | (bytes[at + 5] >> 5);
+    return bytes.subarray(at);
   };
 
   // Same element, so the player stays bound: play the full clip from where
@@ -417,6 +490,7 @@ function startStream(
   const fail = (reason: string): void => {
     if (failed) return;
     failed = true;
+    pieces.length = 0; // nothing will be buffered again
     // After a broken download there is no full clip to switch to: the player
     // shows the error (RT-96)
     if (cutShort) return;
@@ -432,25 +506,116 @@ function startStream(
   // set a new one on an element that is already on its way out (RT-90).
   const ours = (): boolean =>
     audio.isConnected && latestRequestId === requestId && !!audio.getAttribute('src');
+  const isQuota = (error: unknown): boolean => (error as { name?: string } | null)?.name === 'QuotaExceededError';
   const pump = (): void => {
-    if (failed || !buffer || buffer.updating || !ours()) return; // closed or replaced: stop
-    const next = queue.shift();
-    if (next) {
-      inFlightFrames = next.frames;
+    if (failed) return;
+    if (!ours()) {
+      pieces.length = 0; // closed or replaced: stop, and let go of the audio
+      return;
+    }
+    if (!buffer || buffer.updating) return;
+    const at = audio.currentTime || 0;
+    let held = run();
+    const inRun = !!held && at >= held.start - 0.001 && at <= held.end;
+    const behind = Math.min(KEEP_BEHIND_SECONDS, capacity / 4);
+    // The playhead is outside the buffered run, on audio we hold (a seek back
+    // into freed audio, or ahead of the window): buffer around it instead,
+    // once per place the playhead stops at. Audio that has not arrived yet is
+    // simply waited for, in order.
+    const playheadFrame = frameSeconds > 0 ? Math.floor(at / frameSeconds) : 0;
+    if (inRun) aim = -1;
+    else if (playheadFrame < frameCount && playheadFrame !== aim) {
+      if (!exact) {
+        // Frames cannot be placed by time. Ahead of the run they still arrive
+        // in order; freed audio behind it is gone.
+        if (held && at < held.start) fail('freed audio cannot be buffered again');
+      } else {
+        aim = playheadFrame;
+        startRunAt(Math.max(0, Math.floor((at - behind) / frameSeconds)));
+        if (held) {
+          try {
+            buffer.remove(0, Infinity);
+          } catch (error) {
+            fail(String(error));
+          }
+          return; // continues on updateend
+        }
+      }
+      if (failed) return;
+    }
+    const piece = pieces[next];
+    if (!piece) {
+      // Everything received is buffered up to the clip's last frame
+      if (ending && source.readyState === 'open') {
+        try {
+          source.endOfStream();
+        } catch (error) {
+          fail(String(error));
+        }
+      }
+      return;
+    }
+    const frames = piece.frames - skip;
+    if (held && anchor === null && held.end - held.start + frames * frameSeconds > capacity + 0.001) {
+      // No room. Free the oldest played audio, only as much as is needed and
+      // never the margin behind the playhead; otherwise wait for playback to
+      // move on (the next timeupdate).
+      const keepFrom = at - behind;
+      const worthFreeing = Math.max(frames * frameSeconds, Math.min(MIN_FREE_SECONDS, capacity / 4));
       try {
-        buffer.appendBuffer(next.bytes as Uint8Array<ArrayBuffer>);
+        if (inRun && keepFrom - held.start >= worthFreeing) {
+          buffer.remove(0, held.start + worthFreeing);
+        } else if (ending && source.readyState === 'open' && !(Math.abs(source.duration - frameCount * frameSeconds) < 0.001)) {
+          // The download is complete but its end is not buffered, so the
+          // stream cannot be ended yet: say how long the clip is
+          source.duration = frameCount * frameSeconds;
+        }
       } catch (error) {
         fail(String(error));
       }
       return;
     }
-    if (ending && source.readyState === 'open') {
-      try {
-        source.endOfStream();
-      } catch (error) {
-        fail(String(error));
+    try {
+      if (anchor !== null) {
+        try {
+          buffer.abort(); // a clean parser for the new run
+        } catch {
+          // not open (an ended stream reopens on the next line)
+        }
+        buffer.timestampOffset = anchor * frameSeconds;
       }
+      buffer.appendBuffer((skip ? after(piece.bytes, skip) : piece.bytes) as Uint8Array<ArrayBuffer>);
+      // Chrome frees played audio by itself, at once, when that makes room
+      // for an append (a download no faster than playback never sees a
+      // refused append). The buffer is full all the same: from here on the
+      // margin behind the playhead is ours to keep.
+      const now = held && anchor === null ? run() : null;
+      if (held && now && now.start > held.start + frameSeconds) {
+        capacity = Math.min(capacity, now.end - now.start + frames * frameSeconds);
+        debugLog('the SourceBuffer is full (Chrome freed played audio)', { seconds: capacity });
+      }
+    } catch (error) {
+      held = run();
+      // Full: not a failure while played audio can still make room (RT-101).
+      // Only for a clip whose frames land where expected, and only when
+      // something is buffered: a piece that does not fit an empty buffer
+      // never will.
+      // (No append is being parsed here, so the timeline can be checked.)
+      const full = isQuota(error) && anchor === null;
+      if (full && held) checkTimeline();
+      if (!full || !held || !exact) {
+        fail(String(error));
+        return;
+      }
+      capacity = Math.min(capacity, held.end - held.start);
+      debugLog('the SourceBuffer is full', { seconds: capacity });
+      pump(); // frees played audio now if it can
+      return;
     }
+    anchor = null;
+    parsing = frames;
+    next++;
+    skip = 0;
   };
 
   source.addEventListener(
@@ -468,14 +633,18 @@ function startStream(
             // already bound the player
             if (!ending) postToContentScript('SYNTHESIZE_REQUEST_STREAMING', requestId);
           }
-          // An append just parsed: tell the live analysis how much audio is now
-          // buffered, so its timeline canary runs on the same clock as playback.
-          if (inFlightFrames > 0) {
-            appendedFrames += inFlightFrames;
-            inFlightFrames = 0;
+          // An append just parsed: the buffered run must now end where the
+          // frame count says. The live analysis's timeline canary checks the
+          // same thing, on the same clock as playback. Chrome clears
+          // `updating` before it delivers updateend, so with a fast download
+          // the next append can already be under way; its frames are counted
+          // but not buffered yet, and the check waits for its updateend.
+          if (parsing > 0 && !buffer?.updating) {
+            parsing = 0;
+            const end = checkTimeline();
             // The live analysis must never throw into playback's updateend.
             try {
-              onBufferedUpdate?.(appendedFrames, bufferedEnd());
+              onBufferedUpdate?.(cursor(), end);
             } catch {
               // analysis is best-effort; never let it disturb the stream
             }
@@ -497,6 +666,11 @@ function startStream(
     if (onFullClip) onUnplayable?.(`media-error-${audio.error?.code ?? 0}`);
     else fail(`media error ${audio.error?.code ?? ''}`);
   });
+  // Playback moving on, or a seek, is what makes room in a full SourceBuffer
+  // or calls for other audio to be buffered. These come from the media
+  // pipeline, not from timers, so they keep coming in a hidden tab. (pause
+  // and emptied only let a closed or replaced stream let go of its audio.)
+  for (const type of ['timeupdate', 'seeking', 'waiting', 'pause', 'emptied']) audio.addEventListener(type, pump);
 
   return {
     audio,
@@ -509,9 +683,29 @@ function startStream(
       cutShort = true;
       return true;
     },
-    append(bytes, frames = 0) {
-      if (failed || !ours()) return false;
-      queue.push({ bytes, frames });
+    append(bytes, frames) {
+      if (failed || !ours()) {
+        pieces.length = 0;
+        return false;
+      }
+      if (frameCount === 0) {
+        const rate = ADTS_SAMPLE_RATES[(bytes[2] >> 2) & 15];
+        if (rate) frameSeconds = 1024 / rate;
+        else exact = false; // no rate we know: audio is never placed by time
+      }
+      if (bytes.length <= STREAM_PIECE_BYTES) {
+        pieces.push({ bytes, frames, start: frameCount });
+        frameCount += frames;
+      } else {
+        // (an ADTS frame is at most 8 KB, so every piece holds whole frames)
+        for (let at = 0; at < bytes.length; ) {
+          const piece = wholeFrames(bytes.subarray(at, at + STREAM_PIECE_BYTES));
+          if (piece.cut === 0) break;
+          pieces.push({ bytes: bytes.subarray(at, at + piece.cut), frames: piece.frames, start: frameCount });
+          frameCount += piece.frames;
+          at += piece.cut;
+        }
+      }
       pump();
       return true;
     },
@@ -1143,19 +1337,15 @@ function replayFromCache(messageId: string): void {
   latestRequestId = requestId;
   postToContentScript('SYNTHESIZE_REQUEST_INTERCEPTED', requestId, { fromClick: true }); // armed by a click
   const onUnplayable = (cause: string): void => dropUnplayable(messageId, cause);
-  // A clip we can't stream, or one so large that feeding it to MediaSource
-  // could blow the buffer quota, plays from a plain Blob instead. Its timeline
-  // is then approximate, so the player turns off the seek map and phrase
-  // snapping for it (RT-89).
-  if (!canStream(blob.type) || blob.size > MAX_MEDIASOURCE_REPLAY_BYTES) {
-    const approximateTimeline = blob.size > MAX_MEDIASOURCE_REPLAY_BYTES;
+  // A clip we can't stream plays from a plain Blob instead. (A clip of any
+  // length can be streamed: see "Very long clips" above. Up to 1.9.0 a replay
+  // over 10 MB took this path too, with an approximate timeline, RT-89.)
+  if (!canStream(blob.type)) {
     maybeWarnNoStream(blob.type);
-    debugLog('replay from a blob', { bytes: blob.size, type: blob.type, approximateTimeline });
+    debugLog('replay from a blob', { bytes: blob.size, type: blob.type });
     playBlob(requestId, blob, onUnplayable);
-    postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, { statusCode: 200, approximateTimeline });
-    // An approximate timeline can't line up with absolute pause times, so
-    // there is nothing useful to report (and the decode is skipped).
-    if (!approximateTimeline) void reportPauses(requestId, blob);
+    postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, { statusCode: 200 });
+    void reportPauses(requestId, blob);
     return;
   }
   const stream = startStream(requestId, undefined, onUnplayable);
@@ -1165,17 +1355,11 @@ function replayFromCache(messageId: string): void {
     .then((buffer) => {
       if (!stream.audio.isConnected) return; // closed or replaced meanwhile
       const bytes = new Uint8Array(buffer);
-      const { cut } = wholeFrames(bytes);
-      if (cut > 0) {
-        // Whole frames only, and split so no single append is enormous. (This
-        // does not sidestep the buffer quota — the whole clip is still queued
-        // at once — which is why very large replays take the Blob path above.)
-        for (let at = 0; at < cut; ) {
-          const piece = wholeFrames(bytes.subarray(at, Math.min(cut, at + REPLAY_PIECE_BYTES))).cut || cut - at;
-          stream.append(bytes.subarray(at, at + piece));
-          at += piece;
-        }
-      } else stream.abandon('no ADTS frames');
+      const { cut, frames } = wholeFrames(bytes);
+      // Whole frames only. The stream feeds MediaSource as much as it takes,
+      // in small pieces, and keeps the rest queued.
+      if (cut > 0) stream.append(bytes.subarray(0, cut), frames);
+      else stream.abandon('no ADTS frames');
       stream.finish(blob);
       postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, { statusCode: 200 });
       void reportPauses(requestId, blob);
@@ -1456,16 +1640,15 @@ window.fetch = async function (
           (frames, bufferedSeconds) => liveAnalysis?.onBufferedUpdate(frames, bufferedSeconds),
           (cause) => dropUnplayable(messageId, cause),
         );
-        const chunks: Uint8Array[] = [];
+        const chunks: Uint8Array[] = []; // the saved clip, in order
         const reader = response.body.getReader();
-        let carry = new Uint8Array(0);
+        let carry: Uint8Array = new Uint8Array(0);
         let streaming = true;
         let lastSampleAt = downloadStartedAt;
         let framed = false; // at least one whole ADTS frame arrived
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
-          chunks.push(value);
           received += value.length;
           const nowWall = Date.now();
           if (firstByteAt === null) firstByteAt = nowWall;
@@ -1480,15 +1663,22 @@ window.fetch = async function (
               seconds: analysis.framesFed() * analysis.frameSeconds() - (stream?.audio.currentTime ?? 0),
             });
           }
-          if (!streaming) continue;
+          if (!streaming) {
+            chunks.push(value);
+            continue;
+          }
           const bytes = new Uint8Array(carry.length + value.length);
           bytes.set(carry);
           bytes.set(value, carry.length);
           const { cut, frames } = wholeFrames(bytes);
-          carry = bytes.slice(cut);
+          carry = bytes.subarray(cut);
           if (cut > 0) {
             framed = true;
+            // The stream keeps these bytes for as long as the clip plays (see
+            // "Very long clips"), and the saved clip is made of the same
+            // arrays, so a long clip is held in memory once, not twice.
             const whole = bytes.subarray(0, cut);
+            chunks.push(whole);
             streaming = stream.append(whole, frames);
             if (streaming) analysis?.feed(whole);
             else analysis?.stop('streaming stopped');
@@ -1499,8 +1689,14 @@ window.fetch = async function (
             analysis?.stop('no ADTS frames');
             streaming = false;
           }
+          // From here on the saved clip takes the network's chunks as they come
+          if (!streaming) {
+            chunks.push(carry);
+            carry = new Uint8Array(0);
+          }
         }
-        if (streaming && carry.length) stream.append(carry);
+        // A last partial frame cannot play, but belongs to the saved clip
+        if (carry.length) chunks.push(carry);
         try {
           analysis?.finish();
         } catch {
