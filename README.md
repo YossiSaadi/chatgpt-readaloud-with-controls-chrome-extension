@@ -401,7 +401,7 @@ That line holds only fixed words and numbers — the stage, the HTTP status, the
 
 ## 📝 **Changelog**
 
-### Unreleased
+### v1.10.0 (Latest)
 
 - A download that breaks partway no longer cuts the sound off: what already arrived plays to its end, then the player says the rest didn't load.
 - The player says "Buffering…" when playback runs out of audio, says so when the audio has stopped arriving, and says "Still waiting for ChatGPT…" when a request has had no answer for a while. A request with no answer for a minute no longer holds up Autoplay.
@@ -428,7 +428,7 @@ That line holds only fixed words and numbers — the stage, the HTTP status, the
 - <kbd>Home</kbd>, <kbd>←</kbd>, <kbd>↓</kbd> and <kbd>Page Down</kbd> on the progress bar work while a clip is still downloading.
 - Diagnostics: one console line when a finished clip is far shorter than its reply's text (the text itself is never printed).
 
-### v1.9.0 (Latest)
+### v1.9.0
 
 - **Back to reading shortcut** — <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> on Mac) scrolls back to the sentence being read. Needs Follow along.
 - "Back to reading" now works in long chats: it stays available when ChatGPT has removed the reply from the page, and lands on the sentence even when the page shifts on the way there.

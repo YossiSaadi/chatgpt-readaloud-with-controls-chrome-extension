@@ -3081,6 +3081,33 @@ test('resume: the next request for the reply that failed starts at the place, an
   assert.equal(app.elements[0].dataset.resumed, undefined);
 });
 
+test('resume: a place further in than the SourceBuffer can hold is reached, at its exact time', async () => {
+  // The buffer holds 6000 frames (256 s); the place is at 600 s
+  let request = 0;
+  const { app, mse } = await longClip({
+    respond: (chunks, getApp) =>
+      ++request === 1
+        ? brokenResponse(adts(300, 200), { before: () => streamingStarted(getApp())() })
+        : streamedResponse(chunks, 0),
+  });
+  await assert.rejects(app.window.fetch(synthesizeUrl('m1')));
+  await settle();
+  app.cancel('ra-1');
+  app.post('RESUME_PLACE', { requestId: 'ra-1', time: 600 });
+  app.playsWith.length = 0;
+  await app.window.fetch(synthesizeUrl('m1'));
+  for (let i = 0; i < 40; i++) await settle();
+
+  const audio = app.elements[0];
+  const { buffer } = mse.sources.at(-1);
+  assert.deepEqual(app.playsWith.map((play) => play.currentTime), [600], 'nothing before the place was played');
+  assert.equal(audio.currentTime, 600);
+  assert.equal(audio.dataset.resumed, 'true');
+  assert.ok(buffer.positions().includes(frameAt(600)), 'the audio at the place is buffered');
+  assert.deepEqual(buffer.misplaced(), [], 'every frame sits at its own time');
+  assert.deepEqual(app.warnings.filter((w) => /streaming playback failed/.test(w)), []);
+});
+
 test('resume: the playhead is allowed out to the place while it waits there, and only then', async () => {
   // Chrome keeps the playhead of an open stream inside what is buffered
   // unless the stream says it may go further (seen in headless Chrome: a
