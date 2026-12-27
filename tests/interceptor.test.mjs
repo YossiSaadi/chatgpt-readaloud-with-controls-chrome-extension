@@ -2560,6 +2560,39 @@ test('RT-101: when frames do not land where they are expected, a full SourceBuff
   assert.deepEqual(buffer.offsets, []);
 });
 
+test('RT-101: when frames do not land where they are expected, freed audio is never placed by time: a seek back plays the full clip', async () => {
+  // Chrome frees the start by itself (the download keeps pace with playback),
+  // so no append is ever refused; the buffered end is 5 s off what the frame
+  // count says, so audio must not be placed by time.
+  const paced = (chunks, app, mse) => {
+    let i = 0;
+    return new Response(new ReadableStream({
+      async pull(controller) {
+        await new Promise((r) => setTimeout(r, 0));
+        const buffer = mse().sources[0]?.buffer;
+        if (buffer && i > 0) await waitFor(() => buffer.positions().at(-1) === i * 500 - 1);
+        const audio = app().lastElement();
+        if (audio) audio.currentTime = Math.max(0, i * 500 - 1000) * FRAME_SECONDS;
+        if (i < chunks.length) controller.enqueue(chunks[i++]);
+        else controller.close();
+      },
+    }), { headers: { 'content-type': 'audio/aac' } });
+  };
+  const { app, mse } = await longClip({ respond: paced, bufferedEnd: (frames, fs) => frames * fs + 5 });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  const audio = app.elements[0];
+  const buffer = mse.sources[0].buffer;
+  assert.deepEqual(app.warnings.filter((w) => /streaming playback failed/.test(w)), [], 'it streamed to the end');
+  assert.ok(heldRuns(buffer)[0][0] > 10000, 'the start was freed');
+
+  await playTo(audio, 5, 'seeking');
+  assert.deepEqual(buffer.offsets, [], 'nothing was placed by time');
+  assert.equal(app.warnings.filter((w) => /streaming playback failed \(freed audio cannot be buffered again\)/.test(w)).length, 1);
+  assert.equal(audio.src, audio.dataset.downloadUrl, 'the full clip plays instead');
+  assert.equal(audio.dataset.approximate, 'true');
+});
+
 test('RT-101: a trailing partial frame is kept in the saved clip but never fed to MediaSource', async () => {
   const frames = numberedFrames(6);
   const tail = frames[5].slice(0, 12); // the download ends mid-frame
