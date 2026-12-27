@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "यह क्लिप चलाई नहीं जा सकी। इसे फिर से सुनने के लिए पेज रीलोड करें।",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "फिर से आज़माएँ",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "शॉर्टकट",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "सेट नहीं है",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "शॉर्टकट बदलें",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "शॉर्टकट इस्तेमाल करने के लिए यह पेज फिर से लोड करें",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "आप अपने ब्राउज़र की एक्सटेंशन सेटिंग में शॉर्टकट बदल सकते हैं।",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "प्लेयर पर फ़ोकस होने पर 10 सेकंड स्किप करें",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "ऑडियो लोड नहीं हो सका।",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "ऑडियो आना बंद हो गया।",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "आप ऑफ़लाइन हैं।",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT अभी अनुरोधों को सीमित कर रहा है। थोड़ी देर रुकें।",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "बाकी ऑडियो लोड नहीं हुआ।",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

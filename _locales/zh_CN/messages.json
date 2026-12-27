@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "无法播放此片段。请重新加载页面以再次收听。",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "重试",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "快捷键",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "未设置",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "更改快捷键",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "重新加载此页面即可使用快捷键",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "您可以在浏览器的扩展程序设置中更改快捷键。",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "播放器获得焦点时跳转 10 秒",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "无法加载音频。",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "音频已停止传入。",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "您已离线。",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT 目前正在限制请求。请稍候。",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "音频的其余部分未能加载。",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "เล่นคลิปนี้ไม่ได้ โหลดหน้านี้ใหม่เพื่อฟังอีกครั้ง",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "ลองอีกครั้ง",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "ปุ่มลัด",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "ยังไม่ได้ตั้งค่า",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "เปลี่ยนปุ่มลัด",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "โหลดหน้านี้ใหม่เพื่อใช้ปุ่มลัด",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "คุณเปลี่ยนปุ่มลัดได้ในการตั้งค่าส่วนขยายของเบราว์เซอร์",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "ข้าม 10 วินาทีเมื่อโฟกัสอยู่ที่เครื่องเล่น",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "โหลดเสียงไม่ได้",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "เสียงหยุดส่งมาแล้ว",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "คุณออฟไลน์อยู่",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ขณะนี้ ChatGPT กำลังจำกัดคำขอ โปรดรอสักครู่",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "เสียงส่วนที่เหลือโหลดไม่สำเร็จ",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

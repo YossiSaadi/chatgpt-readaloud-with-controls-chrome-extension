@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "Klip ini tidak dapat diputar. Muat ulang halaman untuk mendengarkannya lagi.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "Coba lagi",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "Pintasan",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "Belum diatur",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "Ubah pintasan",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "Muat ulang halaman ini untuk menggunakan pintasan",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "Anda dapat mengubah pintasan di setelan ekstensi browser.",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "Lompat 10 detik saat pemutar sedang difokuskan",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "Tidak dapat memuat audio.",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "Audio berhenti masuk.",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "Anda sedang offline.",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT sedang membatasi permintaan. Tunggu sebentar.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "Sisa audio tidak termuat.",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

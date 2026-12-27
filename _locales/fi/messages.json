@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "Tätä leikettä ei voitu toistaa. Lataa sivu uudelleen kuullaksesi sen uudestaan.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "Yritä uudelleen",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "Pikanäppäimet",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "Ei määritetty",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "Muuta pikanäppäimiä",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "Lataa tämä sivu uudelleen, jotta pikanäppäimet toimivat",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "Voit muuttaa pikanäppäimiä selaimen laajennusasetuksissa.",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "Hyppää 10 sekuntia, kun soitin on kohdistettuna",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "Äänen lataaminen epäonnistui.",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "Ääntä ei enää saapunut.",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "Olet offline-tilassa.",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT rajoittaa pyyntöjä juuri nyt. Odota hetki.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "Loppuosa äänestä ei latautunut.",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

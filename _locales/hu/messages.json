@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "Ezt a részletet nem sikerült lejátszani. Töltse be újra az oldalt, hogy újra meghallgathassa.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "Újrapróbálkozás",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "Billentyűparancsok",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "Nincs beállítva",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "Billentyűparancsok módosítása",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "A billentyűparancsok használatához töltse be újra az oldalt",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "A billentyűparancsokat a böngésző bővítménybeállításaiban módosíthatja.",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "10 másodperc ugrás, amikor a lejátszó van fókuszban",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "Nem sikerült betölteni a hangot.",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "A hang nem érkezik tovább.",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "Nincs internetkapcsolat.",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "A ChatGPT jelenleg korlátozza a kéréseket. Várjon egy kicsit.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "A hang hátralévő része nem töltődött be.",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

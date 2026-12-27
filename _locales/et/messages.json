@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "Seda klippi ei õnnestunud esitada. Selle uuesti kuulamiseks laadi leht uuesti.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "Proovi uuesti",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "Kiirklahvid",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "Määramata",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "Muuda kiirklahve",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "Kiirklahvide kasutamiseks laadi see leht uuesti",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "Kiirklahve saad muuta brauseri laienduste seadetes.",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "Hüppa 10 sekundit, kui mängija on fookuses",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "Heli ei õnnestunud laadida.",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "Heli ei tule enam juurde.",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "Sa oled võrguühenduseta.",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT piirab praegu päringuid. Oota hetk.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "Ülejäänud heli ei laaditud.",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

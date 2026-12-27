@@ -35,7 +35,7 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 
 ### 🚀 **Smart Control Management**
 
-- **Duration-Dependent Controls**: Skip buttons and speed controls are disabled until audio duration is available
+- **Usable While Loading**: Audio starts as it arrives, and play/pause, skip and speed work from the first second; only the total time waits for the whole clip
 - **Loading States**: Clear visual feedback during audio loading and streaming
 - **Error Handling**: Graceful fallback when audio fails to load
 - **Conversation Navigation**: Keeps playing when you switch conversations — the player stays open until you close it or the clip ends
@@ -124,8 +124,10 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 - **Work from any tab**: shortcuts reach the ChatGPT tab that's playing, even while you're in another tab
 - **Work from any app**: open `chrome://extensions/shortcuts` (Edge: `edge://extensions/shortcuts`) and set a shortcut's scope to **Global**. A Global shortcut is taken from every other app, so pick a combination you don't use elsewhere. Global shortcuts aren't available on ChromeOS
 - **Change keys** on the same page. If a default key is already used by another extension, Chrome leaves it unassigned — pick your own there
+- **See your keys in the player**: each button's tooltip shows the key assigned to it, and **Shortcuts** in the player lists them all (an unassigned one says "Not set"), with a **Change shortcuts** button that opens that settings page
+- **Arrow keys**: while focus is inside the player, <kbd>←</kbd> and <kbd>→</kbd> skip 10 seconds back and forward. On the progress slider the arrows keep their own steps
 - **Media keys**: ⏯ plays/pauses; ⏮/⏭ step to the previous/next sentence when Follow along is available for the reply, otherwise skip ±10 seconds (Shift+←/→ on the progress slider do the same) — on keyboards, headsets, macOS Now Playing and the Windows media overlay
-- After updating, reload any ChatGPT tab that was already open
+- After updating, reload any ChatGPT tab that was already open. Until you do, shortcuts don't reach that tab, and the player says "Reload this page to use shortcuts"
 
 #### **Close Control**
 
@@ -140,11 +142,11 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 - Initially disabled (grayed out) while audio loads
 - Smoothly enables when audio is ready
 
-#### **Duration-Dependent Controls**
+#### **Controls While Loading**
 
-- Skip buttons and speed control remain disabled until audio duration is available
-- Prevents errors with streaming or loading audio
-- Visual feedback shows when controls become available
+- Playback starts as soon as the first audio arrives; play/pause, skip and speed work right away
+- The total time reads "Calculating…" until the whole clip has arrived, and you can seek within what has loaded so far
+- Download becomes available when the clip is complete
 
 #### **State Reset**
 
@@ -324,9 +326,40 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 
 **Controls are disabled**:
 
-- Wait for audio to finish loading (duration will show)
-- Some audio streams take longer to provide duration
-- Try a different ChatGPT response
+- They are greyed out only until the first audio arrives; after that they work while the rest loads
+- If nothing arrives, the player says so — see the next section
+
+**Shortcuts don't work**:
+
+- Open **Shortcuts** in the player: a key marked "Not set" was taken by another extension — press **Change shortcuts** and pick your own
+- "Reload this page to use shortcuts" means the extension was updated while the tab was open: reload the tab
+- Media keys go to whichever app or tab played sound last
+
+### Audio freezes or cuts out
+
+The audio comes from ChatGPT's own read-aloud request; the extension plays it and never repeats that request itself. When it goes wrong the player says what happened:
+
+| Message | What it means | What to do |
+| --- | --- | --- |
+| Buffering… | Playback caught up with the download and is waiting for more audio | Usually nothing: it continues by itself |
+| Still waiting for ChatGPT… | ChatGPT hasn't answered the request yet | Wait, or close the player and try later |
+| The audio stopped arriving. | The download started, then nothing more came for a while | **Try again** |
+| The rest of the audio didn't load. | The download broke partway; what had arrived was played to its end | **Try again** |
+| Couldn't load the audio. | The request failed before any audio arrived | **Try again** |
+| You're offline. | Your device has no connection | Reconnect, then **Try again** |
+| ChatGPT is limiting requests right now. | ChatGPT refused the request (too many in a short time) | Wait a moment, then **Try again** |
+| This clip couldn't be played. / This clip is no longer in memory. | The saved clip can't be played any more | Reload the page, then Read aloud |
+| Couldn't start the next reply. Autoplay stopped. | Autoplay pressed the next reply's Read aloud and nothing started | Press Read aloud on that reply |
+
+**Try again** presses ChatGPT's own Read aloud button for the same reply — the same as doing it by hand. It is offered only while that reply's button is on the page; otherwise the message says "Try Read aloud again", and you can scroll to the reply and press it.
+
+**Reporting it** — please [open an issue](https://github.com/YossiSaadi/chatgpt-readaloud-with-controls-chrome-extension/issues) with:
+
+- your browser and its version (for example Chrome 143 on Windows 11, or Quetta on Android 15), and the extension's version
+- the exact message the player showed
+- the console line: open the page's developer tools (<kbd>F12</kbd> → Console) and copy the line that starts with `[ChatGPT Read Aloud Controls] read-aloud failed:` or `read-aloud cancelled:`, for example `read-aloud failed: stage=download status=200 cause=TypeError after=41.3s bytes=280000 v1.9.0`
+
+That line holds only fixed words and numbers — the stage, the HTTP status, the cause, seconds, bytes and the version. It contains no chat content: no text, titles, ids or addresses.
 
 ## 📝 **Changelog**
 
@@ -337,6 +370,11 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 - An empty or unplayable response is no longer kept and replayed as silence.
 - Separate messages for being offline and for ChatGPT limiting requests.
 - Diagnostics: every failed or cancelled read-aloud prints one line in the page console (stage, HTTP status, cause, seconds, bytes, version — no ids, URLs or text). Nothing is sent anywhere, and the extension still never repeats ChatGPT's audio request itself.
+- **Try again**: when the audio fails to load or stops arriving, the message has a Try again button. It presses ChatGPT's own Read aloud button for the same reply; the extension still sends nothing itself. It is offered only while that button is on the page.
+- **Shortcuts you can see**: each button's tooltip shows the key assigned to it, and a new Shortcuts list in the player shows every key (or "Not set"), media keys and the sentence click, with a Change shortcuts button that opens the browser's shortcut settings. Every existing shortcut works as before.
+- <kbd>←</kbd> / <kbd>→</kbd> skip 10 seconds while focus is inside the player.
+- After an extension update, an already open tab now says "Reload this page to use shortcuts" instead of the shortcuts silently doing nothing.
+- README: a troubleshooting section for audio that freezes or cuts out, and what to include in a report.
 
 ### v1.9.0 (Latest)
 

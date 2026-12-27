@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "이 클립을 재생할 수 없습니다. 다시 들으려면 페이지를 새로고침하세요.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "다시 시도",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "단축키",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "설정 안 됨",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "단축키 변경",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "단축키를 사용하려면 이 페이지를 새로고침하세요",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "단축키는 브라우저의 확장 프로그램 설정에서 변경할 수 있습니다.",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "플레이어에 포커스가 있을 때 10초 이동",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "오디오를 불러올 수 없습니다.",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "오디오가 더 이상 들어오지 않습니다.",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "오프라인 상태입니다.",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT가 현재 요청을 제한하고 있습니다. 잠시 기다려 주세요.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "나머지 오디오를 불러오지 못했습니다.",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

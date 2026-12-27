@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "Klipu hii haikuweza kuchezwa. Pakia upya ukurasa ili uisikie tena.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "Jaribu tena",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "Njia za mkato",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "Haijawekwa",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "Badilisha njia za mkato",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "Pakia upya ukurasa huu ili kutumia njia za mkato",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "Unaweza kubadilisha njia za mkato katika mipangilio ya viendelezi ya kivinjari chako.",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "Ruka sekunde 10 wakati kicheza sauti kimelengwa",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "Imeshindwa kupakia sauti.",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "Sauti imeacha kufika.",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "Uko nje ya mtandao.",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT inadhibiti maombi kwa sasa. Subiri kidogo.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "Sehemu iliyobaki ya sauti haikupakia.",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

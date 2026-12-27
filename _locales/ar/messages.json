@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "تعذّر تشغيل هذا المقطع. أعد تحميل الصفحة لسماعه مرة أخرى.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "إعادة المحاولة",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "الاختصارات",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "غير معيّن",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "تغيير الاختصارات",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "أعد تحميل هذه الصفحة لاستخدام الاختصارات",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "يمكنك تغيير الاختصارات من إعدادات الإضافات في متصفحك.",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "تخطي 10 ثوانٍ عندما يكون التركيز على المشغل",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "تعذّر تحميل الصوت.",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "توقف وصول الصوت.",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "أنت غير متصل بالإنترنت.",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "يقيّد ChatGPT الطلبات حاليًا. انتظر قليلًا.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "لم يُحمَّل باقي الصوت.",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

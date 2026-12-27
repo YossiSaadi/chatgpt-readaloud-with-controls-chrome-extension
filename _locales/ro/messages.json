@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "Acest clip nu a putut fi redat. Reîncarcă pagina ca să-l asculți din nou.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "Încearcă din nou",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "Comenzi rapide",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "Nesetată",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "Schimbă comenzile rapide",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "Reîncarcă pagina pentru a folosi comenzile rapide",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "Poți schimba comenzile rapide în setările de extensii ale browserului.",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "Salt de 10 secunde când playerul este focalizat",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "Nu s-a putut încărca audio.",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "Audio nu mai sosește.",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "Ești offline.",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT limitează solicitările în acest moment. Așteaptă puțin.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "Restul conținutului audio nu s-a încărcat.",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

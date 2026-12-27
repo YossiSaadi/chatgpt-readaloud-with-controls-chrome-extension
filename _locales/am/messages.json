@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "ይህን ቅንጥብ ማጫወት አልተቻለም። እንደገና ለመስማት ገጹን ዳግም ይጫኑ።",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "እንደገና ሞክር",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "አቋራጮች",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "አልተዘጋጀም",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "አቋራጮችን ቀይር",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "አቋራጮችን ለመጠቀም ይህን ገጽ እንደገና ይጫኑ",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "አቋራጮችን በአሳሽዎ የቅጥያ ቅንብሮች ውስጥ መቀየር ይችላሉ።",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "ማጫወቻው ትኩረት ላይ ሳለ 10 ሰከንድ ዝለል",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "ድምፁን መጫን አልተቻለም።",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "ድምፁ መምጣት አቁሟል።",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "ከመስመር ውጭ ነዎት።",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT አሁን ጥያቄዎችን እየገደበ ነው። ትንሽ ይጠብቁ።",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "የቀረው ድምፅ አልተጫነም።",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

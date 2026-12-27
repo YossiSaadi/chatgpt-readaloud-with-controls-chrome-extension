@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "ഈ ക്ലിപ്പ് പ്ലേ ചെയ്യാനായില്ല. വീണ്ടും കേൾക്കാൻ പേജ് റീലോഡ് ചെയ്യുക.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "വീണ്ടും ശ്രമിക്കുക",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "കുറുക്കുവഴികൾ",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "സജ്ജമാക്കിയിട്ടില്ല",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "കുറുക്കുവഴികൾ മാറ്റുക",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "കുറുക്കുവഴികൾ ഉപയോഗിക്കാൻ ഈ പേജ് റീലോഡ് ചെയ്യുക",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "ബ്രൗസറിന്റെ എക്സ്റ്റൻഷൻ ക്രമീകരണങ്ങളിൽ കുറുക്കുവഴികൾ മാറ്റാം.",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "പ്ലെയറിൽ ഫോക്കസ് ഉള്ളപ്പോൾ 10 സെക്കൻഡ് സ്കിപ്പ് ചെയ്യുക",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "ഓഡിയോ ലോഡ് ചെയ്യാനായില്ല.",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "ഓഡിയോ വരുന്നത് നിലച്ചു.",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "നിങ്ങൾ ഓഫ്‌ലൈനാണ്.",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT ഇപ്പോൾ അഭ്യർത്ഥനകൾ പരിമിതപ്പെടുത്തുന്നു. അൽപ്പസമയം കാത്തിരിക്കുക.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "ബാക്കി ഓഡിയോ ലോഡ് ആയില്ല.",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

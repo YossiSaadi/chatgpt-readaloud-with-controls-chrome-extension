@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "Nie udało się odtworzyć tego fragmentu. Odśwież stronę, aby odsłuchać go ponownie.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "Spróbuj ponownie",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "Skróty",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "Nie ustawiono",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "Zmień skróty",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "Załaduj ponownie tę stronę, aby używać skrótów",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "Skróty możesz zmienić w ustawieniach rozszerzeń przeglądarki.",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "Przeskocz o 10 sekund, gdy odtwarzacz jest aktywny",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "Nie udało się załadować audio.",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "Audio przestało napływać.",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "Jesteś offline.",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT ogranicza teraz liczbę żądań. Poczekaj chwilę.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "Reszta audio nie została załadowana.",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

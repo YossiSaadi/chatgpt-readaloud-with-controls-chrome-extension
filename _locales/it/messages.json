@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "Impossibile riprodurre questa clip. Ricarica la pagina per ascoltarla di nuovo.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "Riprova",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "Scorciatoie",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "Non impostata",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "Modifica scorciatoie",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "Ricarica questa pagina per usare le scorciatoie",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "Puoi modificare le scorciatoie nelle impostazioni delle estensioni del browser.",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "Salta di 10 secondi quando il lettore è attivo",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "Impossibile caricare l'audio.",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "L'audio ha smesso di arrivare.",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "Sei offline.",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT sta limitando le richieste in questo momento. Attendi un momento.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "Il resto dell'audio non è stato caricato.",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "این کلیپ پخش نشد. برای شنیدن دوباره، صفحه را دوباره بارگیری کنید.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "تلاش دوباره",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "میان‌برها",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "تنظیم نشده",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "تغییر میان‌برها",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "برای استفاده از میان‌برها این صفحه را دوباره بار کنید",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "می‌توانید میان‌برها را در تنظیمات افزونه‌های مرورگر تغییر دهید.",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "پرش ۱۰ ثانیه‌ای وقتی تمرکز روی پخش‌کننده است",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "صدا بارگیری نشد.",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "دریافت صدا متوقف شد.",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "شما آفلاین هستید.",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT در حال حاضر درخواست‌ها را محدود کرده است. کمی صبر کنید.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "بقیهٔ صدا بارگیری نشد.",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

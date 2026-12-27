@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "இந்தக் கிளிப்பை இயக்க முடியவில்லை. மீண்டும் கேட்கப் பக்கத்தை மீண்டும் ஏற்றவும்.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "மீண்டும் முயலவும்",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "குறுக்குவிசைகள்",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "அமைக்கப்படவில்லை",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "குறுக்குவிசைகளை மாற்று",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "குறுக்குவிசைகளைப் பயன்படுத்த இந்தப் பக்கத்தை மீண்டும் ஏற்றவும்",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "உங்கள் உலாவியின் நீட்டிப்பு அமைப்புகளில் குறுக்குவிசைகளை மாற்றலாம்.",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "பிளேயரில் ஃபோகஸ் இருக்கும்போது 10 வினாடிகள் தாவு",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "ஆடியோவை ஏற்ற முடியவில்லை.",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "ஆடியோ வருவது நின்றுவிட்டது.",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "நீங்கள் ஆஃப்லைனில் உள்ளீர்கள்.",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT தற்போது கோரிக்கைகளைக் கட்டுப்படுத்துகிறது. சிறிது நேரம் காத்திருக்கவும்.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "மீதமுள்ள ஆடியோ ஏற்றப்படவில்லை.",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "Deze clip kon niet worden afgespeeld. Laad de pagina opnieuw om hem nog eens te horen.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "Opnieuw proberen",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "Sneltoetsen",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "Niet ingesteld",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "Sneltoetsen wijzigen",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "Laad deze pagina opnieuw om sneltoetsen te gebruiken",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "Je kunt sneltoetsen wijzigen in de extensie-instellingen van je browser.",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "10 seconden overslaan wanneer de speler de focus heeft",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "Kan de audio niet laden.",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "Er komt geen audio meer binnen.",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "Je bent offline.",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT beperkt op dit moment het aantal verzoeken. Wacht even.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "De rest van de audio is niet geladen.",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }
