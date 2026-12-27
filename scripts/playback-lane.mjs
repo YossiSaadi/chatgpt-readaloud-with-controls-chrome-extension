@@ -1,0 +1,1014 @@
+// Real-Chrome playback lane: the built interceptor and player, in headless
+// Google Chrome, against a local fake of ChatGPT's read-aloud request.
+//
+// Why: the unit tests run on fakes whose play() always resolves and whose
+// MediaSource never stalls or fails late (RT-107). Only a real browser shows
+// whether a clip really plays to its end, what happens when the download
+// breaks or stalls, and whether the play button still works when the browser
+// refused to start the audio by itself.
+//
+// How: each scenario gets its own local server, its own Chrome (throwaway
+// profile) and one page. The page is a tiny stand-in for ChatGPT: two replies,
+// each with a "Read aloud" button that sends the synthesize request and plays
+// whatever comes back, as ChatGPT does. The server decides how that request
+// goes (whole, dropped, stalled, 429, empty). The script drives the page over
+// the DevTools protocol with real mouse input and reads the player's state
+// from the DOM. It asserts on states and ranges, never on exact milliseconds.
+//
+// It never touches chatgpt.com, sends nothing anywhere but 127.0.0.1, and only
+// ever stops the Chrome processes it launched (by PID).
+//
+//   pnpm build && node scripts/playback-lane.mjs            (or: pnpm lane:playback)
+//   node scripts/playback-lane.mjs --only drop,stall        run some scenarios
+//   node scripts/playback-lane.mjs --list                   list them
+//
+// Environment:
+//   CHROME_PATH              the Chrome to use (default: CHROME_BIN, then Google Chrome where it is usually installed)
+//   PLAYBACK_LANE_DIST       the build to test (default: dist/). Used for mutation checks.
+//   PLAYBACK_LANE_JOBS       scenarios run at once (default 3)
+//   PLAYBACK_LANE_SLOW       multiplies every wait limit (default 1, or 2 when CI is set)
+//   PLAYBACK_LANE_NO_SANDBOX=1   start Chrome with --no-sandbox (only for a machine where Chrome's sandbox cannot start)
+//
+// No dependency: node:http for the server, Node's built-in WebSocket (Node 22)
+// for the DevTools protocol.
+
+import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { delimiter, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const DIST = process.env.PLAYBACK_LANE_DIST || join(ROOT, 'dist');
+const FIXTURE = join(ROOT, 'scripts', 'lane-fixtures', 'tone24.aac');
+const JOBS = Math.max(1, Number(process.env.PLAYBACK_LANE_JOBS) || 3);
+const SLOW = Number(process.env.PLAYBACK_LANE_SLOW) || (process.env.CI ? 2 : 1);
+const AUDIO_ID = 'chatgpt-read-aloud-controls-audio';
+const PLAYER_ID = 'custom-chatgpt-audio-player';
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// ---- The clip ----
+// The committed fixture is ~6 s of AAC-LC in ADTS frames at 24 kHz, the format
+// ChatGPT's read-aloud returns. Longer clips repeat its frames in memory.
+const FRAME_SECONDS = 1024 / 24000;
+
+function adtsFrames(bytes) {
+  const frames = [];
+  let at = 0;
+  while (at + 7 <= bytes.length && bytes[at] === 0xff && (bytes[at + 1] & 0xf6) === 0xf0) {
+    const length = ((bytes[at + 3] & 0x03) << 11) | (bytes[at + 4] << 3) | (bytes[at + 5] >> 5);
+    if (length < 7 || at + length > bytes.length) break;
+    frames.push(bytes.subarray(at, at + length));
+    at += length;
+  }
+  return frames;
+}
+
+let fixtureFrames = null;
+// `seconds` of audio, cut on a frame boundary. from: skip this many seconds
+// first, so a clip can be sent in parts that join exactly.
+function clip(seconds, from = 0) {
+  const first = Math.round(from / FRAME_SECONDS);
+  const count = Math.round(seconds / FRAME_SECONDS);
+  const parts = [];
+  for (let i = first; i < first + count; i++) parts.push(fixtureFrames[i % fixtureFrames.length]);
+  return Buffer.concat(parts);
+}
+
+// ---- The served scripts ----
+// The player only starts on chatgpt.com. The served copy (never the build
+// itself) gets that one comparison pointed at 127.0.0.1. If the build stops
+// matching, fail loudly: a player that silently never starts would make every
+// scenario fail for the wrong reason.
+const HOSTNAME_CHECK = /window\.location\.hostname\s*===?\s*(["'`])chatgpt\.com\1/g;
+
+function servedScripts() {
+  for (const name of ['interceptor.js', 'index.js']) {
+    if (!existsSync(join(DIST, name))) throw new Error(`${join(DIST, name)} is missing: run \`pnpm build\` first`);
+  }
+  const index = readFileSync(join(DIST, 'index.js'), 'utf8');
+  const matches = index.match(HOSTNAME_CHECK) ?? [];
+  if (matches.length !== 1) {
+    throw new Error(
+      `the hostname patch no longer fits the build: expected exactly one \`window.location.hostname === "chatgpt.com"\` ` +
+        `in ${join(DIST, 'index.js')}, found ${matches.length}. Update HOSTNAME_CHECK in scripts/playback-lane.mjs ` +
+        `to match how src/index.ts now decides it is on ChatGPT.`,
+    );
+  }
+  return {
+    '/index.js': index.replace(HOSTNAME_CHECK, 'window.location.hostname==="127.0.0.1"'),
+    '/interceptor.js': readFileSync(join(DIST, 'interceptor.js'), 'utf8'),
+  };
+}
+
+// ---- The page: a stand-in for ChatGPT ----
+// chrome.* is stubbed (the scripts run as plain page scripts here). The
+// shortcut listener the player registers is kept, so a scenario can deliver a
+// command exactly as the service worker would.
+const PAGE = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>playback lane</title></head><body>
+<main>
+  <article><div data-message-id="m1"><p>The first reply. It has a few sentences. This is the last one.</p></div>
+    <div><button id="read-m1" aria-label="Read aloud">Read aloud</button></div></article>
+  <article><div data-message-id="m2"><p>The second reply. It also has a few sentences. This is its last one.</p></div>
+    <div><button id="read-m2" aria-label="Read aloud">Read aloud</button></div></article>
+</main>
+<script>
+const lane = { warnings: [], errors: [], events: [], elements: [], maxPlaying: 0, maxPos: {}, shortcutListeners: [], t0: performance.now() };
+window.__lane = lane;
+window.chrome = window.chrome || {};
+chrome.runtime = {
+  id: 'playback-lane',
+  getManifest: () => ({ version: 'lane' }),
+  sendMessage: () => Promise.resolve({}),
+  onMessage: { addListener: (fn) => lane.shortcutListeners.push(fn) },
+};
+chrome.i18n = { getMessage: () => '' }; // the player falls back to its English text
+const warn0 = console.warn.bind(console), error0 = console.error.bind(console);
+console.warn = (...a) => { lane.warnings.push(a.map(String).join(' ')); warn0(...a); };
+console.error = (...a) => { lane.errors.push(a.map(String).join(' ')); error0(...a); };
+addEventListener('error', (e) => lane.errors.push('uncaught: ' + e.message));
+addEventListener('unhandledrejection', (e) => lane.errors.push('unhandled rejection: ' + String(e.reason)));
+
+// Every element the extension plays through, and what happened on it. Media
+// events do not bubble, but they can be captured at the document.
+const ours = (el) => el && el.id === '${AUDIO_ID}';
+for (const type of ['play', 'playing', 'pause', 'waiting', 'ended', 'timeupdate', 'seeked']) {
+  document.addEventListener(type, (e) => {
+    const el = e.target;
+    if (!ours(el)) return;
+    if (!lane.elements.includes(el)) lane.elements.push(el);
+    const rid = el.dataset.requestId;
+    lane.maxPos[rid] = Math.max(lane.maxPos[rid] || 0, el.currentTime);
+    if (type !== 'timeupdate') {
+      lane.events.push({ at: +((performance.now() - lane.t0) / 1000).toFixed(2), type, rid, pos: +el.currentTime.toFixed(2) });
+    }
+    lane.maxPlaying = Math.max(lane.maxPlaying, lane.elements.filter((x) => !x.paused && !x.ended).length);
+  }, true);
+}
+
+// ChatGPT's side: send the request, then play what comes back (the extension
+// answers with a short silent clip). A reply already fetched is played again
+// from memory, with no request, which is what ChatGPT does.
+const gpt = { calls: 0, settled: [], held: {} };
+window.__gpt = gpt;
+gpt.read = (id) => {
+  if (gpt.held[id]) {
+    gpt.held[id].currentTime = 0;
+    gpt.held[id].play().catch(() => {});
+    return;
+  }
+  const n = gpt.calls++;
+  gpt.settled[n] = 'pending';
+  fetch('/backend-api/synthesize?message_id=' + id + '&format=aac').then(async (r) => {
+    gpt.settled[n] = 'resolved ' + r.status;
+    if (!r.ok) return;
+    const audio = new Audio(URL.createObjectURL(await r.blob()));
+    gpt.held[id] = audio;
+    audio.play().catch(() => {});
+  }, (e) => { gpt.settled[n] = 'rejected ' + e.name; });
+};
+for (const id of ['m1', 'm2']) document.getElementById('read-' + id).addEventListener('click', () => gpt.read(id));
+
+// A timer that says how often this page's timers really fire (a hidden page is throttled)
+lane.ticks = 0;
+setInterval(() => { lane.ticks++; }, 50);
+
+window.__snap = () => {
+  const a = document.getElementById('${AUDIO_ID}');
+  const u = document.getElementById('${PLAYER_ID}');
+  // Rendered: neither it nor anything around it is display:none or hidden
+  const shown = (el) => !!el && el.checkVisibility({ visibilityProperty: true });
+  const text = (q) => { const el = u && u.querySelector(q); return shown(el) ? el.textContent.trim() : ''; };
+  const play = u && u.querySelector('.play-pause-button');
+  return {
+    at: +((performance.now() - lane.t0) / 1000).toFixed(2),
+    visibility: document.visibilityState,
+    activated: navigator.userActivation ? navigator.userActivation.hasBeenActive : null,
+    audio: a ? {
+      rid: a.dataset.requestId,
+      pos: +a.currentTime.toFixed(3),
+      paused: a.paused,
+      ended: a.ended,
+      end: a.buffered.length ? +a.buffered.end(a.buffered.length - 1).toFixed(3) : 0,
+      duration: Number.isFinite(a.duration) ? +a.duration.toFixed(3) : null,
+      streaming: a.dataset.streaming === 'true',
+    } : null,
+    audioElements: document.querySelectorAll('audio[id="${AUDIO_ID}"]').length,
+    tracked: lane.elements.map((x) => ({ rid: x.dataset.requestId, paused: x.paused, onPage: x.isConnected })),
+    playingNow: lane.elements.filter((x) => !x.paused && !x.ended).length,
+    maxPlaying: lane.maxPlaying,
+    maxPos: lane.maxPos,
+    ui: u ? {
+      open: u.classList.contains('visible') && !u.classList.contains('hidden'),
+      disabled: u.classList.contains('disabled'),
+      notice: u.classList.contains('ra-notice') ? text('.tip') : '',
+      error: text('.error-message .error-text'),
+      playLabel: play ? play.getAttribute('aria-label') : '',
+    } : null,
+    gpt: { calls: gpt.calls, settled: gpt.settled },
+    ticks: lane.ticks,
+    events: lane.events,
+    warnings: lane.warnings,
+    errors: lane.errors,
+  };
+};
+
+// A keyboard shortcut, as src/background.ts delivers it
+window.__shortcut = (command) => {
+  let handled = false;
+  for (const fn of lane.shortcutListeners) fn({ command, deadline: Date.now() + 10000 }, {}, (v) => { handled = v === true; });
+  return handled;
+};
+</script>
+<script src="/interceptor.js"></script>
+<script src="/index.js"></script>
+</body></html>`;
+
+// ---- Chrome ----
+
+function findChrome() {
+  if (process.env.CHROME_PATH) {
+    if (!existsSync(process.env.CHROME_PATH)) throw new Error(`CHROME_PATH does not exist: ${process.env.CHROME_PATH}`);
+    return process.env.CHROME_PATH;
+  }
+  const candidates = [
+    process.env.CHROME_BIN, // set on GitHub's runners
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/opt/google/chrome/chrome',
+    process.env.PROGRAMFILES && join(process.env.PROGRAMFILES, 'Google', 'Chrome', 'Application', 'chrome.exe'),
+  ];
+  // Then google-chrome on the PATH (how GitHub's Ubuntu runners install it)
+  for (const dir of (process.env.PATH ?? '').split(delimiter)) {
+    for (const name of ['google-chrome', 'google-chrome-stable']) candidates.push(join(dir, name));
+  }
+  const found = candidates.find((c) => c && existsSync(c));
+  if (!found) {
+    throw new Error(
+      'Google Chrome not found. Install it, or set CHROME_PATH. It must be Google Chrome (or another build with AAC): ' +
+        'plain Chromium cannot play the AAC that ChatGPT sends.',
+    );
+  }
+  return found;
+}
+
+// A minimal DevTools-protocol client over one WebSocket (flat sessions)
+class Cdp {
+  constructor(ws) {
+    this.ws = ws;
+    this.nextId = 1;
+    this.pending = new Map();
+    ws.addEventListener('message', (event) => {
+      const message = JSON.parse(event.data);
+      const waiter = this.pending.get(message.id);
+      if (!waiter) return;
+      this.pending.delete(message.id);
+      if (message.error) waiter.reject(new Error(`${waiter.method}: ${message.error.message}`));
+      else waiter.resolve(message.result);
+    });
+    ws.addEventListener('close', () => {
+      for (const waiter of this.pending.values()) waiter.reject(new Error(`${waiter.method}: Chrome closed the connection`));
+      this.pending.clear();
+    });
+  }
+
+  static async connect(url) {
+    const ws = new WebSocket(url);
+    await new Promise((resolve, reject) => {
+      ws.addEventListener('open', resolve, { once: true });
+      ws.addEventListener('error', () => reject(new Error('could not connect to Chrome DevTools')), { once: true });
+    });
+    return new Cdp(ws);
+  }
+
+  send(method, params = {}, sessionId = undefined) {
+    const id = this.nextId++;
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject, method });
+      this.ws.send(JSON.stringify({ id, method, params, sessionId }));
+    });
+  }
+
+  close() {
+    try {
+      this.ws.close();
+    } catch {
+      // already closed
+    }
+  }
+}
+
+// Chrome keeps its sandbox. Only in CI, and only when Chrome itself says its
+// sandbox cannot start there, is it started again without one, and the output
+// says so. (GitHub's Ubuntu image lets Google Chrome keep its sandbox.)
+let noSandbox = process.env.PLAYBACK_LANE_NO_SANDBOX === '1';
+let warnedNoSandbox = false;
+
+// Start one Chrome on a throwaway profile and attach to its first page.
+// allowAutoplay false leaves Chrome's own autoplay policy in force.
+async function launchChrome(chromePath, { allowAutoplay }) {
+  const sandboxModes = noSandbox ? [false] : process.env.CI ? [true, false] : [true];
+  let lastError = null;
+  for (const sandbox of sandboxModes) {
+    const profile = mkdtempSync(join(tmpdir(), 'ra-playback-lane-'));
+    const args = [
+      '--headless=new',
+      '--remote-debugging-port=0',
+      `--user-data-dir=${profile}`,
+      '--window-size=1280,800',
+      '--no-first-run',
+      '--no-default-browser-check',
+      '--disable-gpu',
+      // No sound, and no need for a sound card: Chrome plays into a null
+      // output that still runs on the clock, so currentTime advances on a
+      // machine with no audio device (a CI runner).
+      '--mute-audio',
+      '--disable-audio-output',
+      // The scenarios take seconds; nothing here should wait on the network
+      '--disable-background-networking',
+      '--disable-component-update',
+      '--disable-sync',
+    ];
+    if (allowAutoplay) args.push('--autoplay-policy=no-user-gesture-required');
+    if (!sandbox) args.push('--no-sandbox');
+    args.push('about:blank');
+    const child = spawn(chromePath, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+    let stderr = '';
+    child.stderr.on('data', (chunk) => {
+      if (stderr.length < 8000) stderr += chunk;
+    });
+    let exited = false;
+    child.on('exit', () => (exited = true));
+    const stop = async () => {
+      if (!exited) {
+        try {
+          process.kill(child.pid); // only the Chrome this script started
+        } catch {
+          // already gone
+        }
+      }
+      for (let i = 0; i < 20 && !exited; i++) await sleep(100);
+      try {
+        rmSync(profile, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 });
+      } catch {
+        // a leftover temp profile is harmless
+      }
+    };
+    try {
+      // Chrome writes the port it chose into the profile
+      const portFile = join(profile, 'DevToolsActivePort');
+      const deadline = Date.now() + 20000 * SLOW;
+      while (!existsSync(portFile) || readFileSync(portFile, 'utf8').split('\n').length < 2) {
+        if (exited) throw new Error(`Chrome exited before it was ready. Its output:\n${stderr.trim() || '(none)'}`);
+        if (Date.now() > deadline) throw new Error(`Chrome did not open its DevTools port in time. Its output:\n${stderr.trim() || '(none)'}`);
+        await sleep(50);
+      }
+      const [port, path] = readFileSync(portFile, 'utf8').trim().split('\n');
+      const cdp = await Cdp.connect(`ws://127.0.0.1:${port}${path}`);
+      const { targetInfos } = await cdp.send('Target.getTargets');
+      const target = targetInfos.find((t) => t.type === 'page');
+      if (!target) throw new Error('Chrome started without a page');
+      const { sessionId } = await cdp.send('Target.attachToTarget', { targetId: target.targetId, flatten: true });
+      if (!sandbox && !warnedNoSandbox) {
+        warnedNoSandbox = true;
+        console.log(
+          process.env.PLAYBACK_LANE_NO_SANDBOX === '1'
+            ? 'NOTE  Chrome runs with --no-sandbox (PLAYBACK_LANE_NO_SANDBOX=1).'
+            : 'NOTE  Chrome did not start with its sandbox on this machine, so it runs with --no-sandbox. ' +
+                'It only ever loads this script\'s own page from 127.0.0.1.',
+        );
+      }
+      return { cdp, sessionId, targetId: target.targetId, stop, pid: child.pid };
+    } catch (error) {
+      lastError = error;
+      await stop();
+      if (!/sandbox|namespace/i.test(String(error?.message))) break; // not a sandbox problem: no second try
+      noSandbox = true;
+    }
+  }
+  throw lastError;
+}
+
+// ---- One scenario's page, server and assertions ----
+
+class Failure extends Error {}
+
+class Run {
+  constructor() {
+    this.chrome = null; // set once Chrome is up
+    this.requests = 0; // synthesize requests that reached the server
+    this.responses = []; // their response objects, in order
+    this.serve = null; // (res, n) => void, set by the scenario
+    this.notes = [];
+    this.last = null; // the last snapshot, printed when a wait or check fails
+  }
+
+  cdp(method, params) {
+    return this.chrome.cdp.send(method, params, this.chrome.sessionId);
+  }
+
+  // Run an expression in the page and return its value
+  async script(expression) {
+    const result = await this.cdp('Runtime.evaluate', { expression, returnByValue: true, awaitPromise: true });
+    if (result.exceptionDetails) {
+      throw new Error(`page script failed: ${result.exceptionDetails.exception?.description ?? result.exceptionDetails.text}`);
+    }
+    return result.result.value;
+  }
+
+  async snap() {
+    // (null until the page's own script has run)
+    const s = await this.script('window.__snap ? window.__snap() : null');
+    if (s) this.last = { ...s, requests: this.requests };
+    return s ? this.last : null;
+  }
+
+  note(text) {
+    this.notes.push(text);
+  }
+
+  check(ok, what) {
+    if (!ok) throw new Failure(what);
+  }
+
+  // Poll the page until `test(snapshot)` holds. The limit is generous (and
+  // scaled on slow machines): it only bounds a failure, a pass returns at once.
+  async until(what, test, seconds = 10) {
+    const deadline = Date.now() + seconds * 1000 * SLOW;
+    for (;;) {
+      const s = await this.snap();
+      if (s && test(s)) return s;
+      if (Date.now() > deadline) throw new Failure(`waited ${seconds * SLOW} s for: ${what}`);
+      await sleep(75);
+    }
+  }
+
+  // Watch for `seconds` and fail if `test(snapshot)` ever holds. For proving
+  // that something does not happen (a second request, sound after Close).
+  async never(what, test, seconds = 1) {
+    const deadline = Date.now() + seconds * 1000;
+    for (;;) {
+      const s = await this.snap();
+      if (test(s)) throw new Failure(`must not happen: ${what}`);
+      if (Date.now() > deadline) return s;
+      await sleep(75);
+    }
+  }
+
+  // A real mouse click, through Chrome's input pipeline, at the centre of the
+  // element. The player folds to a small pill when left alone and grows under
+  // the pointer, so the pointer is first moved onto it, as a person would.
+  async click(selector) {
+    const locate = `(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (!el) return { missing: true };
+      const r = el.getBoundingClientRect();
+      const x = r.left + r.width / 2, y = r.top + r.height / 2;
+      const hit = r.width > 0 && r.height > 0 ? document.elementFromPoint(x, y) : null;
+      const owner = document.getElementById('${PLAYER_ID}');
+      const o = owner && owner.contains(el) ? owner.getBoundingClientRect() : null;
+      return { x, y, ok: !!hit && (hit === el || el.contains(hit)), owner: o && { x: o.left + o.width / 2, y: o.top + o.height / 2 } };
+    })()`;
+    const deadline = Date.now() + 5000 * SLOW;
+    for (;;) {
+      const at = await this.script(locate);
+      if (at.ok) {
+        const point = { x: at.x, y: at.y, button: 'left', clickCount: 1 };
+        await this.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+        await this.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', ...point });
+        await this.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point });
+        return;
+      }
+      if (Date.now() > deadline) {
+        throw new Failure(`could not click ${selector}: ${at.missing ? 'it is not on the page' : 'it is hidden or covered'}`);
+      }
+      if (at.owner) await this.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.owner.x, y: at.owner.y });
+      await sleep(100);
+    }
+  }
+}
+
+// What every scenario may not do, whatever else it checks
+function commonChecks(t, s, { allowWarnings = [] } = {}) {
+  t.check(s.maxPlaying <= 1, `two of the extension's audio elements played at once (${s.maxPlaying})`);
+  t.check(s.audioElements <= 1, `${s.audioElements} audio elements with the extension's id are on the page`);
+  t.check(s.errors.length === 0, `the page logged errors: ${JSON.stringify(s.errors)}`);
+  const unexpected = s.warnings.filter((w) => !allowWarnings.some((allowed) => allowed.test(w)));
+  t.check(unexpected.length === 0, `unexpected console warnings: ${JSON.stringify(unexpected)}`);
+}
+
+const playing = (s) => !!s.audio && !s.audio.paused;
+const closed = (s) => !s.audio && !!s.ui && !s.ui.open;
+const whole = (res, bytes) => {
+  res.writeHead(200, { 'content-type': 'audio/aac', 'content-length': String(bytes.length) });
+  res.end(bytes);
+};
+// The console line the interceptor prints for a failed read-aloud (RT-100)
+const FAILED_LINE = /read-aloud failed/;
+
+const scenarios = [
+  {
+    name: 'normal',
+    title: 'a normal clip plays to its end and closes',
+    async run(t) {
+      t.serve = (res) => whole(res, clip(4));
+      await t.click('#read-m1');
+      let s = await t.until('the clip to start playing', (x) => playing(x) && x.audio.pos > 0.3);
+      t.check(s.ui.open && !s.ui.disabled && !s.ui.error, 'the player is open, enabled and shows no error while playing');
+      s = await t.until('the download to finish and the length to be known', (x) => !!x.audio && x.audio.duration !== null);
+      t.check(Math.abs(s.audio.duration - 4) < 0.3, `the clip is about 4 s long (got ${s.audio.duration})`);
+      const rid = s.audio.rid;
+      s = await t.until('the clip to end and the player to close', closed, 16);
+      t.check(s.events.some((e) => e.type === 'ended' && e.rid === rid), 'the audio element fired "ended"');
+      t.check(s.maxPos[rid] >= 3.6, `it played to its end (reached ${s.maxPos[rid]} s of 4)`);
+      t.check(t.requests === 1, `exactly one request was sent (${t.requests})`);
+      t.check(s.gpt.settled[0] === 'resolved 200', `ChatGPT got a normal answer (${s.gpt.settled[0]})`);
+      commonChecks(t, s);
+    },
+  },
+  {
+    name: 'drop',
+    title: 'a dropped download plays out what arrived, then shows the error, with one request',
+    async run(t) {
+      // 4 s arrive, then the connection breaks (chunked, so it is a network error, not a short clip)
+      t.serve = (res) => {
+        res.writeHead(200, { 'content-type': 'audio/aac' });
+        res.write(clip(4));
+      };
+      await t.click('#read-m1');
+      let s = await t.until('playback to start with about 4 s buffered', (x) => playing(x) && x.audio.pos > 0.4 && x.audio.end > 3.5);
+      const rid = s.audio.rid;
+      t.check(s.audio.pos < 3, `the connection is cut while audio is still ahead (at ${s.audio.pos} s)`);
+      t.responses[0].destroy();
+      s = await t.until('ChatGPT to be told the request failed', (x) => /^rejected/.test(x.gpt.settled[0]));
+      // The audio that arrived must go on playing: no error yet, element kept
+      s = await t.until('playback to go on after the drop', (x) => !x.audio || x.ui.error || x.audio.pos > s.audio.pos + 0.3);
+      t.check(!!s.audio && !s.ui.error, `after the drop the buffered audio keeps playing with no error yet (error: "${s.ui.error}", element: ${!!s.audio})`);
+      s = await t.until('the error to show once the audio ran out', (x) => !!x.ui.error, 12);
+      t.check(/rest of the audio/.test(s.ui.error), `the error says the rest did not load (got "${s.ui.error}")`);
+      t.check(s.maxPos[rid] >= 3.5, `what arrived was played out first (reached ${s.maxPos[rid]} s of 4)`);
+      t.check(!s.events.some((e) => e.type === 'ended'), 'a cut-short clip never fires "ended" (Autoplay would move on)');
+      s = await t.until('the element to be removed after the error', (x) => !x.audio, 3);
+      s = await t.never('a second request', () => t.requests > 1, 1.5);
+      t.check(t.requests === 1, `exactly one request was sent (${t.requests})`);
+      t.check(s.ui.open && !!s.ui.error, 'the error stays on screen');
+      commonChecks(t, s, { allowWarnings: [FAILED_LINE] });
+    },
+  },
+  {
+    name: 'stall',
+    title: 'a stall shows Buffering, then playback resumes when audio arrives',
+    async run(t) {
+      t.serve = (res) => {
+        res.writeHead(200, { 'content-type': 'audio/aac' });
+        res.write(clip(2));
+      };
+      await t.click('#read-m1');
+      let s = await t.until('playback to start', (x) => playing(x) && x.audio.pos > 0.3);
+      t.check(!s.ui.notice, `no status while audio is ahead (got "${s.ui.notice}")`);
+      s = await t.until('"Buffering…" once the 2 s ran out', (x) => /Buffering/.test(x.ui?.notice ?? ''), 12);
+      t.check(s.audio && !s.audio.paused, 'the element is waiting, not paused');
+      t.check(s.audio.pos > 1.5 && s.audio.pos < 2.2, `it stalled where the audio ran out (at ${s.audio.pos} s of 2)`);
+      t.check(!s.ui.error, `Buffering is a status, not an error (got "${s.ui.error}")`);
+      const stalledAt = s.audio.pos;
+      const rid = s.audio.rid;
+      t.responses[0].end(clip(2, 2)); // the rest arrives
+      s = await t.until('playback to resume and the status to clear', (x) => !!x.audio && x.audio.pos > stalledAt + 0.3 && !x.ui.notice);
+      s = await t.until('the clip to end and the player to close', closed, 16);
+      t.check(s.maxPos[rid] >= 3.6, `it played to its end after resuming (reached ${s.maxPos[rid]} s of 4)`);
+      t.check(s.events.some((e) => e.type === 'waiting' && e.pos > 1.5), 'the element reported "waiting" at the stall');
+      t.check(t.requests === 1, `exactly one request was sent (${t.requests})`);
+      t.check(s.gpt.settled[0] === 'resolved 200', `ChatGPT got a normal answer (${s.gpt.settled[0]})`);
+      commonChecks(t, s);
+    },
+  },
+  {
+    name: 'stall-forever',
+    title: 'a stall that never recovers says the audio stopped arriving, and sends nothing',
+    async run(t) {
+      t.serve = (res) => {
+        res.writeHead(200, { 'content-type': 'audio/aac' });
+        res.write(clip(2)); // and then nothing, with the connection left open
+      };
+      await t.click('#read-m1');
+      let s = await t.until('"Buffering…" once the 2 s ran out', (x) => /Buffering/.test(x.ui?.notice ?? ''), 14);
+      const bufferingAt = Date.now();
+      // The player waits 20 s with nothing arriving before it says so
+      s = await t.until('"The audio stopped arriving"', (x) => /stopped arriving/.test(x.ui?.notice ?? ''), 32);
+      const waited = (Date.now() - bufferingAt) / 1000;
+      t.check(waited > 12, `it does not give up on a short stall (said so after ${waited.toFixed(1)} s of Buffering)`);
+      t.check(!!s.audio && !s.ui.error, 'the element is kept and no error replaces the status');
+      t.check(s.gpt.settled[0] === 'pending', `ChatGPT's request is left alone (${s.gpt.settled[0]})`);
+      t.check(t.requests === 1, `exactly one request was sent (${t.requests})`);
+      // Close still works, and nothing is sent afterwards
+      await t.click(`#${PLAYER_ID} .close-button`);
+      s = await t.until('Close to remove the audio and hide the player', closed, 5);
+      s = await t.never('a request after Close', () => t.requests > 1, 1);
+      commonChecks(t, s, { allowWarnings: [/the audio stopped arriving/] });
+    },
+  },
+  {
+    name: 'http-429',
+    title: 'a 429 shows the rate-limit message, with one request',
+    async run(t) {
+      t.serve = (res) => {
+        res.writeHead(429, { 'content-type': 'application/json' });
+        res.end('{"detail":"rate limited"}');
+      };
+      await t.click('#read-m1');
+      let s = await t.until('the error to show', (x) => !!x.ui?.error);
+      t.check(/limiting requests/.test(s.ui.error), `the error names the rate limit (got "${s.ui.error}")`);
+      t.check(!/rate limited/.test(s.ui.error), 'no text from the response reaches the player');
+      t.check(!s.audio, 'there is no audio element');
+      s = await t.until('ChatGPT to get the 429 itself', (x) => x.gpt.settled[0] === 'resolved 429', 3);
+      s = await t.never('a second request', () => t.requests > 1, 1.5);
+      t.check(t.requests === 1, `exactly one request was sent (${t.requests})`);
+      commonChecks(t, s, { allowWarnings: [FAILED_LINE] });
+    },
+  },
+  {
+    name: 'empty-200',
+    title: 'an empty 200 is a failure, is not kept, and the next click asks again',
+    async run(t) {
+      t.serve = (res, n) => {
+        if (n === 0) {
+          res.writeHead(200, { 'content-type': 'audio/aac' });
+          res.end();
+        } else whole(res, clip(2));
+      };
+      await t.click('#read-m1');
+      let s = await t.until('the error to show', (x) => !!x.ui?.error);
+      t.check(/Couldn't load the audio/.test(s.ui.error), `the general load error shows (got "${s.ui.error}")`);
+      t.check(!s.audio, 'there is no audio element');
+      s = await t.until('ChatGPT to be told the request failed', (x) => /^rejected/.test(x.gpt.settled[0]), 3);
+      s = await t.never('a second request by itself', () => t.requests > 1, 1.5);
+      // Not cached as a silent clip: a new click (ChatGPT's own new request) plays
+      await t.click('#read-m1');
+      s = await t.until('the second click to play the real clip', (x) => playing(x) && x.audio.pos > 0.3 && !x.ui.error);
+      t.check(t.requests === 2, `the second click sent ChatGPT's own new request, and only that (${t.requests})`);
+      commonChecks(t, s, { allowWarnings: [FAILED_LINE] });
+    },
+  },
+  {
+    name: 'replay',
+    title: 'a second click replays from memory with no second request',
+    async run(t) {
+      t.serve = (res) => whole(res, clip(2));
+      await t.click('#read-m1');
+      let s = await t.until('the clip to start playing', (x) => playing(x) && x.audio.pos > 0.3);
+      const first = s.audio.rid;
+      s = await t.until('the clip to end and the player to close', closed, 14);
+      t.check(t.requests === 1, `one request so far (${t.requests})`);
+      await t.click('#read-m1'); // ChatGPT plays its copy from memory: no request
+      s = await t.until('the replay to start playing', (x) => playing(x) && x.audio.pos > 0.3);
+      t.check(s.audio.rid !== first, 'the replay is a new playback, not the old element');
+      t.check(s.ui.open && !s.ui.error, 'the player is open with no error');
+      const second = s.audio.rid;
+      s = await t.until('the replay to end and the player to close', closed, 14);
+      t.check(s.maxPos[second] >= 1.6, `the replay played to its end (reached ${s.maxPos[second]} s of 2)`);
+      t.check(t.requests === 1, `the replay sent no request (${t.requests} in total)`);
+      t.check(s.gpt.calls === 1, 'ChatGPT itself asked once');
+      commonChecks(t, s);
+    },
+  },
+  {
+    name: 'close',
+    title: 'Close while the clip is still downloading stops the sound and keeps the clip',
+    async run(t) {
+      t.serve = (res) => {
+        res.writeHead(200, { 'content-type': 'audio/aac' });
+        res.write(clip(3));
+      };
+      await t.click('#read-m1');
+      let s = await t.until('playback to start', (x) => playing(x) && x.audio.pos > 0.4);
+      t.check(s.audio.streaming, 'the clip is still downloading');
+      await t.click(`#${PLAYER_ID} .close-button`);
+      s = await t.until('Close to remove the audio and hide the player', closed, 5);
+      t.check(s.playingNow === 0, 'nothing is playing after Close');
+      t.responses[0].end(clip(3, 3)); // the rest arrives after the player closed
+      s = await t.until('ChatGPT to still get its answer', (x) => x.gpt.settled[0] === 'resolved 200', 5);
+      s = await t.never('sound or a player after Close', (x) => !!x.audio || x.ui.open || x.playingNow > 0, 1.2);
+      // The finished download was kept: the next click replays it, with no request
+      await t.click('#read-m1');
+      s = await t.until('the kept clip to replay', (x) => playing(x) && x.audio.pos > 0.3 && !x.ui.error);
+      t.check(t.requests === 1, `exactly one request was sent (${t.requests})`);
+      commonChecks(t, s);
+    },
+  },
+  {
+    name: 'replace',
+    title: 'a newer read-aloud replaces the older one with no overlap',
+    async run(t) {
+      t.serve = (res) => whole(res, clip(8));
+      await t.click('#read-m1');
+      let s = await t.until('the first clip to play', (x) => playing(x) && x.audio.pos > 0.6);
+      const first = s.audio.rid;
+      await t.click('#read-m2');
+      s = await t.until('the second clip to play', (x) => playing(x) && x.audio.rid !== first && x.audio.pos > 0.4);
+      t.check(s.playingNow === 1, `only the new clip is playing (${s.playingNow} elements playing)`);
+      t.check(s.maxPlaying === 1, `the two clips never played at once (most at one time: ${s.maxPlaying})`);
+      t.check(s.audioElements === 1, 'the old element is gone from the page');
+      const old = s.tracked.find((x) => x.rid === first);
+      t.check(old.paused && !old.onPage, `the old element is paused and off the page (${JSON.stringify(old)})`);
+      t.check(s.ui.open && !s.ui.error, 'the player is open on the new clip');
+      // Let them run on: the old clip must stay silent
+      s = await t.never('the old clip sounding again', (x) => x.playingNow > 1, 1);
+      t.check(t.requests === 2, `one request per read-aloud (${t.requests})`);
+      commonChecks(t, s);
+    },
+  },
+  {
+    name: 'autoplay-blocked',
+    title: 'when the browser blocks autoplay, the play button starts the clip',
+    allowAutoplay: false,
+    async run(t) {
+      t.serve = (res) => whole(res, clip(3));
+      // Started by script with no user gesture, as Autoplay of a new reply is,
+      // so Chrome's own autoplay policy decides
+      await t.script('window.__gpt.read("m1")');
+      let s = await t.until('the clip to download and the player to be ready', (x) => !!x.audio && x.audio.duration !== null && !!x.ui?.open && !x.ui.disabled);
+      await sleep(500); // give a play() that was going to work time to move the position
+      s = await t.snap();
+      if (!s.audio.paused || s.audio.pos > 0) {
+        return { skip: `this Chrome started the audio without a user gesture (activated: ${s.activated}), so the blocked case cannot be shown here` };
+      }
+      t.check(s.activated === false, 'the page has had no user gesture');
+      t.check(s.ui.playLabel === 'Play' && !s.ui.error, `the player shows Play and no error (label "${s.ui.playLabel}", error "${s.ui.error}")`);
+      await t.click(`#${PLAYER_ID} .play-pause-button`);
+      s = await t.until('the play button to start the clip', (x) => playing(x) && x.audio.pos > 0.3);
+      s = await t.until('the button to turn into Pause', (x) => x.ui.playLabel === 'Pause', 3);
+      const rid = s.audio.rid;
+      s = await t.until('the clip to end and the player to close', closed, 14);
+      t.check(s.maxPos[rid] >= 2.6, `it played to its end (reached ${s.maxPos[rid]} s of 3)`);
+      t.check(t.requests === 1, `exactly one request was sent (${t.requests})`);
+      commonChecks(t, s);
+    },
+  },
+  {
+    name: 'skips',
+    title: 'the ±10 s buttons land about 10 s away',
+    async run(t) {
+      t.serve = (res) => whole(res, clip(45));
+      await t.click('#read-m1');
+      let s = await t.until('the clip to play with its length known', (x) => playing(x) && x.audio.pos > 0.2 && x.audio.duration !== null);
+      t.check(Math.abs(s.audio.duration - 45) < 0.5, `the clip is about 45 s long (got ${s.audio.duration})`);
+      // A skip snaps to the nearest pause within 3 s of the target, and the
+      // clip keeps playing while we look: allow for both.
+      const skip = async (selector, from, delta) => {
+        const seeks = s.events.filter((e) => e.type === 'seeked').length;
+        await t.click(`#${PLAYER_ID} ${selector}`);
+        s = await t.until(`${selector} to move the position`, (x) => x.events.filter((e) => e.type === 'seeked').length > seeks, 5);
+        const moved = s.audio.pos - from;
+        t.check(
+          moved > delta - 3.2 && moved < delta + 3.2 + 1.5,
+          `${selector} from ${from.toFixed(1)} s lands about ${delta} s away (landed at ${s.audio.pos.toFixed(1)} s)`,
+        );
+        return s.audio.pos;
+      };
+      let at = await skip('.skip-forward', s.audio.pos, 10);
+      at = await skip('.skip-forward', at, 10);
+      await skip('.skip-backward', at, -10);
+      // A skip back near the start stops at the start
+      await t.click(`#${PLAYER_ID} .skip-backward`);
+      await t.click(`#${PLAYER_ID} .skip-backward`);
+      s = await t.until('skipping back past the start to land at the start', (x) => !!x.audio && x.audio.pos < 3, 5);
+      s = await t.until('playback to carry on after the skips', (x) => playing(x) && x.audio.pos > s.audio.pos + 0.3, 5);
+      t.check(t.requests === 1, `exactly one request was sent (${t.requests})`);
+      commonChecks(t, s);
+    },
+  },
+  {
+    name: 'hidden',
+    title: 'a hidden page keeps downloading and playing, and shortcuts still work',
+    async run(t) {
+      // 1 s at once, then the rest in pieces, so appends happen while hidden
+      t.serve = (res) => {
+        res.writeHead(200, { 'content-type': 'audio/aac' });
+        res.write(clip(1));
+        let sent = 1;
+        const more = setInterval(() => {
+          if (res.destroyed) return clearInterval(more);
+          if (sent >= 7) {
+            clearInterval(more);
+            return res.end();
+          }
+          res.write(clip(0.5, sent));
+          sent += 0.5;
+        }, 200);
+      };
+      await t.click('#read-m1');
+      let s = await t.until('playback to start', (x) => playing(x) && x.audio.pos > 0.3);
+      const rid = s.audio.rid;
+      // Another tab comes to the front, which hides this page
+      await t.chrome.cdp.send('Target.createTarget', { url: 'about:blank' });
+      const hidden = await t.until('the page to be hidden', (x) => x.visibility === 'hidden', 3).catch(() => null);
+      if (!hidden) return { skip: 'this headless Chrome did not hide the page when another tab opened' };
+      const before = await t.snap();
+      const startedAt = Date.now();
+      await sleep(2500);
+      s = await t.snap();
+      const wall = (Date.now() - startedAt) / 1000;
+      const advanced = s.audio ? s.audio.pos - before.audio.pos : 0;
+      t.check(s.visibility === 'hidden', 'the page is still hidden');
+      t.check(advanced > wall * 0.6 && advanced < wall * 1.3, `audio keeps real time while hidden (${advanced.toFixed(2)} s of audio in ${wall.toFixed(2)} s)`);
+      // Not asserted: how hard Chrome throttles is its own business. Printed so
+      // the run says what "hidden" meant. The much harsher throttling of a page
+      // hidden for minutes cannot be shown in a run this short.
+      t.note(`while hidden, the page's 50 ms timer fired ${s.ticks - before.ticks} times in ${wall.toFixed(1)} s (about ${Math.round(wall * 20)} when not throttled)`);
+      // The play/pause and rewind shortcuts, delivered as the service worker does
+      t.check((await t.script('window.__shortcut("play-pause")')) === true, 'the player takes the play-pause shortcut while hidden');
+      s = await t.until('the shortcut to pause the audio', (x) => !!x.audio && x.audio.paused, 3);
+      const pausedAt = s.audio.pos;
+      t.check((await t.script('window.__shortcut("rewind")')) === true, 'the player takes the rewind shortcut while hidden');
+      s = await t.until('the rewind shortcut to move back', (x) => !!x.audio && x.audio.pos < pausedAt - 1, 3);
+      t.check(s.audio.paused, 'rewinding does not start a paused clip');
+      await t.script('window.__shortcut("play-pause")');
+      s = await t.until('the shortcut to resume the audio', (x) => playing(x) && x.audio.pos > s.audio.pos + 0.3, 5);
+      s = await t.until('the clip to end and the player to close, all while hidden', closed, 20);
+      t.check(s.visibility === 'hidden', 'the page stayed hidden to the end');
+      t.check(s.maxPos[rid] >= 6.5, `it played to its end while hidden (reached ${s.maxPos[rid]} s of 7)`);
+      t.check(t.requests === 1, `exactly one request was sent (${t.requests})`);
+      commonChecks(t, s);
+    },
+  },
+];
+
+// ---- Running ----
+
+async function startServer(scripts, run) {
+  const server = createServer((req, res) => {
+    const url = new URL(req.url, 'http://127.0.0.1');
+    if (url.pathname === '/') {
+      res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
+      res.end(PAGE);
+    } else if (scripts[url.pathname]) {
+      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' });
+      res.end(scripts[url.pathname]);
+    } else if (url.pathname === '/backend-api/synthesize') {
+      const n = run.requests++;
+      run.responses.push(res);
+      res.on('error', () => {}); // a scenario may cut the connection on purpose
+      run.serve(res, n);
+    } else {
+      res.writeHead(404);
+      res.end();
+    }
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return server;
+}
+
+async function attempt(scenario, chromePath, scripts) {
+  const started = Date.now();
+  const run = new Run();
+  let chrome = null;
+  let server = null;
+  try {
+    server = await startServer(scripts, run);
+    chrome = await launchChrome(chromePath, { allowAutoplay: scenario.allowAutoplay !== false });
+    run.chrome = chrome;
+    await run.cdp('Page.enable');
+    await run.cdp('Runtime.enable');
+    await run.cdp('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
+    await run.until('the page and the player to load', (s) => !!s.ui, 15);
+    const result = await scenario.run(run);
+    return { ok: true, skip: result?.skip ?? null, notes: run.notes, seconds: (Date.now() - started) / 1000 };
+  } catch (error) {
+    const expected = error instanceof Failure;
+    return {
+      ok: false,
+      reason: expected ? error.message : String(error?.stack ?? error),
+      last: run.last,
+      notes: run.notes,
+      seconds: (Date.now() - started) / 1000,
+    };
+  } finally {
+    for (const res of run.responses) res.destroy();
+    server?.closeAllConnections();
+    server?.close();
+    chrome?.cdp.close();
+    await chrome?.stop();
+  }
+}
+
+function describeFailure(result) {
+  const lines = [`      ${result.reason.split('\n').join('\n      ')}`];
+  const s = result.last;
+  if (s) {
+    lines.push(`      requests sent: ${s.requests}; ChatGPT's promise: ${JSON.stringify(s.gpt?.settled)}`);
+    lines.push(`      audio: ${JSON.stringify(s.audio)}`);
+    lines.push(`      player: ${JSON.stringify(s.ui)}`);
+    lines.push(`      reached: ${JSON.stringify(s.maxPos)}; most elements playing at once: ${s.maxPlaying}`);
+    if (s.events?.length) lines.push(`      events: ${s.events.map((e) => `${e.at}s ${e.rid} ${e.type}@${e.pos}`).join(', ')}`);
+    if (s.warnings?.length) lines.push(`      warnings: ${JSON.stringify(s.warnings)}`);
+    if (s.errors?.length) lines.push(`      errors: ${JSON.stringify(s.errors)}`);
+  }
+  return lines.join('\n');
+}
+
+// Before anything else: is this a Chrome that can do what the extension needs?
+// A browser without AAC in MediaSource would send every clip down the
+// whole-clip fallback, and scenarios could pass without testing streaming.
+async function preflight(chromePath) {
+  const chrome = await launchChrome(chromePath, { allowAutoplay: true });
+  try {
+    const { product } = await chrome.cdp.send('Browser.getVersion');
+    const result = await chrome.cdp.send(
+      'Runtime.evaluate',
+      { expression: `typeof MediaSource !== 'undefined' && MediaSource.isTypeSupported('audio/aac')`, returnByValue: true },
+      chrome.sessionId,
+    );
+    return { product, aac: result.result.value === true };
+  } finally {
+    chrome.cdp.close();
+    await chrome.stop();
+  }
+}
+
+async function main() {
+  const args = process.argv.slice(2);
+  if (args.includes('--list')) {
+    for (const s of scenarios) console.log(`${s.name.padEnd(18)} ${s.title}`);
+    return 0;
+  }
+  const onlyAt = args.indexOf('--only');
+  const only = onlyAt >= 0 ? (args[onlyAt + 1] ?? '').split(',').filter(Boolean) : null;
+  const unknown = (only ?? []).filter((name) => !scenarios.some((s) => s.name === name));
+  if (unknown.length) throw new Error(`no such scenario: ${unknown.join(', ')} (see --list)`);
+  const chosen = only ? scenarios.filter((s) => only.includes(s.name)) : scenarios;
+
+  if (typeof WebSocket === 'undefined') throw new Error('this needs Node 22 or newer (built-in WebSocket)');
+  if (!existsSync(FIXTURE)) throw new Error(`fixture missing: ${FIXTURE}`);
+  fixtureFrames = adtsFrames(readFileSync(FIXTURE));
+  if (fixtureFrames.length < 100) throw new Error(`fixture ${FIXTURE} is not the expected ADTS/AAC clip (${fixtureFrames.length} frames)`);
+  const scripts = servedScripts();
+  const chromePath = findChrome();
+
+  const started = Date.now();
+  const { product, aac } = await preflight(chromePath);
+  console.log(`playback lane: ${product} (${chromePath})`);
+  console.log(`build: ${DIST}; ${JOBS} at a time; wait limits x${SLOW}`);
+  if (!aac) {
+    console.log(
+      "\nFAIL  MediaSource.isTypeSupported('audio/aac') is false in this browser.\n" +
+        '      The extension streams ChatGPT\'s AAC through MediaSource, so this lane needs a Chrome with AAC:\n' +
+        '      Google Chrome has it, plain Chromium builds do not. Install Google Chrome or set CHROME_PATH.\n' +
+        '\nPLAYBACK LANE: FAIL (nothing was tested)',
+    );
+    return 1;
+  }
+  console.log("MediaSource.isTypeSupported('audio/aac'): true\n");
+
+  // Longest first, a few at a time, each in its own Chrome
+  const order = { 'stall-forever': 0, hidden: 1 };
+  const queue = chosen.slice().sort((a, b) => (order[a.name] ?? 9) - (order[b.name] ?? 9));
+  const results = new Map();
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(JOBS, queue.length) }, async () => {
+      while (next < queue.length) {
+        const scenario = queue[next++];
+        let result = await attempt(scenario, chromePath, scripts);
+        let firstFailure = null;
+        if (!result.ok) {
+          // One retry absorbs a machine hiccup. It is always said out loud,
+          // and a real problem fails both times.
+          firstFailure = result;
+          result = await attempt(scenario, chromePath, scripts);
+        }
+        results.set(scenario.name, { ...result, firstFailure });
+        const status = !result.ok ? 'FAIL' : result.skip ? 'SKIP' : 'PASS';
+        const lines = [`${status}  ${scenario.name}: ${scenario.title} (${result.seconds.toFixed(1)} s)`];
+        if (result.skip) lines.push(`      skipped: ${result.skip}`);
+        for (const note of result.notes) lines.push(`      note: ${note}`);
+        if (firstFailure) {
+          lines.push(result.ok ? '      RETRIED: the first attempt failed, the second passed. The first failure was:' : '      Both attempts failed. First attempt:');
+          lines.push(describeFailure(firstFailure));
+          if (!result.ok) lines.push('      Second attempt:', describeFailure(result));
+        }
+        console.log(lines.join('\n'));
+      }
+    }),
+  );
+
+  const all = [...results.values()];
+  const failed = all.filter((r) => !r.ok).length;
+  const skipped = all.filter((r) => r.ok && r.skip).length;
+  const retried = all.filter((r) => r.ok && r.firstFailure).length;
+  const passed = all.length - failed - skipped;
+  console.log(
+    `\n${passed} passed, ${failed} failed, ${skipped} skipped` +
+      `${retried ? `, ${retried} passed only on the retry` : ''} in ${((Date.now() - started) / 1000).toFixed(0)} s`,
+  );
+  console.log(failed ? 'PLAYBACK LANE: FAIL' : 'PLAYBACK LANE: PASS');
+  return failed ? 1 : 0;
+}
+
+main().then(
+  (code) => process.exit(code),
+  (error) => {
+    console.error(`playback lane could not run: ${error?.message ?? error}`);
+    process.exit(1);
+  },
+);
