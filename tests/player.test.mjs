@@ -13,7 +13,56 @@ const code = ts.transpileModule(readFileSync(new URL('../src/index.ts', import.m
 
 const SOURCE = 'chatgpt-read-aloud-controls';
 const AUDIO_ID = 'chatgpt-read-aloud-controls-audio';
-const tick = (ms = 0) => new Promise((resolve) => setTimeout(resolve, ms));
+// A clock the test drives, for tests that wait across the player's timers
+// (RT-107): the page's timers, animation frames and Date run on it, so "1.2 s
+// later" means exactly that however busy the machine is, and "nothing
+// happened" is checked after the timers really ran. advance() runs every due
+// timer in order, letting promises, observers and jsdom's own tasks run in
+// between. One clock can drive several pages (two tabs).
+function virtualClock() {
+  let now = Date.UTC(2026, 0, 1);
+  let ids = 0;
+  const timers = new Map();
+  const add = (fn, ms, every, args) => {
+    const id = ++ids;
+    timers.set(id, { id, at: now + Math.max(0, Number(ms) || 0), every, fn, args });
+    return id;
+  };
+  const install = (window) => {
+    const RealDate = window.Date;
+    window.Date = class extends RealDate {
+      constructor(...args) { if (args.length) super(...args); else super(now); }
+      static now() { return now; }
+    };
+    window.setTimeout = (fn, ms, ...args) => add(fn, ms, 0, args);
+    window.setInterval = (fn, ms, ...args) => add(fn, ms, Math.max(1, Number(ms) || 0), args);
+    window.clearTimeout = window.clearInterval = (id) => { timers.delete(id); };
+    window.requestAnimationFrame = (fn) => add(() => fn(now), 16, 0, []);
+    window.cancelAnimationFrame = (id) => { timers.delete(id); };
+  };
+  const breathe = () => new Promise((resolve) => setTimeout(resolve, 0));
+  const advance = async (ms = 0) => {
+    const target = now + ms;
+    for (;;) {
+      await breathe();
+      let next = null;
+      for (const timer of timers.values()) {
+        if (timer.at <= target && (!next || timer.at < next.at || (timer.at === next.at && timer.id < next.id))) next = timer;
+      }
+      if (!next) break;
+      now = Math.max(now, next.at);
+      if (next.every) next.at = now + next.every;
+      else timers.delete(next.id);
+      next.fn(...next.args);
+    }
+    now = target;
+  };
+  return { install, advance, now: () => now };
+}
+// The clock of the page under test, when it has one (see loadTimed)
+let activeClock = null;
+// Wait: on the page's own clock when the test drives one, otherwise for real
+const tick = (ms = 0) => (activeClock ? activeClock.advance(ms) : new Promise((resolve) => setTimeout(resolve, ms)));
 // Must match ADVANCE_TIMEOUT_MS in src/index.ts
 const ADVANCE_TIMEOUT = 4000;
 
@@ -30,6 +79,8 @@ async function loadPlayer({
   // whether it could open the browser's shortcut settings
   shortcuts = { rewind: 'Alt+Shift+J', 'play-pause': '', forward: 'Alt+Shift+L' },
   openSettings = true,
+  clock,
+  BroadcastChannel,
 } = {}) {
   const dom = new JSDOM(html, {
     url,
@@ -37,6 +88,11 @@ async function loadPlayer({
     pretendToBeVisual: true,
   });
   const { window } = dom;
+  if (clock) {
+    clock.install(window);
+    activeClock = clock;
+  }
+  if (BroadcastChannel) window.BroadcastChannel = BroadcastChannel;
   // Capture the local diagnostic warnings the script prints (nothing leaves)
   const warnings = [];
   window.console.warn = (...args) => warnings.push(args.join(' '));
@@ -67,10 +123,19 @@ async function loadPlayer({
   const mediaSession = { metadata: null, handlers: {}, setActionHandler(action, handler) { this.handlers[action] = handler; } };
   Object.defineProperty(window.navigator, 'mediaSession', { value: mediaSession });
   window.MediaMetadata = class { constructor(init) { Object.assign(this, init); } };
-  // jsdom has no media playback: play/pause just flip a flag
+  // jsdom has no media playback: play/pause just flip a flag. play() can
+  // refuse, as a browser does when autoplay is blocked (RT-107): set
+  // autoplay.blocked.
+  const autoplay = { blocked: false };
   const media = window.HTMLMediaElement.prototype;
   Object.defineProperty(media, 'paused', { configurable: true, get() { return this._paused ?? true; } });
-  media.play = function () { this._paused = false; return Promise.resolve(); };
+  media.play = function () {
+    if (autoplay.blocked) {
+      return Promise.reject(new window.DOMException("play() failed because the user didn't interact with the document first.", 'NotAllowedError'));
+    }
+    this._paused = false;
+    return Promise.resolve();
+  };
   media.pause = function () { this._paused = true; };
   // jsdom has no blob URLs
   window.URL.createObjectURL = () => 'blob:https://chatgpt.com/test';
@@ -100,7 +165,7 @@ async function loadPlayer({
     Object.defineProperty(audio, 'src', { configurable: true, get: () => src, set() {} });
     Object.defineProperty(audio, 'duration', { configurable: true, get: () => duration });
     window.document.body.appendChild(audio);
-    audio.play();
+    audio.play().catch(() => {}); // as the interceptor does: a blocked start is left to the play button
     return audio;
   };
   // Loads a clip the way the interceptor does: started, element, completed
@@ -123,8 +188,16 @@ async function loadPlayer({
     const element = $(selector);
     return !!element && element.style.display !== 'none';
   };
-  return { window, $, player, send, addAudio, loadClip, command, key, shown, posted, warnings, mediaSession, asked, worker, close: () => window.close() };
+  const close = () => {
+    if (clock && activeClock === clock) activeClock = null;
+    window.close();
+  };
+  return { window, $, player, send, addAudio, loadClip, command, key, shown, posted, warnings, mediaSession, asked, worker, autoplay, close };
 }
+
+// The player on a clock the test drives: every tick() in the test (and in the
+// helpers it calls) then advances that clock instead of waiting.
+const loadTimed = (options = {}) => loadPlayer({ ...options, clock: options.clock ?? virtualClock() });
 
 test('loading: shows the player disabled with a spinner, then enables it on completion', async (t) => {
   const app = await loadPlayer();
@@ -669,8 +742,11 @@ async function primeAutoplay(app, reply, { requestId = 'ra-1' } = {}) {
   await tick(1100); // the chain finds no next reply yet, so the player closes: idle
 }
 
+// The Autoplay tests below wait across the player's 1 s, 1.5 s and 4 s timers.
+// They run on a clock the test drives (loadTimed), so none depends on how busy
+// the machine is (RT-107).
 test('Autoplay: a brand-new reply is read once ChatGPT finishes generating it', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks });
@@ -684,7 +760,7 @@ test('Autoplay: a brand-new reply is read with ChatGPT’s new-layout Stop butto
   // The 2026-12 layout: the Stop control is a bare composer button (no
   // data-testid) and message ids live on data-dil-message-id, not
   // data-message-id. Autoplay must still see the generation and read the reply.
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks, idAttr: 'data-dil-message-id' });
@@ -697,7 +773,7 @@ test('Autoplay: a brand-new reply is read with ChatGPT’s new-layout Stop butto
 test('Autoplay: the aria-label-only Stop selector still works (no data-testid)', async (t) => {
   // The older layer: a plain button[aria-label="Stop generating"] with no
   // data-testid must keep marking a generation for the shared detector.
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks });
@@ -714,7 +790,7 @@ test('Autoplay: the aria-label-only Stop selector still works (no data-testid)',
 });
 
 test('Autoplay off: a brand-new reply is not auto-read', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks });
@@ -727,7 +803,7 @@ test('Autoplay off: a brand-new reply is not auto-read', async (t) => {
 });
 
 test('Autoplay: a node appearing without a generation is not read; one with a generation is', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks });
@@ -745,7 +821,7 @@ test('Autoplay: a node appearing without a generation is not read; one with a ge
 test('Autoplay: replies that render after the content script starts (load-time hydration) are not auto-read', async (t) => {
   // Autoplay already on, label remembered; the conversation fetches and renders
   // after the script is running — no generation, so nothing is read.
-  const app = await loadPlayer({ storage: PREFS_ON });
+  const app = await loadTimed({ storage: PREFS_ON });
   t.after(app.close);
   const clicks = [];
   await tick(300);
@@ -756,7 +832,7 @@ test('Autoplay: replies that render after the content script starts (load-time h
 });
 
 test('Autoplay: a slow chat switch with a late mount is not auto-read', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks });
@@ -771,7 +847,7 @@ test('Autoplay: a slow chat switch with a late mount is not auto-read', async (t
 });
 
 test('Autoplay: a branch switch (sibling reply, no generation) is not auto-read', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks });
@@ -783,7 +859,7 @@ test('Autoplay: a branch switch (sibling reply, no generation) is not auto-read'
 });
 
 test('Autoplay: the first reply of a brand-new chat (/ → /c/<id> mid-stream) is read', async (t) => {
-  const app = await loadPlayer({ url: 'https://chatgpt.com/', storage: PREFS_ON });
+  const app = await loadTimed({ url: 'https://chatgpt.com/', storage: PREFS_ON });
   t.after(app.close);
   const clicks = [];
   await tick(200);
@@ -806,7 +882,7 @@ test('Autoplay: the first reply of a brand-new chat (/ → /c/<id> mid-stream) i
 });
 
 test('Autoplay: a new reply is not read while still generating; read once it ends', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks });
@@ -823,7 +899,7 @@ test('Autoplay: a new reply is not read while still generating; read once it end
 });
 
 test('Autoplay: after generation ends, a reply whose text is still changing is not read until it settles', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks });
@@ -844,7 +920,7 @@ test('Autoplay: after generation ends, a reply whose text is still changing is n
 });
 
 test('Autoplay: a new reply arriving while a clip is in progress is queued, played on ended, not interrupting', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks });
@@ -862,7 +938,7 @@ test('Autoplay: a new reply arriving while a clip is in progress is queued, play
 });
 
 test('Autoplay: a queued reply is dropped when the user closes the player', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks });
@@ -888,7 +964,7 @@ test('Autoplay: a queued reply is dropped when the user closes the player', asyn
 });
 
 test('Autoplay: a loading clip (no audio bound yet) blocks the auto-start', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks });
@@ -900,7 +976,7 @@ test('Autoplay: a loading clip (no audio bound yet) blocks the auto-start', asyn
 });
 
 test('Autoplay: an auto-start click that starts nothing recovers after the timeout', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks });
@@ -914,7 +990,8 @@ test('Autoplay: an auto-start click that starts nothing recovers after the timeo
     app.warnings.some((w) => w.includes('did not start')),
     'it warns the reply did not start',
   );
-  assert.equal(app.window.localStorage.getItem('chatgpt-read-aloud-controls:readaloud'), null, 'the stale label is forgotten');
+  // One miss can be a slow page: the label is kept (RT-114; two in a row forget it, see below)
+  assert.notEqual(app.window.localStorage.getItem('chatgpt-read-aloud-controls:readaloud'), null, 'the label is kept after one miss');
   // Recovered: the user's own next clip is treated as their action (focuses play),
   // not as a stuck auto-advance.
   const c = app.window.document.querySelector('[data-message-id="a"] button[aria-label="Read aloud"]');
@@ -928,7 +1005,7 @@ test('Autoplay: an auto-start click that starts nothing recovers after the timeo
 });
 
 test('Autoplay: the menu path ("More actions") opens and reads a new reply', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { menu: true, clicks });
@@ -939,7 +1016,7 @@ test('Autoplay: the menu path ("More actions") opens and reads a new reply', asy
 });
 
 test('Autoplay: a stuck menu-path click (item never appears) is closed by the recovery', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const doc = app.window.document;
@@ -984,7 +1061,7 @@ test('Autoplay: a stuck menu-path click (item never appears) is closed by the re
 });
 
 test('Autoplay: the menu path keeps composer focus even when the menu returns focus after the item click', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const doc = app.window.document;
@@ -1002,7 +1079,7 @@ test('Autoplay: the menu path keeps composer focus even when the menu returns fo
   const more = doc.createElement('button');
   more.setAttribute('aria-label', 'More actions');
   more.addEventListener('click', () => {
-    setTimeout(() => {
+    app.window.setTimeout(() => { // (the page's own timer, so it runs on the page's clock)
       const panel = doc.createElement('div');
       panel.setAttribute('role', 'menu');
       const item = doc.createElement('div');
@@ -1031,7 +1108,7 @@ test('Autoplay: the menu path keeps composer focus even when the menu returns fo
 });
 
 test('Autoplay: enabling it in another tab starts the watch (storage event)', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks });
@@ -1058,8 +1135,9 @@ test('Autoplay: the Web Locks guard lets only one tab auto-read a new reply', as
   const makeLocks = () => ({
     request: (name, _opts, cb) => Promise.resolve().then(() => cb(held.has(name) ? null : (held.add(name), { name }))),
   });
-  const first = await loadPlayer({ storage: PREFS_ON, locks: makeLocks() });
-  const second = await loadPlayer({ storage: PREFS_ON, locks: makeLocks() });
+  const clock = virtualClock(); // one clock for both tabs
+  const first = await loadTimed({ storage: PREFS_ON, locks: makeLocks(), clock });
+  const second = await loadTimed({ storage: PREFS_ON, locks: makeLocks(), clock });
   t.after(first.close);
   t.after(second.close);
   const c1 = [];
@@ -1072,7 +1150,7 @@ test('Autoplay: the Web Locks guard lets only one tab auto-read a new reply', as
 });
 
 test('stored label: persisted only while Autoplay is on, removed when off', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const KEY = 'chatgpt-read-aloud-controls:readaloud';
   const a = addReplyWithId(app, 'a', {});
@@ -1086,7 +1164,7 @@ test('stored label: persisted only while Autoplay is on, removed when off', asyn
 });
 
 test('stored label: a stray labelled button clicked before the request is never stored', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const KEY = 'chatgpt-read-aloud-controls:readaloud';
   const a = addReplyWithId(app, 'a', {});
@@ -1105,7 +1183,7 @@ test('stored label: a stray labelled button clicked before the request is never 
 });
 
 test('stored label: an over-long label is not stored', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const KEY = 'chatgpt-read-aloud-controls:readaloud';
   const a = addReplyWithId(app, 'a', { label: 'x'.repeat(200) });
@@ -1116,7 +1194,7 @@ test('stored label: an over-long label is not stored', async (t) => {
 });
 
 test('stored label: a Copy click inside the same message before the request never overwrites it', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const KEY = 'chatgpt-read-aloud-controls:readaloud';
   const a = addReplyWithId(app, 'a', {});
@@ -1132,7 +1210,7 @@ test('stored label: a Copy click inside the same message before the request neve
 });
 
 test('Autoplay: a generation that ends without a new readable reply reads nothing', async (t) => {
-  const app = await loadPlayer({ storage: PREFS_ON });
+  const app = await loadTimed({ storage: PREFS_ON });
   t.after(app.close);
   const clicks = [];
   await tick(300);
@@ -1147,7 +1225,7 @@ test('Autoplay: a generation that ends without a new readable reply reads nothin
 });
 
 test('Autoplay: a new reply with no Read aloud button reads nothing (not an older reply)', async (t) => {
-  const app = await loadPlayer({ storage: PREFS_ON });
+  const app = await loadTimed({ storage: PREFS_ON });
   t.after(app.close);
   const clicks = [];
   await tick(300);
@@ -1160,7 +1238,7 @@ test('Autoplay: a new reply with no Read aloud button reads nothing (not an olde
 });
 
 test('Autoplay: the first reply of a new project/GPT chat is read (/g/… → /g/…/c/<id>)', async (t) => {
-  const app = await loadPlayer({ url: 'https://chatgpt.com/g/g-p-abc/project', storage: PREFS_ON });
+  const app = await loadTimed({ url: 'https://chatgpt.com/g/g-p-abc/project', storage: PREFS_ON });
   t.after(app.close);
   const clicks = [];
   await tick(300);
@@ -1173,7 +1251,7 @@ test('Autoplay: the first reply of a new project/GPT chat is read (/g/… → /g
 });
 
 test('Autoplay: switching to another chat mid-stream does not read it', async (t) => {
-  const app = await loadPlayer({ url: 'https://chatgpt.com/', storage: PREFS_ON });
+  const app = await loadTimed({ url: 'https://chatgpt.com/', storage: PREFS_ON });
   t.after(app.close);
   const clicks = [];
   const doc = app.window.document;
@@ -1201,7 +1279,7 @@ test('Autoplay: switching to another chat mid-stream does not read it', async (t
 });
 
 test('Autoplay: a reply the user stopped (ChatGPT Stop) is not auto-read', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks });
@@ -1221,7 +1299,7 @@ test('Autoplay: a reply the user stopped (ChatGPT Stop) is not auto-read', async
 test('Autoplay: a reply the user stopped via the new-layout Stop button is not auto-read', async (t) => {
   // Pressing ChatGPT's new composer Stop (plain aria-label "Stop", no
   // data-testid) must still mark the generation user-stopped.
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks, idAttr: 'data-dil-message-id' });
@@ -1239,7 +1317,7 @@ test('Autoplay: a reply the user stopped via the new-layout Stop button is not a
 });
 
 test('Autoplay: stopping a reply then regenerating reads the new reply (only the stopped one is skipped)', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks });
@@ -1253,7 +1331,7 @@ test('Autoplay: stopping a reply then regenerating reads the new reply (only the
 });
 
 test('Autoplay: a reply that finishes within the user-click window is read once the window passes', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks });
@@ -1267,7 +1345,7 @@ test('Autoplay: a reply that finishes within the user-click window is read once 
 });
 
 test('Autoplay: keeps page order — [r1, r2] with r3 generated mid-r1 reads r2 then r3', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const r1 = addReplyWithId(app, 'r1', { clicks });
@@ -1288,7 +1366,7 @@ test('Autoplay: keeps page order — [r1, r2] with r3 generated mid-r1 reads r2 
 });
 
 test('Autoplay: the queue reads the new reply when the page-order chain cannot advance', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks });
@@ -1306,7 +1384,7 @@ test('Autoplay: the queue reads the new reply when the page-order chain cannot a
 });
 
 test('Autoplay: typing in the composer does not delay reading a finished reply', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks });
@@ -1324,7 +1402,7 @@ test('Autoplay: typing in the composer does not delay reading a finished reply',
 });
 
 test('Autoplay: a new-reply start does not scroll the page and keeps composer focus', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks });
@@ -1345,7 +1423,7 @@ test('Autoplay: a new-reply start does not scroll the page and keeps composer fo
 });
 
 test('Autoplay: an unrelated prefs change in another tab mid-generation does not drop the reply', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const a = addReplyWithId(app, 'a', { clicks });
@@ -1368,7 +1446,7 @@ test('Autoplay: an unrelated prefs change in another tab mid-generation does not
 });
 
 test('Autoplay: the timeout recovery does not close a menu the user opened (direct path)', async (t) => {
-  const app = await loadPlayer();
+  const app = await loadTimed();
   t.after(app.close);
   const clicks = [];
   const doc = app.window.document;
