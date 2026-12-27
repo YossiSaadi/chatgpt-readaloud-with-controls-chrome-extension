@@ -208,6 +208,7 @@ uses the store's extension ID. Keep the versions in
 Runs in the page's MAIN world at `document_start` and patches `window.fetch`. When ChatGPT requests `/backend-api/synthesize` (its read-aloud audio), the interceptor:
 
 - Streams the real `audio/aac` response into a hidden `<audio>` element (MediaSource) as it arrives, and keeps the full clip as a Blob for replay and download
+- A very long clip (over about 10 MB, some 14 minutes or more) is more than the browser's MediaSource buffer holds: the element is then given a window of audio around the playhead, played audio is freed as playback moves on, and a seek outside the window is filled from the kept clip at the exact time — so the timeline, the duration and Follow along stay exact at any length
 - Waits for the real audio download to finish before handing ChatGPT's own code a ~0.2s silent clip, so native playback cleanup cannot cut off that download
 - Notifies the content script via `window.postMessage` (request started / completed / failed)
 - Keeps recent clips per message, up to 48 MB in total (least recently used go first). ChatGPT replays a message from memory without a new request — and the copy it keeps is the silent clip — so when ChatGPT starts playback right after a click in a message we hold, with no request sent, the interceptor replays the real clip. Detection is by behavior, not button labels, so it works in every UI language
@@ -375,6 +376,7 @@ That line holds only fixed words and numbers — the stage, the HTTP status, the
 - <kbd>←</kbd> / <kbd>→</kbd> skip 10 seconds while focus is inside the player.
 - After an extension update, an already open tab now says "Reload this page to use shortcuts" instead of the shortcuts silently doing nothing.
 - README: a troubleshooting section for audio that freezes or cuts out, and what to include in a report.
+- Very long replies (about 14 minutes or more) play properly: the position no longer jumps and Follow along no longer turns off when the browser's audio buffer fills up, seeking back to an earlier part no longer hangs, and replaying a long reply keeps an exact timeline too.
 
 ### v1.9.0 (Latest)
 

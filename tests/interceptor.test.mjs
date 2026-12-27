@@ -458,53 +458,138 @@ test('a click on neither a button nor a menu item disarms replay', async () => {
   assert.equal(app.messages.length, 0);
 });
 
-// Count whole ADTS frames in a buffer (mirrors the interceptor's wholeFrames),
-// so the fake SourceBuffer's `buffered` can grow the way a real one does.
-function countFrames(bytes) {
-  let at = 0, n = 0;
+// The byte length of each whole ADTS frame in a buffer, and the number each
+// frame carries in its payload (see numberedFrames; -1 when it carries none).
+function framesIn(bytes) {
+  const out = [];
+  let at = 0;
   while (at + 7 <= bytes.length && bytes[at] === 0xff && (bytes[at + 1] & 0xf6) === 0xf0) {
     const length = ((bytes[at + 3] & 0x03) << 11) | (bytes[at + 4] << 3) | (bytes[at + 5] >> 5);
     if (length < 7 || at + length > bytes.length) break;
-    at += length; n++;
+    out.push({ length, id: length >= 10 ? (bytes[at + 7] << 16) | (bytes[at + 8] << 8) | bytes[at + 9] : -1 });
+    at += length;
   }
-  return n;
+  return out;
 }
 
-// A fake MediaSource that records what is appended and exposes a `buffered`
-// range reflecting the whole frames parsed so far (Chrome's real one was
-// exercised in the real-browser lane, scripts/browser-lane.mjs). `bufferedEnd`
-// lets a test force the SourceBuffer's buffered end out of step with the
-// appended frames, to exercise the live analysis's timeline canary.
-function fakeMediaSource({ failAppend = false, sampleRate = 24000, bufferedEnd } = {}) {
+// A fake MediaSource that records what is appended and models the parts of
+// Chrome's SourceBuffer the interceptor relies on (measured in real Chrome,
+// see the real-browser lane and PR 4's notes):
+// - "sequence" mode: each whole frame lands one frame after the last, or at
+//   `timestampOffset` once that is set; `buffered` reflects the frames held.
+// - `quotaBytes`: before an append that would not fit, frames behind the
+//   playhead are evicted from the front, only as many as needed; if that is
+//   not enough the append throws QuotaExceededError and changes nothing.
+// - remove(), abort(), and appends or removes reopening an ended stream.
+// - `updating` turns false one task before "updateend" is delivered, as the
+//   spec says; `betweenUpdates` runs in that gap (a network chunk arriving
+//   there starts the next append before the previous updateend is heard).
+// `playhead` returns the element's current time. `bufferedEnd` lets a test
+// force the buffered end out of step with the appended frames, to exercise
+// the timeline canary.
+function fakeMediaSource({ failAppend = false, sampleRate = 24000, bufferedEnd, quotaBytes = Infinity, playhead = () => 0, betweenUpdates } = {}) {
   const sources = [];
   const frameSeconds = 1024 / sampleRate;
   class FakeSourceBuffer {
-    constructor() { this.updating = false; this.appended = []; this.frames = 0; this.listeners = {}; }
+    constructor(source) {
+      this.source = source; this.updating = false; this.appended = []; this.frames = 0; this.listeners = {};
+      this.slots = new Map(); // frame position on the timeline → { length, id }
+      this.next = 0; // position the next appended frame lands at
+      this.removed = []; this.offsets = []; this.quotaErrors = 0; this.aborts = 0;
+    }
     addEventListener(type, listener) { (this.listeners[type] ??= []).push(listener); }
+    positions() { return [...this.slots.keys()].sort((x, y) => x - y); }
+    // Frames that do not sit at their own time (numbered frames only)
+    misplaced() { return this.positions().filter((at) => this.slots.get(at).id !== at); }
     get buffered() {
-      const end = bufferedEnd ? bufferedEnd(this.frames, frameSeconds) : this.frames * frameSeconds;
-      return { length: this.frames > 0 ? 1 : 0, end: () => end };
+      const runs = [];
+      for (const at of this.positions()) {
+        if (runs.length && runs.at(-1)[1] === at) runs.at(-1)[1] = at + 1;
+        else runs.push([at, at + 1]);
+      }
+      const times = runs.map(([from, to]) => [from * frameSeconds, to * frameSeconds]);
+      if (bufferedEnd && times.length) times.at(-1)[1] = bufferedEnd(this.frames, frameSeconds);
+      return { length: times.length, start: (i) => times[i][0], end: (i) => times[i][1] };
+    }
+    get timestampOffset() { return this.next * frameSeconds; }
+    set timestampOffset(seconds) {
+      if (this.updating) throw new Error('InvalidStateError: timestampOffset while updating');
+      this.source.reopen();
+      this.next = Math.round(seconds / frameSeconds);
+      this.offsets.push(seconds);
+    }
+    abort() {
+      if (this.source.readyState !== 'open') throw new Error('InvalidStateError: abort while not open');
+      this.aborts++;
+    }
+    // `apply` is the change itself: `buffered` shows it only once it is parsed
+    finishUpdate(apply) {
+      const done = () => (this.listeners.updateend ?? []).forEach((f) => f());
+      setTimeout(() => {
+        apply();
+        this.updating = false;
+        if (!betweenUpdates) return done();
+        betweenUpdates(this);
+        setTimeout(done, 0);
+      }, 0);
     }
     appendBuffer(bytes) {
       if (failAppend) throw new Error('decode');
       // The real SourceBuffer throws if appended while still updating; the
       // interceptor's pump() must respect `updating` and never do this.
       if (this.updating) throw new Error('InvalidStateError: appendBuffer while updating');
+      let held = 0;
+      for (const frame of this.slots.values()) held += frame.length;
+      const needed = held + bytes.length - quotaBytes;
+      if (needed > 0) {
+        const head = Math.floor(playhead() / frameSeconds);
+        const evict = [];
+        let freed = 0;
+        for (const at of this.positions()) {
+          if (at >= head || freed >= needed) break;
+          evict.push(at);
+          freed += this.slots.get(at).length;
+        }
+        if (freed < needed) {
+          this.quotaErrors++;
+          throw Object.assign(new Error('The SourceBuffer is full, and cannot free space to append additional buffers.'), { name: 'QuotaExceededError' });
+        }
+        evict.forEach((at) => this.slots.delete(at));
+      }
+      this.source.reopen();
       this.updating = true;
-      this.appended.push([...bytes]);
-      this.frames += countFrames(bytes);
-      setTimeout(() => { this.updating = false; (this.listeners.updateend ?? []).forEach((f) => f()); }, 0);
+      this.appended.push(bytes.slice());
+      const parsed = framesIn(bytes);
+      this.finishUpdate(() => {
+        for (const frame of parsed) {
+          this.slots.set(this.next++, frame);
+          this.frames++;
+        }
+      });
+    }
+    remove(from, to) {
+      if (this.updating) throw new Error('InvalidStateError: remove while updating');
+      this.source.reopen();
+      this.updating = true;
+      this.removed.push([from, to]);
+      this.finishUpdate(() => {
+        for (const at of this.positions()) {
+          if (at * frameSeconds >= from - 1e-9 && at * frameSeconds < to) this.slots.delete(at);
+        }
+      });
     }
   }
   class FakeMediaSource {
     static isTypeSupported(type) { return type === 'audio/aac'; }
     constructor() {
-      this.readyState = 'closed'; this.ended = false; this.listeners = {}; sources.push(this);
+      this.readyState = 'closed'; this.ended = false; this.endings = 0; this.duration = NaN; this.listeners = {}; sources.push(this);
       setTimeout(() => { this.readyState = 'open'; (this.listeners.sourceopen ?? []).forEach((f) => f()); }, 0);
     }
     addEventListener(type, listener) { (this.listeners[type] ??= []).push(listener); }
-    addSourceBuffer() { this.buffer = new FakeSourceBuffer(); return this.buffer; }
-    endOfStream() { this.ended = true; this.readyState = 'ended'; }
+    addSourceBuffer() { this.buffer = new FakeSourceBuffer(this); return this.buffer; }
+    endOfStream() { this.ended = true; this.endings++; this.readyState = 'ended'; }
+    // An append, a remove or a new timestampOffset reopens an ended stream
+    reopen() { if (this.readyState === 'ended') { this.readyState = 'open'; this.ended = false; } }
   }
   return { MediaSource: FakeMediaSource, sources };
 }
@@ -927,8 +1012,8 @@ test('a media error after the player closed (src emptied) is not a failover', as
 });
 
 test('a cached clip larger than one MediaSource piece is replayed in whole-frame pieces', async () => {
-  // ~1.12 MB of ADTS frames, above REPLAY_PIECE_BYTES (1 MB)
-  const frames = adts(...Array(140).fill(8000));
+  // 80 kB of ADTS frames, above STREAM_PIECE_BYTES (64 KB)
+  const frames = adts(...Array(10).fill(8000));
   const all = join(...frames);
   const mse = fakeMediaSource();
   const app = loadInterceptor(async () => streamedResponse([all], 0), mse);
@@ -941,12 +1026,12 @@ test('a cached clip larger than one MediaSource piece is replayed in whole-frame
   await settle();
 
   const replay = mse.sources[1].buffer; // the replay gets its own MediaSource
-  // 140 frames * 8000 B = 1.12 MB; the 1 MB cap splits on a whole-frame boundary
-  // (131 frames = 1,048,000 B <= 1 MB, then the last 9 frames)
+  // 10 frames * 8000 B; a piece is cut on a whole-frame boundary
+  // (8 frames = 64,000 B <= 64 KB, then the last 2 frames)
   assert.deepEqual(
     replay.appended.map((piece) => piece.length),
-    [131 * 8000, 9 * 8000],
-    'split into whole-frame pieces, each within the 1 MB quota',
+    [8 * 8000, 2 * 8000],
+    'split into whole-frame pieces, none over 64 KB',
   );
   assert.equal(
     join(...replay.appended.map((piece) => Uint8Array.from(piece))).length,
@@ -1097,31 +1182,6 @@ test('RT-90: a late stream error after the player cleared the src does not resur
   (mse.sources.at(-1).buffer.listeners.error ?? []).forEach((f) => f()); // a late source-buffer error
   assert.equal(audio.src, '', 'no full-clip URL set on the element being torn down');
   assert.equal(app.titlesAtPlay.length, playedBefore, 'did not start playing again');
-});
-
-test('RT-89: a replay larger than 10 MB plays from a Blob and flags an approximate timeline', async () => {
-  const MB = 1024 * 1024;
-  const big = clipOfSize(10 * MB + 1); // just over the MediaSource-replay cap (opens with one whole frame)
-  const mse = fakeMediaSource();
-  // A real decoder is wired in, so PAUSES *would* be posted — the point is that
-  // an approximate clip suppresses it (not that there is simply no decoder).
-  const app = loadInterceptor(async () => new Response(big, { headers: { 'content-type': 'audio/aac' } }), {
-    MediaSource: mse.MediaSource,
-    OfflineAudioContext: fakeDecoder(speechWithPause()),
-  });
-  await app.window.fetch(synthesizeUrl('m1')); // first play streams via MediaSource
-  await settle();
-  assert.equal(mse.sources.length, 1, 'the first play used MediaSource');
-  assert.ok(types(app.messages).includes('PAUSES'), 'the decoder does post pauses for a normal clip');
-  app.messages.length = 0;
-  app.clickInMessage('m1');
-  await app.chatGPTPlays(); // replay the big clip
-  await settle();
-  assert.equal(mse.sources.length, 1, 'no second MediaSource: the big replay used a Blob');
-  const completed = app.messages.find((m) => m.type === 'SYNTHESIZE_REQUEST_COMPLETED');
-  assert.equal(completed.approximateTimeline, true);
-  assert.ok(!types(app.messages).includes('PAUSES'), 'but no pauses for the approximate replay');
-  assert.match(app.elements.at(-1).src, /^blob:/);
 });
 
 test('RT-68: a decode failure warns once, not once per clip', async () => {
@@ -2096,4 +2156,478 @@ test('RT-109: no failure makes the extension send the request again, then or lat
       assert.equal(networkCalls, 1, `${name}: exactly ChatGPT's one request went out`);
     }
   }
+});
+
+// ---- Very long clips (RT-101, RT-89) ----
+//
+// Chrome's SourceBuffer holds a bounded amount of audio (measured: about
+// 10.5 MB of ChatGPT-like AAC, 14 minutes). These tests use small frames and a
+// small quota at realistic times: 6000 frames (256 s) fit, the clip is 20000
+// frames (853 s).
+
+const FRAME_SECONDS = 1024 / 24000;
+// Whole ADTS frames that each carry their own number, so a test can tell
+// which frame sits where on the fake SourceBuffer's timeline
+function numberedFrames(count, size = 20) {
+  return adts(...Array(count).fill(size)).map((frame, i) => {
+    frame.set([(i >> 16) & 0xff, (i >> 8) & 0xff, i & 0xff], 7);
+    return frame;
+  });
+}
+const chunksOf = (frames, perChunk) => {
+  const chunks = [];
+  for (let at = 0; at < frames.length; at += perChunk) chunks.push(join(...frames.slice(at, at + perChunk)));
+  return chunks;
+};
+const frameAt = (seconds) => Math.floor(seconds / FRAME_SECONDS);
+// The frame numbers the fake SourceBuffer holds, as [first, last + 1] runs
+const heldRuns = (buffer) => {
+  const runs = [];
+  for (const at of buffer.positions()) {
+    if (runs.length && runs.at(-1)[1] === at) runs.at(-1)[1] = at + 1;
+    else runs.push([at, at + 1]);
+  }
+  return runs;
+};
+// Move the playhead the way playback or a seek does
+const playTo = async (audio, seconds, event = 'timeupdate') => {
+  audio.currentTime = seconds;
+  audio.dispatch(event);
+  for (let i = 0; i < 4; i++) await settle(); // (a refill is a dozen appends, one per turn)
+};
+
+// A long clip whose download outruns playback. Timers the interceptor sets
+// never run (manualTimers), so nothing here may depend on one: a hidden tab
+// with the screen off throttles them.
+async function longClip({ total = 20000, quotaFrames = 6000, perChunk = 500, respond, ...options } = {}) {
+  const frames = numberedFrames(total);
+  let app;
+  const mse = fakeMediaSource({ quotaBytes: quotaFrames * 20, playhead: () => app?.lastElement()?.currentTime ?? 0, ...options });
+  const chunks = chunksOf(frames, perChunk);
+  app = loadInterceptor(async () => (respond ? respond(chunks, () => app, () => mse) : streamedResponse(chunks, 0)), {
+    MediaSource: mse.MediaSource,
+    manualTimers: true,
+  });
+  return { app, mse, frames, all: join(...frames) };
+}
+
+test('RT-101: a full SourceBuffer is not a stream failure: the rest stays queued and the clip keeps its exact timeline', async () => {
+  const { app, mse, all } = await longClip();
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+
+  const audio = app.elements[0];
+  const source = mse.sources[0];
+  const buffer = source.buffer;
+  assert.equal(buffer.quotaErrors, 1, 'the full buffer was hit once, not hammered');
+  assert.deepEqual(app.warnings.filter((w) => /streaming playback failed/.test(w)), [], 'not treated as a failure');
+  assert.notEqual(audio.src, audio.dataset.downloadUrl, 'still playing the stream, not the approximate Blob');
+  assert.equal(audio.dataset.approximate, undefined);
+  assert.deepEqual(heldRuns(buffer), [[0, 6000]], 'what fits is buffered from the start');
+  // The whole clip is known: duration is exact although only a part is buffered
+  assert.ok(Math.abs(source.duration - 20000 * FRAME_SECONDS) < 1e-6, `duration ${source.duration}`);
+  assert.ok(!source.ended, 'not ended: the last frame is not buffered yet');
+  assert.equal(audio.dataset.streaming, undefined, 'the download is complete');
+  assert.match(audio.dataset.downloadUrl, /^blob:/);
+  assert.equal((await app.blobs.at(-1).arrayBuffer()).byteLength, all.length, 'the full clip is kept for Download and replay');
+  const completed = app.messages.find((m) => m.type === 'SYNTHESIZE_REQUEST_COMPLETED');
+  assert.ok(completed && completed.approximateTimeline === undefined);
+
+  // Nothing is freed until playback is well past the margin kept for rewinds
+  await playTo(audio, 30);
+  assert.deepEqual(buffer.removed, [], 'audio just behind the playhead is kept');
+  assert.equal(buffer.quotaErrors, 1, 'and no append is retried while there is no room');
+
+  // Playback moves on: the oldest played audio is freed, only as much as the
+  // next queued piece needs, and never the minute behind the playhead
+  await playTo(audio, 100);
+  assert.equal(buffer.removed.length, 1);
+  assert.deepEqual(heldRuns(buffer), [[500, 6500]], 'one piece out, one piece in');
+  await playTo(audio, 300);
+  const [[from, to]] = heldRuns(buffer);
+  assert.ok(from * FRAME_SECONDS <= 240 && from * FRAME_SECONDS > 240 - 22, `a minute behind the playhead is kept, and little more once the buffer is full: ${from}`);
+  assert.ok(to - from <= 6000 && to - from > 5500, 'the buffer stays as full as it gets');
+  assert.deepEqual(buffer.misplaced(), [], 'every frame sits at its own time');
+  assert.equal(buffer.quotaErrors, 1);
+  assert.deepEqual(app.warnings, []);
+});
+
+test('RT-101: an append that starts before the last one\'s updateend is heard does not upset the timeline check', async () => {
+  // Chrome clears `updating` before it delivers updateend, so with a fast
+  // download the next append is already under way when updateend arrives:
+  // the frames counted then run ahead of the buffered end.
+  const clock = { now: 0 };
+  const codecs = fakeAudioCodecs(clock);
+  const frames = numberedFrames(20000);
+  const chunks = chunksOf(frames, 500);
+  let controller;
+  let sent = 0;
+  const body = new ReadableStream({ start(c) { controller = c; c.enqueue(chunks[sent++]); } });
+  let app;
+  const mse = fakeMediaSource({
+    quotaBytes: 6000 * 20,
+    playhead: () => app?.lastElement()?.currentTime ?? 0,
+    // the next network chunk lands exactly in the gap
+    betweenUpdates: () => {
+      if (sent < chunks.length) controller.enqueue(chunks[sent++]);
+      else if (sent++ === chunks.length) controller.close();
+    },
+  });
+  app = loadInterceptor(async () => new Response(body, { headers: { 'content-type': 'audio/aac' } }), {
+    MediaSource: mse.MediaSource,
+    AudioDecoder: codecs.AudioDecoder,
+    EncodedAudioChunk: codecs.EncodedAudioChunk,
+    clock,
+    manualTimers: true,
+  });
+  const done = app.window.fetch(synthesizeUrl('m1'));
+  // (a full buffer stops the appends that drive this download: play on)
+  const feed = async () => {
+    for (let turns = 0; sent <= chunks.length; turns++) {
+      assert.ok(turns < 200, 'the download stopped being fed');
+      const audio = app.lastElement();
+      if (audio) await playTo(audio, audio.currentTime + 30);
+      else await settle();
+    }
+  };
+  await Promise.all([done, feed()]);
+  await settle();
+  const buffer = mse.sources[0].buffer;
+  assert.ok(buffer.frames > 6000 && buffer.positions().length <= 6000, 'the buffer filled up and was fed on');
+  assert.deepEqual(app.warnings, [], 'neither a stream failure nor a tripped canary');
+  assert.notEqual(app.elements[0].src, app.elements[0].dataset.downloadUrl);
+  assert.deepEqual(buffer.misplaced(), []);
+  assert.ok(partialsOf(app).length > 0, 'the live analysis kept posting');
+});
+
+test('RT-101: seeking back into freed audio puts it back at its exact time', async () => {
+  const { app, mse } = await longClip();
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  const audio = app.elements[0];
+  const buffer = mse.sources[0].buffer;
+  await playTo(audio, 200);
+  assert.ok(heldRuns(buffer)[0][0] > frameAt(100), 'the start of the clip was freed');
+
+  await playTo(audio, 10, 'seeking');
+  assert.deepEqual(buffer.removed.at(-1), [0, Infinity], 'the far-away run is dropped');
+  assert.equal(buffer.offsets.at(-1), 0, 'placed by timestampOffset');
+  assert.deepEqual(heldRuns(buffer), [[0, 6000]], 'buffered again, as far as fits');
+  assert.deepEqual(buffer.misplaced(), [], 'every frame sits at its own time');
+
+  // Mid-clip: the new run starts a minute before the target, so rewinds
+  // right after a seek need nothing
+  await playTo(audio, 400, 'seeking');
+  const anchor = frameAt(400 - 60);
+  assert.ok(Math.abs(buffer.offsets.at(-1) - anchor * FRAME_SECONDS) < 1e-9, 'placed by timestampOffset');
+  assert.deepEqual(heldRuns(buffer), [[anchor, 13500]], 'as many whole pieces as fit');
+  assert.deepEqual(buffer.misplaced(), [], 'every frame sits at its own time');
+  const appends = buffer.appended.length;
+  const removes = buffer.removed.length;
+  for (const to of [390, 380, 370, 345]) await playTo(audio, to, 'seeking');
+  assert.equal(buffer.appended.length, appends, 'rewinds inside the margin are already buffered');
+  assert.equal(buffer.removed.length, removes);
+  assert.deepEqual(app.warnings, []);
+});
+
+test('RT-101: going back to the very start, or to the same spot twice, buffers it again each time', async () => {
+  const { app, mse } = await longClip();
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  const audio = app.elements[0];
+  const buffer = mse.sources[0].buffer;
+  // No seek yet: just play until the start has been freed, then Home
+  for (let at = 100; at <= 500; at += 100) await playTo(audio, at);
+  assert.ok(heldRuns(buffer)[0][0] > frameAt(300), 'the start was freed');
+  await playTo(audio, 0, 'seeking');
+  assert.deepEqual(heldRuns(buffer), [[0, 6000]]);
+
+  // To 400 s, play on until that is freed, and back to exactly 400 s
+  await playTo(audio, 400, 'seeking');
+  for (let at = 500; at <= 800; at += 100) await playTo(audio, at);
+  assert.ok(heldRuns(buffer)[0][0] > frameAt(400));
+  await playTo(audio, 400, 'seeking');
+  assert.equal(heldRuns(buffer)[0][0], frameAt(340));
+  assert.deepEqual(buffer.misplaced(), []);
+  assert.deepEqual(app.warnings, []);
+});
+
+test('RT-101: seeking ahead of the buffer, playing to the end, and seeking back after the end', async () => {
+  const { app, mse } = await longClip();
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  const audio = app.elements[0];
+  const source = mse.sources[0];
+  const buffer = source.buffer;
+  const duration = 20000 * FRAME_SECONDS;
+
+  // Ahead of everything buffered, but downloaded: starts a new run there
+  await playTo(audio, 700, 'seeking');
+  assert.deepEqual(heldRuns(buffer), [[frameAt(700 - 60), 20000]], 'buffered from a minute before the target to the last frame');
+  assert.deepEqual(buffer.misplaced(), []);
+  assert.ok(source.ended, 'the last frame is in: the stream ends, so "ended" can fire');
+  assert.equal(source.endings, 1);
+  assert.ok(Math.abs(source.duration - duration) < 1e-6);
+
+  // After the end: back to the start, which is long gone
+  await playTo(audio, duration, 'timeupdate');
+  await playTo(audio, 0, 'seeking');
+  assert.deepEqual(heldRuns(buffer), [[0, 6000]]);
+  assert.deepEqual(buffer.misplaced(), []);
+  assert.ok(!source.ended, 'reopened: its last frame is not buffered');
+  assert.ok(Math.abs(source.duration - duration) < 1e-6, 'the duration stays');
+
+  // And to the end again
+  await playTo(audio, duration - 5, 'seeking');
+  assert.ok(source.ended);
+  assert.equal(source.endings, 2);
+  assert.deepEqual(buffer.misplaced(), []);
+  assert.deepEqual(app.warnings, []);
+});
+
+test('RT-101: audio Chrome evicted by itself (a download as fast as playback) is put back on a seek', async () => {
+  // Playback keeps pace with the download, so Chrome frees played audio by
+  // itself and never reports a full buffer
+  const paced = (chunks, app, mse) => {
+    let i = 0;
+    return new Response(new ReadableStream({
+      async pull(controller) {
+        await new Promise((r) => setTimeout(r, 0));
+        // The next chunk arrives once the last one is buffered, and the
+        // playhead follows 1000 frames (43 s) behind the buffered end
+        const buffer = mse().sources[0]?.buffer;
+        if (buffer && i > 0) await waitFor(() => buffer.positions().at(-1) === i * 500 - 1);
+        const audio = app().lastElement();
+        if (audio) audio.currentTime = Math.max(0, i * 500 - 1000) * FRAME_SECONDS;
+        if (i < chunks.length) controller.enqueue(chunks[i++]);
+        else controller.close();
+      },
+    }), { headers: { 'content-type': 'audio/aac' } });
+  };
+  const { app, mse } = await longClip({ respond: paced });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  const audio = app.elements[0];
+  const source = mse.sources[0];
+  const buffer = source.buffer;
+  assert.equal(buffer.quotaErrors, 0);
+  const [[from, to]] = heldRuns(buffer);
+  assert.equal(to, 20000);
+  assert.ok(from >= 14000 && from < 14050, `only the last part is still buffered, but as much of it as fits: ${from}`);
+  assert.ok(source.ended);
+
+  await playTo(audio, 500, 'seeking');
+  assert.deepEqual(heldRuns(buffer)[0][0], frameAt(500 - 60), 'buffered again around the target: Chrome was not left to eat the margin');
+  assert.equal(heldRuns(buffer).length, 1);
+  assert.equal(buffer.quotaErrors, 0);
+  assert.deepEqual(buffer.misplaced(), []);
+  assert.ok(Math.abs(source.duration - 20000 * FRAME_SECONDS) < 1e-6 || Number.isNaN(source.duration), 'the duration is not shortened');
+  assert.deepEqual(app.warnings, []);
+});
+
+test('RT-101: a download that breaks with pieces still queued plays everything that arrived (RT-96)', async () => {
+  let started;
+  const { app, mse } = await longClip({
+    respond: (chunks, app) => brokenResponse(chunks.slice(0, 30), { before: () => started(app()) }),
+  });
+  started = (theApp) => streamingStarted(theApp)();
+  await assert.rejects(app.window.fetch(synthesizeUrl('m1')));
+  await settle();
+  const audio = app.elements[0];
+  const source = mse.sources[0];
+  const buffer = source.buffer;
+  assert.equal(app.messages.at(-1).type, 'SYNTHESIZE_REQUEST_FAILED');
+  assert.equal(app.messages.at(-1).buffered, true);
+  assert.deepEqual(heldRuns(buffer), [[0, 6000]], '15000 frames arrived, 6000 fit');
+
+  for (let at = 100; at <= 15000 * FRAME_SECONDS; at += 50) await playTo(audio, at);
+  assert.equal(heldRuns(buffer).length, 1);
+  assert.equal(heldRuns(buffer)[0][1], 15000, 'the queued pieces went in as playback advanced');
+  assert.deepEqual(buffer.misplaced(), []);
+  assert.ok(!source.ended, 'never ended, so "ended" cannot fire for a clip that was cut short');
+  assert.ok(Number.isNaN(source.duration), 'and no final duration is claimed');
+  assert.equal(audio.dataset.streaming, 'true');
+  assert.equal(audio.dataset.downloadUrl, undefined);
+  assert.deepEqual(app.warnings.filter((w) => /streaming playback failed/.test(w)), []);
+});
+
+test('RT-101: a seek ahead of the download waits for it, then plays from there', async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const gated = (chunks) => {
+    let i = 0;
+    return new Response(new ReadableStream({
+      async pull(controller) {
+        await new Promise((r) => setTimeout(r, 0));
+        if (i === 20) await gate; // half the clip, then a wait
+        if (i < chunks.length) controller.enqueue(chunks[i++]);
+        else controller.close();
+      },
+    }), { headers: { 'content-type': 'audio/aac' } });
+  };
+  const { app, mse } = await longClip({ respond: gated });
+  const done = app.window.fetch(synthesizeUrl('m1'));
+  await waitFor(() => mse.sources[0]?.buffer?.quotaErrors === 1);
+  await settle();
+  const audio = app.elements[0];
+  const buffer = mse.sources[0].buffer;
+  // 10000 frames have arrived (427 s); the listener jumps to 600 s
+  await playTo(audio, 600, 'seeking');
+  assert.deepEqual(heldRuns(buffer), [[0, 6000]], 'nothing is thrown away for audio that has not arrived');
+  release();
+  await done;
+  await settle();
+  const from = frameAt(600 - 60);
+  assert.deepEqual(heldRuns(buffer), [[from, 18500]], 'once it arrives, it is buffered around the target');
+  assert.deepEqual(buffer.misplaced(), []);
+  assert.ok(!mse.sources[0].ended, 'the last frame is not buffered yet');
+  assert.deepEqual(app.warnings, []);
+});
+
+test('RT-101: Close, or a newer read-aloud, stops feeding a long clip', async () => {
+  const { app, mse } = await longClip();
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  const audio = app.elements[0];
+  const buffer = mse.sources[0].buffer;
+  const appends = buffer.appended.length;
+  app.cancel(audio.dataset.requestId);
+  await playTo(audio, 100);
+  await playTo(audio, 10, 'seeking');
+  assert.equal(buffer.appended.length, appends);
+  assert.deepEqual(buffer.removed, []);
+
+  // A newer read-aloud replaces a long clip that is still being fed
+  const second = await longClip();
+  await second.app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  const first = second.app.elements[0];
+  const firstBuffer = second.mse.sources[0].buffer;
+  const fed = firstBuffer.appended.length;
+  await second.app.window.fetch(synthesizeUrl('m2'));
+  await settle();
+  assert.equal(first.isConnected, false);
+  await playTo(first, 100);
+  await playTo(first, 10, 'seeking');
+  assert.equal(firstBuffer.appended.length, fed);
+  assert.deepEqual(firstBuffer.removed, []);
+});
+
+test('RT-101: a chat switch keeps a long clip playing and fed', async () => {
+  const { app, mse } = await longClip({
+    respond: (chunks) => streamedResponse(chunks, 0),
+  });
+  app.window.location.pathname = '/c/one';
+  const node = app.addMessageNode('m1');
+  const caller = new AbortController();
+  const chatGPT = app.window.fetch(synthesizeUrl('m1'), { signal: caller.signal });
+  await waitFor(() => types(app.messages).includes('SYNTHESIZE_REQUEST_STREAMING'));
+  app.window.location.pathname = '/c/two';
+  node.isConnected = false;
+  caller.abort();
+  await assert.rejects(chatGPT, (e) => e.name === 'AbortError');
+  await waitFor(() => types(app.messages).includes('SYNTHESIZE_REQUEST_COMPLETED'));
+  await settle();
+  const audio = app.elements[0];
+  const buffer = mse.sources[0].buffer;
+  assert.deepEqual(heldRuns(buffer), [[0, 6000]]);
+  await playTo(audio, 100);
+  assert.deepEqual(heldRuns(buffer), [[500, 6500]], 'still fed after the switch');
+});
+
+test('RT-101: a piece that cannot fit even in an empty SourceBuffer still fails over to the full clip', async () => {
+  const { app, mse } = await longClip({ total: 2000, quotaFrames: 100 });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  const audio = app.elements[0];
+  assert.equal(mse.sources[0].buffer.quotaErrors, 1);
+  assert.equal(app.warnings.filter((w) => /streaming playback failed \(QuotaExceededError/.test(w)).length, 1);
+  assert.equal(audio.src, audio.dataset.downloadUrl, 'switched to the full clip');
+  assert.equal(audio.dataset.approximate, 'true');
+});
+
+test('RT-101: when frames do not land where they are expected, a full SourceBuffer fails over as before', async () => {
+  // Exact re-appending needs every frame to be 1024 samples long. If the
+  // buffered end says otherwise, nothing is ever placed by time.
+  const { app, mse } = await longClip({ bufferedEnd: (frames, fs) => frames * fs * 2 });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  const audio = app.elements[0];
+  const buffer = mse.sources[0].buffer;
+  assert.equal(app.warnings.filter((w) => /streaming playback failed \(QuotaExceededError/.test(w)).length, 1);
+  assert.equal(audio.src, audio.dataset.downloadUrl, 'switched to the full clip');
+  assert.deepEqual(buffer.removed, []);
+  assert.deepEqual(buffer.offsets, []);
+});
+
+test('RT-101: a trailing partial frame is kept in the saved clip but never fed to MediaSource', async () => {
+  const frames = numberedFrames(6);
+  const tail = frames[5].slice(0, 12); // the download ends mid-frame
+  const all = join(...frames.slice(0, 5), tail);
+  const mse = fakeMediaSource();
+  const app = loadInterceptor(async () => streamedResponse([all.slice(0, 50), all.slice(50)], 0), mse);
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.deepEqual(mse.sources[0].buffer.appended.flatMap((bytes) => framesIn(bytes).map((f) => f.id)), [0, 1, 2, 3, 4]);
+  assert.equal(mse.sources[0].buffer.appended.reduce((n, bytes) => n + bytes.length, 0), 100, 'whole frames only');
+  assert.ok(mse.sources[0].ended);
+  assert.deepEqual([...new Uint8Array(await app.blobs.at(-1).arrayBuffer())], [...all], 'the saved clip is byte-identical');
+});
+
+test('RT-101: the saved clip is byte-identical when the stream stops being ADTS partway', async () => {
+  const head = join(...numberedFrames(40));
+  const junk = new Uint8Array(70 * 1024).fill(7); // more than MAX_UNFRAMED_BYTES without a frame
+  const more = join(...numberedFrames(10));
+  const all = join(head, junk, more);
+  const pieces = [all.slice(0, 500), all.slice(500, 30000), all.slice(30000, 60000), all.slice(60000)];
+  const mse = fakeMediaSource();
+  const app = loadInterceptor(async () => streamedResponse(pieces, 0), mse);
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  const saved = new Uint8Array(await app.blobs.at(-1).arrayBuffer());
+  assert.equal(saved.length, all.length);
+  assert.ok(saved.every((byte, i) => byte === all[i]), 'byte-identical');
+  assert.equal(app.elements[0].src, app.elements[0].dataset.downloadUrl, 'the full clip plays instead');
+});
+
+test('RT-89: a replay larger than 10 MB goes through MediaSource too, with an exact timeline', async () => {
+  const MB = 1024 * 1024;
+  const frames = numberedFrames(1400, 8000); // 11.2 MB, 59.7 s
+  const all = join(...frames);
+  let app;
+  const mse = fakeMediaSource({ quotaBytes: 10 * MB, playhead: () => app?.lastElement()?.currentTime ?? 0 });
+  app = loadInterceptor(async () => new Response(all, { headers: { 'content-type': 'audio/aac' } }), {
+    MediaSource: mse.MediaSource,
+    OfflineAudioContext: fakeDecoder(speechWithPause()),
+  });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  app.messages.length = 0;
+  app.clickInMessage('m1');
+  await app.chatGPTPlays(); // replay the big clip
+  await waitFor(() => types(app.messages).includes('PAUSES'));
+  await settle();
+
+  assert.equal(mse.sources.length, 2, 'the replay has its own MediaSource');
+  const audio = app.elements.at(-1);
+  const source = mse.sources[1];
+  const buffer = source.buffer;
+  const completed = app.messages.find((m) => m.type === 'SYNTHESIZE_REQUEST_COMPLETED');
+  assert.equal(completed.approximateTimeline, undefined, 'the timeline is exact');
+  await waitFor(() => buffer.quotaErrors === 1); // fed until it is full
+  await settle();
+  assert.equal(audio.dataset.approximate, undefined);
+  assert.notEqual(audio.src, audio.dataset.downloadUrl);
+  assert.deepEqual(app.warnings, []);
+  assert.equal(buffer.quotaErrors, 1);
+  assert.ok(buffer.appended.every((piece) => piece.length <= 64 * 1024), 'fed in small pieces, so one fits as soon as a little is freed');
+  assert.equal(heldRuns(buffer).length, 1);
+  assert.equal(heldRuns(buffer)[0][0], 0);
+  assert.ok(Math.abs(source.duration - 1400 * FRAME_SECONDS) < 1e-6, 'the full duration is known');
+  // Playing on feeds the rest; the stream ends on the last frame
+  for (let at = 20; at < 60; at += 5) await playTo(audio, at);
+  await waitFor(() => source.ended);
+  assert.equal(heldRuns(buffer).at(-1)[1], 1400);
+  assert.deepEqual(buffer.misplaced(), []);
+  assert.ok(source.ended);
 });
