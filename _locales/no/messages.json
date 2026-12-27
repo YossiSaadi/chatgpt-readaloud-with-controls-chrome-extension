@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "Dette klippet kunne ikke spilles av. Last inn siden på nytt for å høre det igjen.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "Prøv igjen",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "Hurtigtaster",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "Ikke angitt",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "Endre hurtigtaster",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "Last inn siden på nytt for å bruke hurtigtaster",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "Du kan endre hurtigtaster i nettleserens innstillinger for utvidelser.",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "Hopp 10 sekunder når spilleren har fokus",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "Kunne ikke laste inn lyden.",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "Lyden sluttet å komme.",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "Du er frakoblet.",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT begrenser forespørsler akkurat nå. Vent litt.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "Resten av lyden ble ikke lastet inn.",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

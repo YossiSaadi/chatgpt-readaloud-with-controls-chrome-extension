@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "ఈ క్లిప్‌ను ప్లే చేయడం సాధ్యపడలేదు. మళ్లీ వినడానికి పేజీని రీలోడ్ చేయండి.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "మళ్లీ ప్రయత్నించండి",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "షార్ట్‌కట్‌లు",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "సెట్ చేయలేదు",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "షార్ట్‌కట్‌లను మార్చండి",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "షార్ట్‌కట్‌లను ఉపయోగించడానికి ఈ పేజీని రీలోడ్ చేయండి",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "మీ బ్రౌజర్ ఎక్స్‌టెన్షన్ సెట్టింగ్‌లలో షార్ట్‌కట్‌లను మార్చవచ్చు.",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "ప్లేయర్‌పై ఫోకస్ ఉన్నప్పుడు 10 సెకన్లు స్కిప్ చేయండి",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "ఆడియోను లోడ్ చేయడం సాధ్యపడలేదు.",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "ఆడియో రావడం ఆగిపోయింది.",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "మీరు ఆఫ్‌లైన్‌లో ఉన్నారు.",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT ప్రస్తుతం అభ్యర్థనలను పరిమితం చేస్తోంది. కొద్దిసేపు వేచి ఉండండి.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "మిగిలిన ఆడియో లోడ్ కాలేదు.",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

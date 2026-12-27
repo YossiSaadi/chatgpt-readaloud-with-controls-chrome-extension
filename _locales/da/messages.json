@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "Dette klip kunne ikke afspilles. Genindlæs siden for at høre det igen.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "Prøv igen",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "Genveje",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "Ikke angivet",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "Skift genveje",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "Genindlæs siden for at bruge genveje",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "Du kan ændre genveje i browserens indstillinger for udvidelser.",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "Spring 10 sekunder, når afspilleren har fokus",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "Lyden kunne ikke indlæses.",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "Lyden holdt op med at komme.",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "Du er offline.",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT begrænser anmodninger lige nu. Vent et øjeblik.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "Resten af lyden blev ikke indlæst.",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

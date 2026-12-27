@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "Bu klip oynatılamadı. Tekrar dinlemek için sayfayı yeniden yükleyin.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "Yeniden dene",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "Kısayollar",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "Atanmadı",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "Kısayolları değiştir",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "Kısayolları kullanmak için bu sayfayı yeniden yükleyin",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "Kısayolları tarayıcınızın uzantı ayarlarından değiştirebilirsiniz.",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "Oynatıcı odaktayken 10 saniye atla",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "Ses yüklenemedi.",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "Ses gelmeyi bıraktı.",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "Çevrimdışısınız.",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT şu anda istekleri sınırlıyor. Biraz bekleyin.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "Sesin geri kalanı yüklenemedi.",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

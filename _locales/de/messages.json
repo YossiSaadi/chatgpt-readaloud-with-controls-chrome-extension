@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "Dieser Clip konnte nicht abgespielt werden. Lade die Seite neu, um ihn erneut anzuhören.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "Erneut versuchen",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "Tastenkürzel",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "Nicht festgelegt",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "Tastenkürzel ändern",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "Lade diese Seite neu, um Tastenkürzel zu verwenden",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "Du kannst die Tastenkürzel in den Erweiterungseinstellungen deines Browsers ändern.",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "10 Sekunden springen, wenn der Player fokussiert ist",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "Audio konnte nicht geladen werden.",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "Es kommt kein Audio mehr an.",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "Du bist offline.",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT begrenzt gerade die Anfragen. Warte einen Moment.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "Der Rest des Audios wurde nicht geladen.",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

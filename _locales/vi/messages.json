@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "Không thể phát đoạn âm thanh này. Hãy tải lại trang để nghe lại.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "Thử lại",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "Phím tắt",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "Chưa đặt",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "Đổi phím tắt",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "Tải lại trang này để dùng phím tắt",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "Bạn có thể đổi phím tắt trong phần cài đặt tiện ích của trình duyệt.",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "Tua 10 giây khi trình phát đang được chọn",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "Không thể tải âm thanh.",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "Âm thanh đã ngừng truyền về.",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "Bạn đang ngoại tuyến.",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT hiện đang giới hạn yêu cầu. Vui lòng đợi một lát.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "Phần âm thanh còn lại chưa tải được.",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "Този откъс не можа да се възпроизведе. Презаредете страницата, за да го чуете отново.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "Опитайте отново",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "Клавишни комбинации",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "Не е зададена",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "Промяна на клавишните комбинации",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "Презаредете страницата, за да използвате клавишните комбинации",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "Можете да промените клавишните комбинации в настройките за разширения на браузъра.",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "Превъртане с 10 секунди, докато фокусът е върху плейъра",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "Аудиото не можа да се зареди.",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "Аудиото спря да пристига.",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "Нямате връзка с интернет.",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "ChatGPT ограничава заявките в момента. Изчакайте малко.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "Останалата част от аудиото не се зареди.",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }

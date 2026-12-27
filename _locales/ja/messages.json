@@ -224,5 +224,53 @@
   "pClipUnplayable": {
     "message": "このクリップを再生できませんでした。もう一度聞くにはページを再読み込みしてください。",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
+  },
+  "pTryAgain": {
+    "message": "再試行",
+    "description": "Player UI. English: Try again"
+  },
+  "pShortcuts": {
+    "message": "ショートカット",
+    "description": "Player UI. English: Shortcuts"
+  },
+  "pShortcutNone": {
+    "message": "未設定",
+    "description": "Player UI. English: Not set"
+  },
+  "pChangeShortcuts": {
+    "message": "ショートカットを変更",
+    "description": "Player UI. English: Change shortcuts"
+  },
+  "pReloadForShortcuts": {
+    "message": "ショートカットを使うには、このページを再読み込みしてください",
+    "description": "Player UI. English: Reload this page to use shortcuts"
+  },
+  "pShortcutsWhere": {
+    "message": "ショートカットは、ブラウザの拡張機能の設定で変更できます。",
+    "description": "Player UI. English: You can change shortcuts in your browser's extension settings."
+  },
+  "pArrowKeys": {
+    "message": "プレーヤーにフォーカスがあるときに10秒スキップ",
+    "description": "Player UI. English: Skip 10 seconds while the player is focused"
+  },
+  "pLoadErrorShort": {
+    "message": "音声を読み込めませんでした。",
+    "description": "Player UI. English: Couldn't load the audio."
+  },
+  "pStalledShort": {
+    "message": "音声が届かなくなりました。",
+    "description": "Player UI. English: The audio stopped arriving."
+  },
+  "pOfflineShort": {
+    "message": "オフラインです。",
+    "description": "Player UI. English: You're offline."
+  },
+  "pRateLimitedShort": {
+    "message": "現在 ChatGPT がリクエストを制限しています。しばらくお待ちください。",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment."
+  },
+  "pCutShortShort": {
+    "message": "音声の残りを読み込めませんでした。",
+    "description": "Player UI. English: The rest of the audio didn't load."
   }
 }
