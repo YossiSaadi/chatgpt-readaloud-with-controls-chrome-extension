@@ -8,8 +8,10 @@
 // interceptor posts against the authoritative whole-clip PAUSES and the known
 // silences.
 //
-// Local only (NOT run in CI; needs Google Chrome). It never touches chatgpt.com
-// and only ever stops the Chrome process it launched (by PID).
+// Needs Google Chrome (CHROME_PATH, or the usual macOS location). Run locally
+// and in CI's `playback` job. It never touches chatgpt.com and only ever stops
+// the Chrome process it launched (by PID). Playback itself is checked by
+// scripts/playback-lane.mjs.
 //
 //   pnpm build && node scripts/browser-lane.mjs
 //
@@ -190,6 +192,8 @@ async function runFixture(fixture) {
     CHROME,
     [
       '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+      // No sound, and no sound card needed (a CI runner has none)
+      '--mute-audio', '--disable-audio-output',
       '--autoplay-policy=no-user-gesture-required', `--user-data-dir=${userDataDir}`,
       `http://127.0.0.1:${port}/`,
     ],
@@ -254,10 +258,14 @@ function assess({ name, rate, framesIn, pace, out }) {
   // completion over ~the whole clip (the interceptor's own numbers).
   if (stopReason !== 'download complete') problems.push(`analysis stopped early: ${stopReason}`);
   if (!stats) problems.push('no live-analysis stats line captured');
-  // `coverage` = last posted `to` ÷ duration; it lags the true analysed extent
-  // by up to the ~0.5 s post interval, so a clean `download complete` stop is
-  // the real "frames conserved" signal and this is a loose sanity floor.
-  if (stats && stats.coverage < 0.9) problems.push(`coverage ${stats.coverage} < 0.9 (frames lost)`);
+  // Coverage = last posted `to` ÷ duration, over everything posted. (The stats
+  // line's own figure is a snapshot taken with the final PAUSES, which on a very
+  // fast download arrives before the analysis has drained its last frames.) It
+  // lags the true analysed extent by up to the ~0.5 s post interval, so this is
+  // a loose floor beside the clean `download complete` stop above.
+  const lastTo = partials.reduce((max, p) => Math.max(max, p.to ?? 0), 0);
+  const coverage = stats?.durationSeconds ? lastTo / stats.durationSeconds : null;
+  if (stats && !(coverage >= 0.9)) problems.push(`coverage ${coverage} < 0.9 (frames lost)`);
   if (stats && stats.recallOnEnds !== 1) problems.push(`recall on pause ends ${stats.recallOnEnds} != 1`);
   if (stats && stats.precisionOnEnds !== 1) problems.push(`precision on pause ends ${stats.precisionOnEnds} != 1`);
   // Paced run: several partials must be posted before the clip finishes.
@@ -300,7 +308,7 @@ function assess({ name, rate, framesIn, pace, out }) {
     primingOffsetMs: +(medianOffset * 1000).toFixed(1),
     expectedPrimingMs: +expectedPrimingMs.toFixed(1),
     stopReason,
-    coverage: stats?.coverage ?? null,
+    coverage,
     recallOnEnds: stats?.recallOnEnds ?? null,
     precisionOnEnds: stats?.precisionOnEnds ?? null,
     realtimeRatio: stats?.realtimeRatio ?? null,

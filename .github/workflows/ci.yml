@@ -30,3 +30,28 @@ jobs:
       # _locales must be exactly what the generator writes (no hand edits, no
       # string past the store's limits, nothing it no longer writes)
       - run: rm -rf _locales && python3 -I scripts/gen_locales.py . && git status --porcelain _locales && test -z "$(git status --porcelain _locales)"
+
+  # The built extension in real Google Chrome, against a local stand-in for
+  # ChatGPT's read-aloud request: nothing leaves the runner, and no secrets.
+  # Its own job, so it runs beside `check` instead of after it.
+  playback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      # The runner image ships Google Chrome (the branded build, which has the
+      # AAC decoder ChatGPT's audio needs; plain Chromium does not). Both lanes
+      # check for AAC themselves and fail, rather than pass without testing.
+      - run: google-chrome --version
+      # Playback: start, end, a dropped or stalled download, 429, Try again,
+      # replay, Close, blocked autoplay, skips, a hidden tab
+      - run: pnpm lane:playback
+      # The while-streaming pause analysis against a real AAC decode
+      - run: CHROME_PATH="$(command -v google-chrome)" pnpm lane
