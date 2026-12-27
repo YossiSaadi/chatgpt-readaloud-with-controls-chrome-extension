@@ -12,6 +12,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/interceptor.ts', im
 function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder, EncodedAudioChunk, clock = { now: 0 }, online = true, version, manualTimers = false } = {}) {
   const messages = [];
   const elements = [];
+  let lastElement = null; // the newest element, even once it is removed
   const blobs = [];
   class TestURL extends URL {
     static createObjectURL(blob) {
@@ -52,7 +53,7 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder
       };
       return element;
     },
-    body: { appendChild: (element) => { elements.push(element); element.isConnected = true; } },
+    body: { appendChild: (element) => { elements.push(element); lastElement = element; element.isConnected = true; } },
     addEventListener: (type, listener) => clickListeners.push(listener),
   };
   const clickListeners = [];
@@ -120,7 +121,7 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder
     messageNodes.push(node);
     return node;
   };
-  return { window, messages, blobs, elements, clickInMessage, clickMenuItem, clickElsewhere, chatGPTPlays, clock, cancel, titlesAtPlay, warnings, addMessageNode, navigator, runTimers };
+  return { window, messages, blobs, elements, lastElement: () => lastElement, clickInMessage, clickMenuItem, clickElsewhere, chatGPTPlays, clock, cancel, titlesAtPlay, warnings, addMessageNode, navigator, runTimers };
 }
 
 // The smallest thing that counts as audio: one whole ADTS frame (a 200 with
@@ -1876,6 +1877,35 @@ test('RT-99: audio that is not AAC needs only to be non-empty', async () => {
   const response = await app.window.fetch(synthesizeUrl('m1'));
   assert.equal(response.status, 200);
   assert.equal(settled(app).at(-1).type, 'SYNTHESIZE_REQUEST_COMPLETED');
+});
+
+test('RT-99: AAC behind an ID3 tag, or in an MP4 container, is a clip, not an empty response', async () => {
+  // Neither streams (no ADTS frame at the start), but the browser can play the
+  // whole file, so it must still reach the player once downloaded
+  const id3 = join(new Uint8Array([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 0, 0]), adts(300)[0]);
+  const mp4 = new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x4d, 0x34, 0x41, 0x20]);
+  for (const [name, bytes] of [['ID3', id3], ['MP4', mp4]]) {
+    for (const mse of [undefined, fakeMediaSource()]) {
+      const app = loadInterceptor(async () => new Response(bytes, { headers: { 'content-type': 'audio/aac' } }), mse);
+      const response = await app.window.fetch(synthesizeUrl('m1'));
+      await settle();
+      assert.equal(response.status, 200, name);
+      assert.equal(settled(app).at(-1).type, 'SYNTHESIZE_REQUEST_COMPLETED', name);
+      assert.equal(app.elements.length, 1, `${name}: the player has a clip`);
+    }
+  }
+});
+
+test('RT-99: a media error on an element already dropped does not claim a clip is playing instead', async () => {
+  // Chrome reports an error on the removed element once its URL is revoked
+  const app = loadInterceptor(async () => new Response(new Uint8Array(0), { headers: { 'content-type': 'audio/aac' } }), fakeMediaSource());
+  await app.window.fetch(synthesizeUrl('m1')).catch(() => {});
+  const dropped = app.lastElement();
+  assert.equal(dropped.isConnected, false);
+  dropped.error = { code: 4 };
+  dropped.dispatch('error');
+  assert.equal(outcomeLines(app).length, 1);
+  assert.ok(!app.warnings.some((w) => /playing the downloaded clip instead/.test(w)), app.warnings.join('|'));
 });
 
 test('RT-99: a clip whose playback fails for good is evicted, so the next click says to reload instead of replaying it', async () => {

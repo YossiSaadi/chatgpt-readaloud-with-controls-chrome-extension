@@ -420,6 +420,8 @@ function startStream(
     // After a broken download there is no full clip to switch to: the player
     // shows the error (RT-96)
     if (cutShort) return;
+    // Closed, replaced or dropped: nothing plays instead
+    if (!ours()) return;
     warn(`streaming playback failed (${reason}); playing the downloaded clip instead`);
     // Already downloaded: switch now (otherwise finish() will)
     if (fullClip && ours()) playFullClip(fullClip);
@@ -1064,9 +1066,11 @@ function startPauseAnalysis(requestId: string): PauseAnalysis | null {
   };
 }
 
-// Whether a downloaded clip (as its network chunks) holds any audio at all: some bytes, and for AAC at
-// least one whole ADTS frame at its start (where the stream must begin, see
-// MAX_UNFRAMED_BYTES). Other audio types are only checked for being non-empty.
+// Whether a downloaded clip (as its network chunks) holds any audio at all:
+// some bytes, and for AAC at least one whole ADTS frame at its start (where the
+// stream must begin, see MAX_UNFRAMED_BYTES). AAC behind an ID3 tag or in an
+// MP4 container can't be streamed, but plays as a whole file, so it counts.
+// Other audio types are only checked for being non-empty.
 function holdsAudio(chunks: Uint8Array[], contentType: string): boolean {
   const size = chunks.reduce((total, chunk) => total + chunk.length, 0);
   if (size === 0) return false;
@@ -1078,7 +1082,8 @@ function holdsAudio(chunks: Uint8Array[], contentType: string): boolean {
     start.set(chunk.subarray(0, start.length - at), at);
     at += chunk.length;
   }
-  return wholeFrames(start).frames > 0;
+  const text = (from: number, to: number): string => String.fromCharCode(...start.subarray(from, to));
+  return wholeFrames(start).frames > 0 || text(0, 3) === 'ID3' || text(4, 8) === 'ftyp';
 }
 
 // The download failed or was cancelled: stop a stream that's still playing
