@@ -1656,9 +1656,6 @@ class ChatGPTReadAloudController {
           this.cancelRetry(); // pressing Read aloud again cannot bring this clip back
           this.autoAdvancing = false; // an Autoplay chain can't continue past this (RT-76)
           this.resetToInitialState();
-          // (a request still loading was replaced by this click: the interceptor
-          // will not play it, so it no longer counts as a clip on its way, RT-112)
-          this.pendingRequestId = null;
           this.showPlayerDisabled();
           this.handleAudioError(
             t('pReplayUnavailable', 'This clip is no longer in memory. Reload the page to hear it again.'),

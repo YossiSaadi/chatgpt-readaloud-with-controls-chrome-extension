@@ -4596,24 +4596,35 @@ test('back-to-reading shortcut: with Follow along off it does nothing', async (t
 });
 
 test('back-to-reading tip: rotates in with its keys only when there is a sentence to return to', async (t) => {
+  // On the test's clock (RT-107). This test used to rotate on real 20 ms
+  // timers and pass only when enough rotations fitted into the 100 ms before
+  // the opened player takes focus (the tips hold still while focus is inside
+  // it), so it failed on a busy machine. Focus is now moved out, as it is for
+  // someone reading the tips, and the rotations are counted.
   const setup = async (followable) => {
-    const app = await loadPlayer({ storage: { 'chatgpt-read-aloud-controls:coach': '1' } });
+    const app = await loadTimed({ storage: { 'chatgpt-read-aloud-controls:coach': '1' } });
     t.after(app.close);
     app.window.chrome.runtime.sendMessage = async () => ({ 'back-to-reading': 'Alt+Shift+H' });
-    // Rotate fast instead of every 6 s
+    let rotations = 0;
     const setIntervalReal = app.window.setInterval.bind(app.window);
-    app.window.setInterval = (fn, ms) => setIntervalReal(fn, ms === 6000 ? 20 : ms);
+    app.window.setInterval = (fn, ms) => setIntervalReal(ms === 6000 ? () => (rotations++, fn()) : fn, ms);
     if (followable) await follow(app, scrollable(app, '<p>Tea began in ancient China. It spread west much later.</p>'), IN_BAND);
     else await app.loadClip();
-    const seen = new Set();
-    for (let i = 0; i < 90; i++) {
-      seen.add(app.$('.tip').textContent);
-      await tick(20);
+    await tick(200); // the opened player has taken focus by now
+    app.window.document.activeElement?.blur();
+    assert.ok(!app.$('#custom-chatgpt-audio-player').matches(':focus-within'), 'focus is outside the player');
+    const seen = [];
+    const before = rotations;
+    for (let i = 0; i < 8; i++) {
+      await tick(6000);
+      seen.push(app.$('.tip').textContent);
     }
+    assert.equal(rotations - before, 8, 'eight rotations, one every 6 s');
+    assert.ok(seen.includes('⏮︎⏯︎⏭︎Media keys work too'), 'the tips went round');
     return seen;
   };
-  assert.ok((await setup(true)).has('AltShiftHBack to reading'), 'tip shown with Follow along available');
-  assert.ok(!(await setup(false)).has('AltShiftHBack to reading'), 'not advertised when it would do nothing');
+  assert.ok((await setup(true)).includes('AltShiftHBack to reading'), 'tip shown with Follow along available');
+  assert.ok(!(await setup(false)).includes('AltShiftHBack to reading'), 'not advertised when it would do nothing');
 });
 
 test('manifest: every shortcut has a localized name, and at most four suggest a key (Chrome’s limit)', () => {
@@ -5765,4 +5776,665 @@ test('1.9.0 shortcuts are kept: the four commands keep their names, default keys
   assert.equal(audio.currentTime, 60, 'slider Shift+Right (no sentence map: 10 s)');
   app.key(app.$('.play-pause-button'), 'Escape');
   assert.ok(app.player().classList.contains('hidden'), 'Escape closes the player');
+});
+
+// ---- Autoplay and replay integrity (RT-103, 104, 112, 113, 114) ----
+//
+// On a clock the test drives (loadTimed): every wait below is exact.
+
+const LABEL_KEY = 'chatgpt-read-aloud-controls:readaloud';
+const isHidden = (app) => app.player().classList.contains('hidden');
+
+// One lock manager for several tabs, with the part of Web Locks the player
+// uses: shared and exclusive modes, granted only when free. It refuses a
+// request that would queue: the player must never be left waiting in line
+// for a lock (a frozen tab could then be handed it and never give it back).
+function sharedLocks() {
+  const held = [];
+  let requests = 0;
+  let answers = Promise.resolve(); // slow(): the manager's answers wait for the returned function
+  const slow = () => {
+    let go;
+    answers = new Promise((resolve) => (go = resolve));
+    return go;
+  };
+  const forTab = (tab) => ({
+    request: (name, options, callback) => {
+      requests++;
+      assert.equal(options.ifAvailable, true, 'the lock is only ever asked for with ifAvailable');
+      const mode = options.mode ?? 'exclusive';
+      return answers.then(async () => {
+        const others = held.filter((lock) => lock.name === name);
+        const free = mode === 'shared' ? others.every((lock) => lock.mode === 'shared') : others.length === 0;
+        if (!free) return callback(null);
+        const lock = { name, mode, tab };
+        held.push(lock);
+        try {
+          return await callback(lock);
+        } finally {
+          if (held.includes(lock)) held.splice(held.indexOf(lock), 1);
+        }
+      });
+    },
+  });
+  return {
+    forTab,
+    holders: () => held.map((lock) => `${lock.tab}:${lock.mode}`),
+    requests: () => requests,
+    slow,
+    // The tab was closed or crashed: the browser releases what it held, and
+    // the tab says nothing
+    dropTab: (tab) => { for (const lock of held.filter((l) => l.tab === tab)) held.splice(held.indexOf(lock), 1); },
+  };
+}
+
+// BroadcastChannel for several tabs: a message reaches every other channel of
+// that name, never the sender
+function channelHub() {
+  const open = [];
+  const posted = [];
+  class FakeBroadcastChannel {
+    constructor(name) { this.name = name; this.listeners = []; open.push(this); }
+    addEventListener(type, listener) { if (type === 'message') this.listeners.push(listener); }
+    postMessage(data) {
+      posted.push({ name: this.name, data });
+      for (const other of open) {
+        if (other !== this && other.name === this.name) queueMicrotask(() => other.listeners.forEach((listener) => listener({ data })));
+      }
+    }
+    close() {}
+  }
+  return { BroadcastChannel: FakeBroadcastChannel, posted };
+}
+
+// Autoplay on, the label known (reply `a` was read and its clip ended), and a
+// clip that no page button explains now playing: nothing follows it in page
+// order, so only the queue can continue from it
+async function playingWithoutSource(app, clicks) {
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  const audio = await app.loadClip('ra-2', undefined, { fromClick: false });
+  await tick(300); // (the page is looked at for ChatGPT's Stop control at most every 250 ms)
+  return { a, audio };
+}
+
+// The user starts reply `id` with Autoplay on; the click then ages past the
+// "own click" window
+async function userListens(app, clicks, id = 'a', requestId = 'ra-1') {
+  const reply = addReplyWithId(app, id, { clicks });
+  reply.trigger.click();
+  const audio = await app.loadClip(requestId);
+  if (app.$('.continuous-button').getAttribute('aria-pressed') !== 'true') app.$('.continuous-button').click();
+  await tick(1600);
+  return { reply, audio };
+}
+
+test('RT-103: a new reply that finishes in the second between a clip ending and the player closing is read, not lost', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const { audio } = await playingWithoutSource(app, clicks);
+  await generateReply(app, 'b', { clicks }); // it finishes generating...
+  await tick(500);
+  await end(app, audio); // ...half a second before the clip ends
+  await tick(600); // the thread has settled: the reply is found while the ended clip is still up
+  assert.deepEqual(clicks, ['read:a'], 'queued behind the ended clip');
+  assert.ok(!isHidden(app));
+  await tick(500); // the moment the player would have closed
+  assert.deepEqual(clicks, ['read:a', 'read:b'], 'read instead of dropped');
+  assert.ok(!isHidden(app), 'the player stays for it');
+  // ...and if that click starts nothing, the player says so and closes as for any advance
+  await tick(ADVANCE_TIMEOUT + 100);
+  assert.match(app.$('.error-text').textContent, /Couldn't start the next reply/);
+});
+
+test('RT-103: a reply queued behind a clip that fails is read then, not after some later clip; a second failure starts nothing more', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const { audio } = await playingWithoutSource(app, clicks);
+  await generateReply(app, 'b', { clicks });
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a'], 'queued while the clip plays');
+  failWith(audio); // the clip fails
+  await tick(50);
+  assert.deepEqual(clicks, ['read:a', 'read:b'], 'the queued reply is read at the failure');
+
+  // It loads; meanwhile another reply arrives and is queued; then it fails too
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-3', { fromClick: false });
+  await generateReply(app, 'c', { clicks });
+  await tick(2600); // (past the moment set aside for the click that started b)
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-3', { reason: 'error' });
+  await tick(ADVANCE_TIMEOUT + 500);
+  assert.deepEqual(clicks, ['read:a', 'read:b'], 'one failed start does not lead to another click');
+  assert.ok(app.shown('.error-message'), 'the failure stays on show');
+  // ...and the reply that was dropped is not read after a later, unrelated clip
+  await end(app, await app.loadClip('ra-4', undefined, { fromClick: false }));
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a', 'read:b']);
+});
+
+test('RT-103: a clip that fails does not walk on through the page (only the queued new reply is read)', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const { audio } = await userListens(app, clicks, 'a');
+  addReplyWithId(app, 'next', { clicks }); // the next reply on the page
+  failWith(audio);
+  await tick(ADVANCE_TIMEOUT + 500);
+  assert.deepEqual(clicks, ['read:a'], 'nothing is started after a failure with nothing queued');
+});
+
+test('RT-103/112: a clip that stopped on a media error no longer counts as busy: the next new reply is read at once', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const { audio } = await playingWithoutSource(app, clicks);
+  failWith(audio);
+  await tick(50);
+  assert.ok(app.shown('.error-message'));
+  await generateReply(app, 'b', { clicks });
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a', 'read:b'], 'not queued behind the failed clip');
+});
+
+test('RT-112: "no longer in memory" over a request that was loading frees the busy state', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-2', { fromClick: false }); // loading...
+  await app.send('REPLAY_UNAVAILABLE', 'ra-3'); // ...then a click on a reply whose clip was dropped
+  await generateReply(app, 'b', { clicks });
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a', 'read:b'], 'the new reply is read, not queued for ever');
+});
+
+test("RT-103: the queue is cleared by ChatGPT's Stop and by turning Autoplay off, and by nothing automatic", async (t) => {
+  // Stop
+  let app = await loadTimed();
+  t.after(app.close);
+  let clicks = [];
+  await playingWithoutSource(app, clicks);
+  await generateReply(app, 'b', { clicks });
+  await tick(1300);
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-2', { aborted: true }); // ChatGPT's own Stop
+  assert.ok(isHidden(app));
+  await end(app, await app.loadClip('ra-3', undefined, { fromClick: false }));
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a'], 'dropped by Stop');
+  app.close();
+
+  // Autoplay off, then on again
+  app = await loadTimed();
+  t.after(app.close);
+  clicks = [];
+  const { audio } = await playingWithoutSource(app, clicks);
+  await generateReply(app, 'b', { clicks });
+  await tick(1300);
+  app.$('.continuous-button').click();
+  app.$('.continuous-button').click();
+  await end(app, audio);
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a'], 'dropped by Autoplay off');
+});
+
+test('RT-103/114: an auto-start that starts nothing passes the turn to a reply queued meanwhile, once; two misses in a row forget the label', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  const missed = () => app.warnings.filter((w) => w.includes('the reply did not start')).length;
+  await generateReply(app, 'b', { clicks }); // clicked, but ChatGPT asks for nothing
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a', 'read:b']);
+  await generateReply(app, 'c', { clicks }); // arrives while that click is still awaited
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a', 'read:b'], 'queued, not clicked over the pending start');
+  await tick(ADVANCE_TIMEOUT - 1600 + 100);
+  assert.equal(missed(), 1);
+  assert.deepEqual(clicks, ['read:a', 'read:b', 'read:c'], 'the queued reply gets its turn');
+  assert.notEqual(app.window.localStorage.getItem(LABEL_KEY), null, 'one miss keeps the label');
+  await tick(ADVANCE_TIMEOUT + 100);
+  assert.equal(missed(), 2);
+  assert.equal(app.window.localStorage.getItem(LABEL_KEY), null, 'two in a row forget it');
+  await generateReply(app, 'd', { clicks });
+  await tick(1300 + ADVANCE_TIMEOUT);
+  assert.deepEqual(clicks, ['read:a', 'read:b', 'read:c'], 'and nothing more is clicked');
+});
+
+test('RT-114: a start that works in between resets the count, so two separate misses keep the label', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  await generateReply(app, 'b', { clicks }); // a miss
+  await tick(1300 + ADVANCE_TIMEOUT + 100);
+  await generateReply(app, 'c', { clicks }); // this one starts
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a', 'read:b', 'read:c']);
+  await end(app, await app.loadClip('ra-2', undefined, { fromClick: false }));
+  await tick(1300);
+  await generateReply(app, 'd', { clicks }); // a miss again
+  await tick(1300 + ADVANCE_TIMEOUT + 100);
+  assert.equal(app.warnings.filter((w) => w.includes('the reply did not start')).length, 2);
+  assert.notEqual(app.window.localStorage.getItem(LABEL_KEY), null, 'not two in a row');
+  await generateReply(app, 'e', { clicks });
+  await tick(1300);
+  assert.ok(clicks.includes('read:e'), 'Autoplay still reads new replies');
+});
+
+test('RT-98/103: a reply queued behind a request that never answers is read when the wait is given up', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-2', { fromClick: false });
+  await generateReply(app, 'b', { clicks });
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a'], 'queued behind the request');
+  await tick(60_000);
+  assert.deepEqual(clicks, ['read:a', 'read:b']);
+});
+
+// A reply whose Read aloud is under "More actions", in a menu that opens
+// `delay` ms after the click (on the page's clock) and closes on Escape
+function addSlowMenuReply(app, id, clicks, delay) {
+  const doc = app.window.document;
+  const reply = addReplyWithId(app, id, { menu: true, clicks, withButton: false });
+  const more = doc.createElement('button');
+  more.setAttribute('aria-label', 'More actions');
+  more.addEventListener('click', () => {
+    clicks.push('more:' + id);
+    app.window.setTimeout(() => {
+      const panel = doc.createElement('div');
+      panel.setAttribute('role', 'menu');
+      panel.dataset.for = id;
+      const item = doc.createElement('div');
+      item.setAttribute('role', 'menuitem');
+      item.setAttribute('aria-label', 'Read aloud');
+      item.addEventListener('click', () => { clicks.push('read:' + id); panel.remove(); });
+      panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') panel.remove(); });
+      panel.append(item);
+      doc.body.append(panel);
+    }, delay);
+  });
+  reply.toolbar.append(more);
+  return reply;
+}
+
+test('RT-113: Close cancels an Autoplay menu click still in progress, and the menu it opened is closed', async (t) => {
+  for (const closeWith of ['close', 'escape', 'none']) {
+    const app = await loadTimed();
+    t.after(app.close);
+    const clicks = [];
+    const a = addReplyWithId(app, 'a', { menu: true, clicks });
+    a.trigger.click();
+    app.window.document.querySelector('[role="menuitem"]').click();
+    const audio = await app.loadClip('ra-1');
+    app.$('.continuous-button').click();
+    addSlowMenuReply(app, 'b', clicks, 300);
+    clicks.length = 0;
+    await end(app, audio); // the chain opens b's menu and waits for its item
+    assert.deepEqual(clicks, ['more:b']);
+    await tick(100);
+    if (closeWith === 'close') app.$('.close-button').click();
+    if (closeWith === 'escape') app.key(app.$('.play-pause-button'), 'Escape');
+    await tick(1500);
+    if (closeWith === 'none') {
+      assert.deepEqual(clicks, ['more:b', 'read:b'], 'left alone, the item is clicked');
+    } else {
+      assert.deepEqual(clicks, ['more:b'], `nothing starts after ${closeWith}`);
+      assert.equal(app.window.document.querySelector('[role="menu"]'), null, 'the menu is not left open');
+      assert.ok(isHidden(app));
+    }
+    app.close();
+  }
+});
+
+// ---- Two tabs (RT-104) ----
+
+async function twoTabs(t, { channel = true } = {}) {
+  const clock = virtualClock();
+  const locks = sharedLocks();
+  const hub = channelHub();
+  const options = (tab) => ({ storage: PREFS_ON, clock, locks: locks.forTab(tab), ...(channel ? { BroadcastChannel: hub.BroadcastChannel } : {}) });
+  const first = await loadTimed(options(1));
+  const second = await loadTimed(options(2));
+  t.after(first.close);
+  t.after(second.close);
+  return { first, second, locks, hub };
+}
+
+test('RT-104: a new reply in another tab waits while a clip the user started plays, and is read when it ends', async (t) => {
+  const { first, second, locks, hub } = await twoTabs(t);
+  const c1 = [];
+  const c2 = [];
+  const { audio } = await userListens(first, c1);
+  assert.deepEqual(locks.holders(), ['1:shared'], 'the playing tab says so');
+  await generateReply(second, 'b', { clicks: c2 });
+  await tick(1300);
+  assert.deepEqual(c2, [], 'it waits');
+  await tick(20_000);
+  assert.deepEqual(c2, [], 'for as long as the other tab plays');
+  await end(first, audio);
+  await tick(1000); // the first tab's player closes
+  await tick(50);
+  assert.deepEqual(c2, ['read:b'], 'read as soon as the other tab says it stopped');
+  assert.deepEqual(locks.holders(), ['2:exclusive']);
+  assert.deepEqual(hub.posted, [{ name: 'chatgpt-read-aloud-controls:tabs', data: 'free' }], 'one fixed word, nothing else');
+});
+
+test('RT-104: without BroadcastChannel the waiting tab finds out by asking again', async (t) => {
+  const { first, second } = await twoTabs(t, { channel: false });
+  const c1 = [];
+  const c2 = [];
+  const { audio } = await userListens(first, c1);
+  await generateReply(second, 'b', { clicks: c2 });
+  await tick(1300);
+  await end(first, audio);
+  await tick(1000);
+  assert.deepEqual(c2, []);
+  await tick(2100);
+  assert.deepEqual(c2, ['read:b']);
+});
+
+test('RT-104: a new reply waits for a clip Autoplay started in another tab too; a user’s own click plays at once', async (t) => {
+  const { first, second, locks } = await twoTabs(t);
+  const c1 = [];
+  const c2 = [];
+  await generateReply(first, 'x', { clicks: c1 });
+  await tick(1300);
+  assert.deepEqual(c1, ['read:x']);
+  const audio1 = await first.loadClip('ra-1', undefined, { fromClick: false });
+  assert.deepEqual(locks.holders(), ['1:exclusive']);
+  await generateReply(second, 'b', { clicks: c2 });
+  await tick(1300);
+  assert.deepEqual(c2, [], 'the second tab waits');
+
+  // The user's own click in the second tab is not held back by any of this
+  const own = addReplyWithId(second, 'own', { clicks: c2 });
+  own.trigger.click();
+  const audio2 = await second.loadClip('ra-9');
+  assert.deepEqual(c2, ['read:own']);
+  assert.equal(audio2.paused, false, 'it plays at once');
+  assert.ok(!isHidden(second));
+  await tick(3000);
+  assert.deepEqual(c2, ['read:own'], 'the waiting reply does not cut into it');
+  // When the first tab stops, the second (still playing) takes the lock, so a
+  // third tab would wait for it
+  await end(first, audio1);
+  await tick(2200);
+  assert.deepEqual(locks.holders(), ['2:shared']);
+  // ...and the waiting reply is read when the second tab's own clip ends
+  await end(second, audio2);
+  assert.deepEqual(c2, ['read:own', 'read:b']);
+});
+
+test('RT-104: the waiting reply is dropped by Autoplay off or a chat switch, and is then never read', async (t) => {
+  for (const how of ['autoplay off', 'chat switch']) {
+    const { first, second } = await twoTabs(t);
+    const c2 = [];
+    const { audio } = await userListens(first, []);
+    const reply = await generateReply(second, 'b', { clicks: c2 });
+    await tick(1300);
+    if (how === 'autoplay off') {
+      // (turned off in the first tab; the second hears of it through storage)
+      const off = JSON.stringify({ speed: 1, volume: 1, muted: false, continuous: false, followAlong: true });
+      second.window.localStorage.setItem('chatgpt-read-aloud-controls:prefs', off);
+      second.window.dispatchEvent(new second.window.StorageEvent('storage', { key: 'chatgpt-read-aloud-controls:prefs' }));
+      second.window.localStorage.setItem('chatgpt-read-aloud-controls:prefs', PREFS_ON['chatgpt-read-aloud-controls:prefs']);
+      second.window.dispatchEvent(new second.window.StorageEvent('storage', { key: 'chatgpt-read-aloud-controls:prefs' }));
+    } else {
+      second.window.history.pushState({}, '', '/c/another');
+      reply.turn.remove();
+      addReplyWithId(second, 'old', { clicks: c2 });
+      await tick(1300);
+      // back again: the reply is on the page once more, but it is no longer waiting
+      second.window.history.pushState({}, '', '/c/test');
+      second.window.document.body.insertBefore(reply.turn, second.player());
+      await tick(1300);
+    }
+    await end(first, audio);
+    await tick(6000);
+    assert.deepEqual(c2, [], how);
+    first.close();
+    second.close();
+  }
+});
+
+test('RT-104: a tab that is closed, or left paused for 30 s, does not keep the others waiting', async (t) => {
+  // closed (or crashed): the browser releases its lock; the tab says nothing
+  let tabs = await twoTabs(t);
+  let c2 = [];
+  await userListens(tabs.first, []);
+  await generateReply(tabs.second, 'b', { clicks: c2 });
+  await tick(1300);
+  assert.deepEqual(c2, []);
+  tabs.locks.dropTab(1);
+  await tick(2100);
+  assert.deepEqual(c2, ['read:b'], 'closed tab');
+  tabs.first.close();
+  tabs.second.close();
+
+  // paused
+  tabs = await twoTabs(t);
+  c2 = [];
+  const { audio } = await userListens(tabs.first, []);
+  await generateReply(tabs.second, 'b', { clicks: c2 });
+  await tick(1300);
+  audio.pause();
+  await tick(29_000);
+  assert.deepEqual(c2, [], 'a short pause keeps the turn');
+  assert.deepEqual(tabs.locks.holders(), ['1:shared']);
+  await tick(1500);
+  assert.deepEqual(c2, ['read:b'], 'after 30 s paused the other tab reads');
+  await tabs.second.loadClip('ra-5', undefined, { fromClick: false });
+  // The first tab plays on (the user's own action): it plays, and takes the
+  // lock back only once the other tab has finished
+  await audio.play();
+  await tick(1500);
+  assert.equal(audio.paused, false);
+  assert.deepEqual(tabs.locks.holders(), ['2:exclusive']);
+});
+
+test('RT-104/112: the lock is released when the clip fails, is "no longer in memory", or the player closes', async (t) => {
+  for (const ending of ['media error', 'evicted', 'load failure', 'close']) {
+    const locks = sharedLocks();
+    const app = await loadTimed({ storage: PREFS_ON, locks: locks.forTab(1) });
+    t.after(app.close);
+    const reply = addReplyWithId(app, 'a');
+    reply.trigger.click();
+    if (ending === 'load failure') {
+      await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1', { fromClick: true });
+      assert.deepEqual(locks.holders(), ['1:shared'], 'held while it loads');
+      await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { reason: 'error' });
+    } else {
+      const audio = await app.loadClip('ra-1');
+      assert.deepEqual(locks.holders(), ['1:shared']);
+      if (ending === 'media error') failWith(audio);
+      if (ending === 'evicted') await app.send('REPLAY_UNAVAILABLE', 'ra-2');
+      if (ending === 'close') app.$('.close-button').click();
+    }
+    await tick(50);
+    assert.deepEqual(locks.holders(), [], ending);
+    await tick(3000);
+    assert.deepEqual(locks.holders(), [], `${ending}: and not taken again`);
+    app.close();
+  }
+});
+
+test('RT-104: with Autoplay off no lock is asked for, and without Web Locks (or when it fails) a new reply is read as before', async (t) => {
+  const locks = sharedLocks();
+  let app = await loadTimed({ locks: locks.forTab(1) }); // Autoplay off
+  t.after(app.close);
+  const reply = addReplyWithId(app, 'a');
+  reply.trigger.click();
+  await app.loadClip('ra-1');
+  await tick(3000);
+  assert.equal(locks.requests(), 0);
+  app.close();
+
+  const broken = { request: () => Promise.reject(new Error('locks are unavailable here')) };
+  for (const manager of [undefined, broken, {}]) {
+    app = await loadTimed({ storage: PREFS_ON, locks: manager });
+    t.after(app.close);
+    const clicks = [];
+    await generateReply(app, 'b', { clicks });
+    await tick(1300);
+    assert.deepEqual(clicks, ['read:b']);
+    app.close();
+  }
+});
+
+test('RT-104: a clip the user starts while the lock is still being asked for is not cut into when the answer comes', async (t) => {
+  const locks = sharedLocks();
+  const app = await loadTimed({ storage: PREFS_ON, locks: locks.forTab(1) });
+  t.after(app.close);
+  const clicks = [];
+  const answer = locks.slow();
+  await generateReply(app, 'b', { clicks });
+  await tick(1300); // the new reply asks for the lock; no answer yet
+  assert.deepEqual(clicks, []);
+  const own = addReplyWithId(app, 'own', { clicks });
+  own.trigger.click();
+  const audio = await app.loadClip('ra-1'); // the user starts another reply meanwhile
+  answer();
+  await tick(100);
+  assert.deepEqual(clicks, ['read:own'], 'the granted lock does not start the new reply over it');
+  assert.equal(audio.paused, false);
+  await tick(1600);
+  assert.deepEqual(locks.holders(), ['1:shared'], 'one lock, for the clip that is playing');
+  await end(app, audio);
+  assert.deepEqual(clicks, ['read:own', 'read:b'], 'it is read when that clip ends');
+});
+
+test('RT-104: Try again is the user’s own click: it presses Read aloud at once, whatever another tab is playing', async (t) => {
+  const { first, second, locks } = await twoTabs(t);
+  await generateReply(first, 'x', { clicks: [] });
+  await tick(1300);
+  await first.loadClip('ra-1', undefined, { fromClick: false });
+  assert.deepEqual(locks.holders(), ['1:exclusive'], 'the first tab is auto-reading');
+  const clicks = [];
+  const reply = addReplyWithId(second, 'm1', { clicks });
+  await failedClip(second, reply);
+  second.$(RETRY).click();
+  await tick(250);
+  assert.deepEqual(clicks, ['read:m1'], 'pressed without waiting for the other tab');
+  await second.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-2', { fromClick: true });
+  const audio = second.addAudio('ra-2');
+  await second.send('SYNTHESIZE_REQUEST_COMPLETED', 'ra-2');
+  assert.equal(audio.paused, false);
+});
+
+test("Try again: ChatGPT's Stop pressed on its way does not let a queued or new reply start in the middle of the attempt", async (t) => {
+  const locks = sharedLocks();
+  const app = await loadTimed({ storage: PREFS_ON, locks: locks.forTab(1) });
+  t.after(app.close);
+  const clicks = [];
+  const reply = addReplyWithId(app, 'm1');
+  // ChatGPT's control toggles: Read aloud -> Stop while it reads, and back (late)
+  const pressed = [];
+  reply.trigger.addEventListener('click', () => {
+    const label = reply.trigger.getAttribute('aria-label');
+    pressed.push(label);
+    if (label === 'Read aloud') reply.trigger.setAttribute('aria-label', 'Stop');
+    else app.window.setTimeout(() => { reply.trigger.setAttribute('aria-label', 'Read aloud'); }, 2800);
+  });
+  reply.trigger.click();
+  const audio = await streamClip(app);
+  setBuffered(audio, 12);
+  audio.currentTime = 12;
+  await tick(1600);
+  await generateReply(app, 'b', { clicks }); // a new reply, queued behind the clip
+  await tick(1300);
+  assert.deepEqual(clicks, []);
+  fire(app, audio, 'waiting');
+  await tick(21_000); // the audio stopped arriving
+  assert.ok(visible(app, NOTICE_RETRY), 'Try again is offered');
+  pressed.length = 0;
+  app.$(NOTICE_RETRY).click();
+  await tick(50);
+  assert.deepEqual(pressed, ['Stop']);
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { aborted: true }); // ChatGPT cancels its request
+  await generateReply(app, 'c', { clicks }); // another reply finishes meanwhile
+  await tick(2300); // long enough for it to be found, and for the Stop click to age
+  assert.deepEqual(pressed, ['Stop'], 'Read aloud is not back yet: the attempt is still under way');
+  assert.deepEqual(clicks, [], 'nothing else is started in the middle of it');
+  assert.deepEqual(locks.holders(), ['1:shared'], 'and other tabs go on waiting for this one');
+  await tick(400);
+  assert.deepEqual(pressed, ['Stop', 'Read aloud'], 'the reply is started again');
+  assert.deepEqual(clicks, [], 'and still nothing else');
+  // The retried clip plays; the replies that waited are read after it, in page order
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-2', { fromClick: true });
+  const again = app.addAudio('ra-2');
+  await app.send('SYNTHESIZE_REQUEST_COMPLETED', 'ra-2');
+  await tick(ADVANCE_TIMEOUT);
+  assert.deepEqual(clicks, [], 'not while it plays either');
+  await end(app, again);
+  assert.deepEqual(clicks, ['read:b']);
+});
+
+test('Try again: if the attempt gives up after its Stop, the reply that was queued is read then', async (t) => {
+  const app = await loadTimed({ storage: PREFS_ON });
+  t.after(app.close);
+  const clicks = [];
+  const reply = addReplyWithId(app, 'm1');
+  reply.trigger.addEventListener('click', () => reply.trigger.setAttribute('aria-label', 'Stop')); // and Read aloud never comes back
+  reply.trigger.click();
+  const audio = await streamClip(app);
+  setBuffered(audio, 12);
+  audio.currentTime = 12;
+  await tick(1600);
+  // (a reply with its Read aloud under another label, so only the queue can reach it)
+  await generateReply(app, 'b', { clicks });
+  await tick(1300);
+  fire(app, audio, 'waiting');
+  await tick(21_000);
+  app.$(NOTICE_RETRY).click();
+  await tick(50);
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { aborted: true });
+  assert.deepEqual(clicks, [], 'kept through the Stop that Try again pressed');
+  await tick(10_000); // Read aloud never comes back: the attempt gives up
+  assert.ok(app.warnings.some((w) => w.includes('Try again:')));
+  assert.deepEqual(clicks, ['read:b'], 'the queued reply is not left stranded');
+});
+
+// ---- RT-107: a browser that refuses to start playback ----
+
+test('RT-107: when the browser blocks autoplay, the player opens paused and its play button (and the shortcut) start the clip', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const errors = [];
+  app.window.console.error = (...args) => errors.push(args.join(' '));
+  app.autoplay.blocked = true;
+  const audio = await app.loadClip();
+  assert.equal(audio.paused, true, 'playback did not start');
+  assert.ok(app.player().classList.contains('visible') && !app.player().classList.contains('disabled'), 'the player is open and usable');
+  assert.ok(!app.shown('.error-message'), 'a blocked start is not an error');
+  const button = app.$('.play-pause-button');
+  assert.equal(button.disabled, false);
+  assert.ok(!button.closest('[inert]'), 'reachable');
+  assert.equal(app.$('.play-icon').style.display, 'block', 'it shows Play');
+
+  // Still refused (no gesture yet, e.g. a shortcut from the worker): nothing
+  // breaks, it stays paused, and no error is shown
+  assert.equal(await app.command('play-pause'), true);
+  await tick(20);
+  assert.equal(audio.paused, true);
+  assert.equal(errors.length, 1, 'one local console line');
+  assert.ok(!app.shown('.error-message'));
+
+  // The user's click is a gesture: the browser lets it play
+  app.autoplay.blocked = false;
+  button.click();
+  await tick(150);
+  assert.equal(audio.paused, false, 'the play button works');
+  assert.equal(app.$('.pause-icon').style.display, 'block');
+  button.click();
+  assert.equal(audio.paused, true);
 });
