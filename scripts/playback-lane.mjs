@@ -77,6 +77,29 @@ function clip(seconds, from = 0) {
   return Buffer.concat(parts);
 }
 
+// A long reply at about ChatGPT's bitrate: `count` frames, each padded to 500
+// bytes (a decoder ignores what follows the audio inside a frame). Chrome's
+// SourceBuffer holds about 10.5 MB, so 20 minutes (14 MB) do not fit in it.
+function longClip(count) {
+  const padded = fixtureFrames.map((frame) => {
+    const bytes = Buffer.alloc(500);
+    frame.copy(bytes);
+    bytes[3] = (bytes[3] & 0xfc) | (500 >> 11);
+    bytes[4] = (500 >> 3) & 0xff;
+    bytes[5] = (bytes[5] & 0x1f) | ((500 & 7) << 5);
+    return bytes;
+  });
+  return Buffer.concat(Array.from({ length: count }, (_, i) => padded[i % padded.length]));
+}
+// About 20 minutes, and a length whose last instant falls on frame `count`,
+// one past the last: where the End key once hung (RT-128)
+const LONG_FRAMES = (() => {
+  let count = Math.ceil(1200 / FRAME_SECONDS / 3) * 3; // (a multiple of 3 is a whole number of microseconds)
+  while (Math.floor((count * 1024) / 24000 / FRAME_SECONDS) !== count) count += 3;
+  return count;
+})();
+const LONG_SECONDS = LONG_FRAMES * FRAME_SECONDS;
+
 // ---- The served scripts ----
 // The player only starts on chatgpt.com. The served copy (never the build
 // itself) gets that one comparison pointed at 127.0.0.1. If the build stops
@@ -533,6 +556,12 @@ class Run {
   }
 }
 
+// A key pressed on the player's progress bar
+const barKey = async (t, key) => {
+  await t.script(`document.querySelector('#${PLAYER_ID} .progress-bar').focus(); true`);
+  for (const type of ['keyDown', 'keyUp']) await t.cdp('Input.dispatchKeyEvent', { type, key, code: key });
+};
+
 // What every scenario may not do, whatever else it checks
 function commonChecks(t, s, { allowWarnings = [] } = {}) {
   t.check(s.maxPlaying <= 1, `two of the extension's audio elements played at once (${s.maxPlaying})`);
@@ -831,6 +860,29 @@ const scenarios = [
     },
   },
   {
+    name: 'hidden-chat',
+    title: 'Autoplay stops at the end of this chat, though another chat is kept hidden in the page',
+    async run(t) {
+      t.serve = (res) => whole(res, clip(3));
+      await t.script(`localStorage.setItem('chatgpt-read-aloud-controls:prefs', ${JSON.stringify(JSON.stringify({ speed: 1, volume: 1, muted: false, continuous: true, followAlong: true }))});
+        const other = document.createElement('main');
+        other.style.display = 'none';
+        other.innerHTML = '<article><div data-message-id="m3"><p>A reply in another chat.</p></div><div><button id="read-m3" aria-label="Read aloud">Read aloud</button></div></article>';
+        document.querySelector('main').after(other);
+        window.__gpt.clicks.m3 = 0;
+        document.getElementById('read-m3').addEventListener('click', () => { window.__gpt.clicks.m3++; window.__gpt.read('m3'); });
+        true`);
+      await t.click('#read-m1');
+      let s = await t.until('Autoplay to go on to reply 2', (x) => x.gpt.clicks.m2 === 1, 12);
+      s = await t.until('reply 2 to end and the player to close', closed, 14);
+      await sleep(1500);
+      s = await t.snap();
+      t.check(s.gpt.clicks.m3 === 0, `the hidden chat's reply was not started (${s.gpt.clicks.m3})`);
+      t.check(t.requests === 2, `exactly two requests were sent (${t.requests})`);
+      commonChecks(t, s);
+    },
+  },
+  {
     name: 'skips',
     title: 'the ±10 s buttons land about 10 s away',
     async run(t) {
@@ -1005,6 +1057,54 @@ const scenarios = [
       const third = s.audio.rid;
       t.check(Math.abs(s.minPlayed[third] - place) < 0.3, `it starts at the same place, not earlier with each try (first sound at ${s.minPlayed[third]} s, place ${place} s)`);
       t.check(t.requests === 3 && s.gpt.clicks.m1 === 3, `one request per press (${t.requests} requests, ${s.gpt.clicks.m1} presses)`);
+      commonChecks(t, s, { allowWarnings: [FAILED_LINE] });
+    },
+  },
+  {
+    name: 'long-clip',
+    title: 'a clip longer than the browser can buffer: End finishes it, and Home starts it again',
+    async run(t) {
+      t.serve = (res) => whole(res, longClip(LONG_FRAMES));
+      await t.click('#read-m1');
+      let s = await t.until('the whole clip to download', (x) => playing(x) && x.audio.duration !== null && x.audio.duration > LONG_SECONDS - 1);
+      t.check(s.audio.end < LONG_SECONDS - 60, `only a part of it is buffered (to ${s.audio.end} s of ${LONG_SECONDS.toFixed(0)})`);
+      const rid = s.audio.rid;
+      await barKey(t, 'End');
+      // (the player closes a second after the end)
+      s = await t.until('the clip to end', (x) => x.events.some((e) => e.type === 'ended' && e.rid === rid));
+      await barKey(t, 'Home');
+      await t.script(`document.getElementById('${AUDIO_ID}').play(); true`);
+      await t.until('playback from the start again', (x) => playing(x) && x.audio.pos > 0.3 && x.audio.pos < 60);
+      await t.script(`document.getElementById('${AUDIO_ID}').currentTime = ${LONG_SECONDS - 1}; true`);
+      s = await t.until('the clip to end again and the player to close', closed);
+      t.check(t.requests === 1, `exactly one request was sent (${t.requests})`);
+      commonChecks(t, s);
+    },
+  },
+  {
+    name: 'long-drop',
+    title: 'a long clip whose download broke: Home still plays from the start, and the end is where the audio ran out',
+    async run(t) {
+      t.serve = (res) => {
+        res.writeHead(200, { 'content-type': 'audio/aac' });
+        res.write(longClip(LONG_FRAMES));
+      };
+      await t.click('#read-m1');
+      await t.until('the buffer to fill', (x) => playing(x) && x.audio.end > 600);
+      // (while a clip streams, Chrome lets the playhead go only as far as is buffered)
+      await t.script(`document.getElementById('${AUDIO_ID}').currentTime = 600; true`);
+      await t.until('playback at 600 s, with the start freed', (x) => playing(x) && x.audio.pos > 600.3 && x.audio.end > LONG_SECONDS - 5);
+      t.responses[0].destroy();
+      let s = await t.until('the download to fail', (x) => x.warnings.some((w) => FAILED_LINE.test(w)));
+      await barKey(t, 'Home');
+      s = await t.until('playback from the start', (x) => !!x.ui.error || (playing(x) && x.audio.pos > 0.5 && x.audio.pos < 60));
+      t.check(!s.ui.error, `going back is not the end of the audio (${s.ui.error})`);
+      for (const to of [800, LONG_SECONDS - 1.5]) {
+        await t.script(`document.getElementById('${AUDIO_ID}').currentTime = ${to}; true`);
+        await t.until(`playback at ${to} s`, (x) => playing(x) && x.audio.pos > to && x.audio.end > LONG_SECONDS - 5);
+      }
+      s = await t.until('the error once the audio really ran out', (x) => !x.audio && !!x.ui.error && x.ui.retry);
+      t.check(t.requests === 1, `exactly one request was sent (${t.requests})`);
       commonChecks(t, s, { allowWarnings: [FAILED_LINE] });
     },
   },

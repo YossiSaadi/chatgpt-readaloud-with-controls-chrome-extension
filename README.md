@@ -205,7 +205,8 @@ in its `playback` job, beside the main checks.
   it stopped, one new request, nothing played from the beginning), a new clip shorter than
   that point, and a second failure; Copy details; saved settings before the first sound; a
   Read aloud pressed before the player loaded; and an exception in the extension's own
-  playback setup. Every scenario also counts the audio requests
+  playback setup; and a 20-minute clip, longer than the browser can buffer, with a jump, Home,
+  End and a broken download. Every scenario also counts the audio requests
   that reached the server, so a retry or re-download by the extension fails it.
   `--list` names the scenarios and `--only drop,stall` runs some of them. A failed scenario
   is tried once more, and the output says so when that happens. A scenario the browser
@@ -401,7 +402,7 @@ That line holds only fixed words and numbers — the stage, the HTTP status, the
 
 ## 📝 **Changelog**
 
-### Unreleased
+### v1.10.0 (Latest)
 
 - A download that breaks partway no longer cuts the sound off: what already arrived plays to its end, then the player says the rest didn't load.
 - The player says "Buffering…" when playback runs out of audio, says so when the audio has stopped arriving, and says "Still waiting for ChatGPT…" when a request has had no answer for a while. A request with no answer for a minute no longer holds up Autoplay.
@@ -421,6 +422,7 @@ That line holds only fixed words and numbers — the stage, the HTTP status, the
 - Clicking Read aloud on another reply just as a download completes no longer gets swallowed or replaced by the wrong clip.
 - **Picks up where it stopped**: after a read-aloud fails or stalls partway, the next one for the same reply (Try again, or Read aloud pressed by hand) starts a few seconds before where you were instead of at 0:00. <kbd>Home</kbd>, or Close and Read aloud again, starts over; −10 s steps back as usual. The place is kept in the tab's memory only; a clip that did not fail always starts at the beginning.
 - **Copy details**: an error now has a small Copy details action that copies the diagnostics line (fixed words and numbers, plus the browser's name and version) for a report.
+- Autoplay: ChatGPT now keeps recently opened chats in the page, hidden. Autoplay no longer goes on to read replies of such a chat, and still notices new replies after you switch chats.
 - Saved volume, mute and speed apply from the very first sound of a clip.
 - A Read aloud pressed while the page is still loading no longer plays without the player.
 - An internal playback error no longer shows up in ChatGPT as a failed request; the clip plays from the completed download.
@@ -428,7 +430,7 @@ That line holds only fixed words and numbers — the stage, the HTTP status, the
 - <kbd>Home</kbd>, <kbd>←</kbd>, <kbd>↓</kbd> and <kbd>Page Down</kbd> on the progress bar work while a clip is still downloading.
 - Diagnostics: one console line when a finished clip is far shorter than its reply's text (the text itself is never printed).
 
-### v1.9.0 (Latest)
+### v1.9.0
 
 - **Back to reading shortcut** — <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> on Mac) scrolls back to the sentence being read. Needs Follow along.
 - "Back to reading" now works in long chats: it stays available when ChatGPT has removed the reply from the page, and lands on the sentence even when the page shifts on the way there.

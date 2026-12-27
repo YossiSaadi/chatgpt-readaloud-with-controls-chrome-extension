@@ -105,7 +105,7 @@ test('contract: the fields the player reads from a message are the fields the in
 test('contract: the audio element carries the same dataset keys on both sides', () => {
   const written = all(interceptor, /\baudio\.dataset\.(\w+) = /g);
   const readByPlayer = all(player, /\b(?:audio|audioPlayer\??|boundAudio)\.dataset\.(\w+)/g);
-  assert.deepEqual(written, ['approximate', 'downloadUrl', 'requestId', 'resumed', 'streaming']);
+  assert.deepEqual(written, ['approximate', 'arrived', 'downloadUrl', 'requestId', 'resumed', 'streaming']);
   assert.deepEqual(readByPlayer, written, 'the player reads exactly the keys the interceptor writes');
   // ...and the values it compares against are the ones written
   for (const key of ['streaming', 'approximate', 'resumed']) {

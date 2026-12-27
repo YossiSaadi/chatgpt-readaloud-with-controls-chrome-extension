@@ -1,5 +1,16 @@
 # Chrome Web Store Summary
 
+## What's New in 1.10.0
+
+- When the connection drops, the audio that already arrived keeps playing, and the player tells you what happened.
+- New Try again button: it restarts the same reply a few seconds before where it stopped, not from the beginning.
+- "Buffering…" and "Still waiting for ChatGPT…" show when audio is on its way, instead of silence.
+- Very long replies (about 14 minutes or more) play and seek properly.
+- New Shortcuts list in the player shows every key and how to change it. All existing shortcuts work as before.
+- Autoplay no longer misses a new reply that arrives just as another ends, and a new reply waits while another ChatGPT tab is playing.
+- Copy details on an error makes it easy to report a problem. It contains no chat content.
+- After updating, reload any open ChatGPT tabs.
+
 ## What's New in 1.9.0
 
 - New shortcut: Alt+Shift+H (Ctrl+Shift+H on Mac) takes you back to the sentence being read, however far you've scrolled.
