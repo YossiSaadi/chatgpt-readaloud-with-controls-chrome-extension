@@ -422,6 +422,7 @@ That line holds only fixed words and numbers — the stage, the HTTP status, the
 - Clicking Read aloud on another reply just as a download completes no longer gets swallowed or replaced by the wrong clip.
 - **Picks up where it stopped**: after a read-aloud fails or stalls partway, the next one for the same reply (Try again, or Read aloud pressed by hand) starts a few seconds before where you were instead of at 0:00. <kbd>Home</kbd>, or Close and Read aloud again, starts over; −10 s steps back as usual. The place is kept in the tab's memory only; a clip that did not fail always starts at the beginning.
 - **Copy details**: an error now has a small Copy details action that copies the diagnostics line (fixed words and numbers, plus the browser's name and version) for a report.
+- Autoplay: ChatGPT now keeps recently opened chats in the page, hidden. Autoplay no longer goes on to read replies of such a chat, and still notices new replies after you switch chats.
 - Saved volume, mute and speed apply from the very first sound of a clip.
 - A Read aloud pressed while the page is still loading no longer plays without the player.
 - An internal playback error no longer shows up in ChatGPT as a failed request; the clip plays from the completed download.

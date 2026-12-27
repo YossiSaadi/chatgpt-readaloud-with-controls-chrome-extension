@@ -860,6 +860,29 @@ const scenarios = [
     },
   },
   {
+    name: 'hidden-chat',
+    title: 'Autoplay stops at the end of this chat, though another chat is kept hidden in the page',
+    async run(t) {
+      t.serve = (res) => whole(res, clip(3));
+      await t.script(`localStorage.setItem('chatgpt-read-aloud-controls:prefs', ${JSON.stringify(JSON.stringify({ speed: 1, volume: 1, muted: false, continuous: true, followAlong: true }))});
+        const other = document.createElement('main');
+        other.style.display = 'none';
+        other.innerHTML = '<article><div data-message-id="m3"><p>A reply in another chat.</p></div><div><button id="read-m3" aria-label="Read aloud">Read aloud</button></div></article>';
+        document.querySelector('main').after(other);
+        window.__gpt.clicks.m3 = 0;
+        document.getElementById('read-m3').addEventListener('click', () => { window.__gpt.clicks.m3++; window.__gpt.read('m3'); });
+        true`);
+      await t.click('#read-m1');
+      let s = await t.until('Autoplay to go on to reply 2', (x) => x.gpt.clicks.m2 === 1, 12);
+      s = await t.until('reply 2 to end and the player to close', closed, 14);
+      await sleep(1500);
+      s = await t.snap();
+      t.check(s.gpt.clicks.m3 === 0, `the hidden chat's reply was not started (${s.gpt.clicks.m3})`);
+      t.check(t.requests === 2, `exactly two requests were sent (${t.requests})`);
+      commonChecks(t, s);
+    },
+  },
+  {
     name: 'skips',
     title: 'the ±10 s buttons land about 10 s away',
     async run(t) {

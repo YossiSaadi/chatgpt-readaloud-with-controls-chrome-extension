@@ -337,6 +337,27 @@ function messageIdOf(holder: Element | null): MessageId | null {
   return null;
 }
 
+// Whether an element sits in a part of the page that is not shown at all
+// (display:none on it or around it). ChatGPT keeps recently opened chats in the
+// page this way, so "still in the page" does not mean "in the open chat"
+// (RT-161). Only display:none counts: scrolled away, folded or transparent is
+// still shown. Must match src/interceptor.ts
+function inHiddenPart(element: Element): boolean {
+  if (element.checkVisibility?.()) return false; // the common case, and cheap
+  for (let node: Element | null = element; node; node = node.parentElement) {
+    if (getComputedStyle(node).display === 'none') return true;
+  }
+  return false;
+}
+
+// The first match that is in the open chat, not in one kept hidden
+function queryShown(selector: string): Element | null {
+  for (const element of document.querySelectorAll(selector)) {
+    if (!inHiddenPart(element)) return element;
+  }
+  return null;
+}
+
 // The connected reply holder with this message id, or null. The attribute name
 // comes from the fixed allowlist above, so it is safe in the selector; the
 // value is matched by comparison (it may contain any character).
@@ -2435,9 +2456,14 @@ class ChatGPTReadAloudController {
     // keeps playing, but Autoplay must not start replies of another chat
     if (!source || source.page !== location.pathname) return false;
     const same = this.buttonsLabelled(source.label);
-    // ChatGPT may have re-rendered the button: fall back to its position
-    const next = source.button.isConnected
-      ? same.find((button) => source.button.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING)
+    // ChatGPT may have re-rendered the button: find the reply again by its id,
+    // and only then fall back to its position, which shifts when ChatGPT takes
+    // older replies off the page (RT-125)
+    const from = source.button.isConnected
+      ? source.button
+      : same.find((button) => source.messageId && messageIdOf(replyForButton(button))?.value === source.messageId.value);
+    const next = from
+      ? same.find((button) => from.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING)
       : source.index >= 0
         ? same[source.index + 1]
         : undefined;
@@ -2518,10 +2544,15 @@ class ChatGPTReadAloudController {
     return editable ? active : null;
   }
 
-  // Buttons with this label outside the player, in document order
+  // Buttons with this label in the open chat (outside the player), in document
+  // order. Chats ChatGPT keeps hidden are left out (RT-161); a button that is
+  // itself hidden, in a reply that is shown (a hover toolbar), still counts.
   private buttonsLabelled(label: string): HTMLElement[] {
     return [...document.querySelectorAll<HTMLElement>('button[aria-label]')].filter(
-      (button) => button.getAttribute('aria-label') === label && !button.closest('#custom-chatgpt-audio-player'),
+      (button) =>
+        button.getAttribute('aria-label') === label &&
+        !button.closest('#custom-chatgpt-audio-player') &&
+        (!inHiddenPart(button) || !inHiddenPart(replyForButton(button) ?? button)),
     );
   }
 
@@ -2711,13 +2742,14 @@ class ChatGPTReadAloudController {
   }
 
   // A message we already know about — a seen reply, or one that was on the page
-  // while this generation ran — is still connected: a URL change is then the
+  // while this generation ran — is still shown: a URL change is then the
   // same chat (a within-chat change, or a new chat gaining its /c/<id> URL),
   // not a switch to a different conversation.
   private sameChatConnected(): boolean {
     for (const holder of document.querySelectorAll(MESSAGE_ID_SELECTOR)) {
       const id = messageIdOf(holder)?.value;
-      if (id && (this.seenReplies.has(id) || this.generationIds.has(id))) return true;
+      if (!id || !(this.seenReplies.has(id) || this.generationIds.has(id))) continue;
+      if (!inHiddenPart(holder)) return true; // the chat switched away from may stay, hidden (RT-161)
     }
     return false;
   }
@@ -2736,7 +2768,7 @@ class ChatGPTReadAloudController {
   // so both react the same way. Two layers, most specific first; both fail safe.
   private chatGptGenerating(): boolean {
     // Layer 1: the stable, language-independent selectors.
-    if (document.querySelector(STOP_CONTROL_SELECTOR)) return true;
+    if (queryShown(STOP_CONTROL_SELECTOR)) return true;
     // Layer 2: the 2026-12 layout's plain composer Stop button (no data-testid).
     return this.composerStopPresent();
   }
@@ -2745,13 +2777,13 @@ class ChatGPTReadAloudController {
   // layout uses a ProseMirror contenteditable (role="textbox", no id); older
   // builds used #prompt-textarea. Resolve the textbox most-specific first, then
   // its enclosing form (its stable wrapper), falling back to the closest form of
-  // any contenteditable textbox. Never our own player.
+  // any contenteditable textbox. Never our own player, nor a hidden chat's.
   private composerOf(): Element | null {
     const textbox =
-      document.querySelector('#prompt-textarea') ??
-      document.querySelector('[role="textbox"][contenteditable="true"], .ProseMirror[contenteditable="true"]') ??
-      document.querySelector('form textarea, form [contenteditable]:not([contenteditable="false"])') ??
-      document.querySelector('[contenteditable]:not([contenteditable="false"])');
+      queryShown('#prompt-textarea') ??
+      queryShown('[role="textbox"][contenteditable="true"], .ProseMirror[contenteditable="true"]') ??
+      queryShown('form textarea, form [contenteditable]:not([contenteditable="false"])') ??
+      queryShown('[contenteditable]:not([contenteditable="false"])');
     if (!textbox) return null;
     const composer = textbox.closest('form') ?? textbox.parentElement;
     return composer && !composer.closest('#custom-chatgpt-audio-player') ? composer : null;

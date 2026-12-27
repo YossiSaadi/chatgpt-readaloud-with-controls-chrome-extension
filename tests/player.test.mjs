@@ -1282,6 +1282,119 @@ test('Autoplay: switching to another chat mid-stream does not read it', async (t
   assert.deepEqual(clicks, [], 'the chat switched to is not auto-read');
 });
 
+// ---- ChatGPT keeps recently opened chats in the page, hidden (RT-161) ----
+// Seen live 2026-12-27: a chat switch no longer removes the old chat's nodes;
+// its wrapper gets display:none and stays, before or after the open chat.
+function hideInWrapper(app, nodes, { after = false } = {}) {
+  const doc = app.window.document;
+  const wrapper = doc.createElement('div');
+  wrapper.append(...nodes);
+  wrapper.setAttribute('style', 'display: none !important');
+  if (after) doc.body.append(wrapper);
+  else doc.body.prepend(wrapper);
+  return wrapper;
+}
+
+test('RT-161: Autoplay does not go on to replies of another chat kept hidden in the page', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  addReplyWithId(app, 'b', { clicks });
+  const other = addReplyWithId(app, 'other', { clicks });
+  hideInWrapper(app, [other.turn], { after: true });
+  a.trigger.click();
+  const audio = await app.loadClip('ra-1');
+  app.$('.continuous-button').click();
+  await end(app, audio);
+  await tick(200);
+  assert.deepEqual(clicks, ['read:a', 'read:b'], 'the next reply of this chat is read');
+  await end(app, await app.loadClip('ra-2'));
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a', 'read:b'], 'the hidden chat is not');
+});
+
+test('RT-161: a reply whose toolbar is hidden, in a chat that is shown, is still read next', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  const b = addReplyWithId(app, 'b', { clicks });
+  b.toolbar.style.display = 'none'; // e.g. shown on hover only
+  a.trigger.click();
+  const audio = await app.loadClip('ra-1');
+  app.$('.continuous-button').click();
+  await end(app, audio);
+  await tick(200);
+  assert.deepEqual(clicks, ['read:a', 'read:b']);
+});
+
+test('RT-125: Autoplay reads the very next reply when older ones left the page and this one was re-rendered', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const [a, b, c] = ['a', 'b', 'c'].map((id) => addReplyWithId(app, id, { clicks }));
+  c.trigger.click();
+  const audio = await app.loadClip('ra-1');
+  app.$('.continuous-button').click();
+  for (const { turn } of [a, b, c]) turn.remove(); // ChatGPT keeps only what is near the view
+  for (const id of ['c', 'd', 'e', 'f']) addReplyWithId(app, id, { clicks });
+  await end(app, audio);
+  await tick(200);
+  assert.deepEqual(clicks, ['read:c', 'read:d']);
+});
+
+test('RT-161: a new reply is noticed when a hidden chat\u2019s composer comes first in the page', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const old = composerForm(app);
+  old.className = 'old-composer';
+  hideInWrapper(app, [old]);
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  await generateReply(app, 'b', { clicks, makeStop: addComposerStop });
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a', 'read:b']);
+});
+
+test('RT-161: a hidden chat that is still generating does not hold back a new reply here', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  hideInWrapper(app, [addStop(app)]);
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  await generateReply(app, 'b', { clicks });
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a', 'read:b']);
+});
+
+test('RT-161: switching chats mid-stream reads nothing when the old chat is hidden, not removed', async (t) => {
+  const app = await loadTimed({ url: 'https://chatgpt.com/', storage: PREFS_ON });
+  t.after(app.close);
+  const clicks = [];
+  const doc = app.window.document;
+  await tick(300);
+  const stop = addStop(app);
+  const prompt = doc.createElement('div');
+  prompt.setAttribute('data-message-id', 'u1');
+  doc.body.insertBefore(prompt, app.player());
+  await tick(100);
+  app.window.history.replaceState({}, '', '/c/brand-new');
+  const r = addReplyWithId(app, 'r1', { clicks, withButton: false });
+  for (let i = 0; i < 3; i++) {
+    r.turn.appendChild(doc.createTextNode('tok'));
+    await tick(100);
+  }
+  app.window.history.pushState({}, '', '/c/old');
+  hideInWrapper(app, [prompt, r.turn, stop]);
+  addReplyWithId(app, 'old-1', { clicks });
+  addReplyWithId(app, 'old-2', { clicks });
+  await tick(1300);
+  assert.deepEqual(clicks, [], 'the chat switched to is not auto-read');
+});
+
 test('Autoplay: a reply the user stopped (ChatGPT Stop) is not auto-read', async (t) => {
   const app = await loadTimed();
   t.after(app.close);

@@ -241,9 +241,22 @@ function messageIdNear(button: Element): string | null {
   return null;
 }
 
-// The message container holding this id, if it is still in the DOM. ChatGPT
-// removes the old conversation's nodes on a chat switch, so a disconnected (or
-// missing) node is how we tell a switch from a same-page Stop.
+// Whether an element sits in a part of the page that is not shown at all
+// (display:none on it or around it). ChatGPT keeps recently opened chats in the
+// page this way, so "still in the page" does not mean "in the open chat"
+// (RT-161). Only display:none counts: scrolled away, folded or transparent is
+// still shown. Must match src/index.ts
+function inHiddenPart(element: Element): boolean {
+  if (element.checkVisibility?.()) return false; // the common case, and cheap
+  for (let node: Element | null = element; node; node = node.parentElement) {
+    if (getComputedStyle(node).display === 'none') return true;
+  }
+  return false;
+}
+
+// The message container holding this id, if it is still in the DOM. On a
+// chat switch ChatGPT removes the old chat's nodes or keeps them hidden, so a
+// reply that is missing or hidden tells a switch from a same-page Stop.
 function messageNodeFor(messageId: string | null): Element | null {
   if (!messageId) return null;
   try {
@@ -1768,13 +1781,14 @@ window.fetch = async function (
     if (!callerSignal) return;
     const onAbort = (): void => {
       // Treat it as a Stop (abort our download too) only when BOTH signals
-      // agree: the URL is unchanged AND the reply is still on the page. The
+      // agree: the URL is unchanged AND the reply is still shown. The
       // node is re-queried now, because React may have remounted it with the
       // same id. When in doubt we keep playing — relative to the old
       // URL-only rule this can only turn a Stop into a switch, never the
       // reverse (RT-86).
       const samePath = window.location.pathname === startPage;
-      const replyHere = !clickedNode || clickedNode.isConnected || !!messageNodeFor(messageId);
+      const node = clickedNode?.isConnected ? clickedNode : messageNodeFor(messageId);
+      const replyHere = !clickedNode || (!!node && !inHiddenPart(node));
       const isStop = samePath && replyHere;
       if (isStop) {
         abortCause = 'stop';

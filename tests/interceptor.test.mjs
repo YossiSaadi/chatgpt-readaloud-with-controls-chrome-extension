@@ -97,7 +97,7 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder
     localStorage: { getItem: (key) => storage[key] ?? null },
     console: { warn: (message) => warnings.push(message), log: () => {} }, ...timeouts,
     HTMLMediaElement: TestMediaElement, Date: { now: () => clock.now },
-    navigator,
+    navigator, getComputedStyle: (element) => ({ display: element.display ?? 'block' }),
     // The build puts the version here (vite.config.ts); without it the line just omits it
     ...(version ? { __EXTENSION_VERSION__: version } : {}),
     MediaMetadata: class { constructor(init) { this.title = init.title; } },
@@ -1163,6 +1163,22 @@ test('RT-86: an abort after the reply is removed (not remounted) is a chat switc
   await new Promise((r) => setTimeout(r, 60));
   assert.deepEqual(types(app.messages).filter((t) => t !== 'PAUSES'), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
   assert.equal(app.elements.length, 1, 'the reply is gone: keep playing');
+});
+
+test('RT-161: an abort once ChatGPT has hidden the reply\u2019s chat (kept in the page) is a chat switch', async () => {
+  const app = loadInterceptor(async (url, init) => abortableResponse(init?.signal));
+  app.window.location.pathname = '/c/one';
+  const node = app.addMessageNode('m1');
+  const caller = new AbortController();
+  const chatGPT = app.window.fetch(synthesizeUrl('m1'), { signal: caller.signal });
+  await new Promise((r) => setTimeout(r, 8));
+  node.parentElement = { display: 'none', parentElement: null }; // still connected; URL unchanged so far
+  node.checkVisibility = () => false;
+  caller.abort();
+  await assert.rejects(chatGPT, (e) => e.name === 'AbortError');
+  await new Promise((r) => setTimeout(r, 60));
+  assert.deepEqual(types(app.messages).filter((t) => t !== 'PAUSES'), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED']);
+  assert.equal(app.elements.length, 1, 'its chat is hidden: keep playing');
 });
 
 test('RT-86: a Stop followed by a navigation within 500ms warns; a clean Stop is silent', async () => {
