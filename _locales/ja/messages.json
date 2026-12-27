@@ -225,6 +225,18 @@
     "message": "このクリップを再生できませんでした。もう一度聞くにはページを再読み込みしてください。",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "詳細をコピー",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "コピーしました",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "中断した位置の近くから再開しました",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "再試行",
     "description": "Player UI. English: Try again"

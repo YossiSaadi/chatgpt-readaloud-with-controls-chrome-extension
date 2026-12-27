@@ -225,6 +225,18 @@
     "message": "Hindi ma-play ang clip na ito. I-reload ang page para marinig ito ulit.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "Kopyahin ang mga detalye",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "Nakopya",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "Itinuloy malapit sa kung saan ito huminto",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "Subukan ulit",
     "description": "Player UI. English: Try again"

@@ -225,6 +225,18 @@
     "message": "Не удалось воспроизвести этот фрагмент. Перезагрузите страницу, чтобы прослушать его снова.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "Скопировать сведения",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "Скопировано",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "Продолжено рядом с местом остановки",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "Повторить",
     "description": "Player UI. English: Try again"

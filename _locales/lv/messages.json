@@ -225,6 +225,18 @@
     "message": "Šo klipu neizdevās atskaņot. Pārlādējiet lapu, lai to noklausītos vēlreiz.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "Kopēt informāciju",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "Nokopēts",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "Turpināts netālu no vietas, kur apstājās",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "Mēģināt vēlreiz",
     "description": "Player UI. English: Try again"

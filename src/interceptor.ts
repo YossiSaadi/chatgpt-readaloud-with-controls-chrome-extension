@@ -95,14 +95,14 @@ function reportOutcome(
     stage: 'request' | 'response' | 'download' | 'replay' | 'playback';
     status?: number;
     cause: string;
-    startedAt?: number;
+    seconds?: number;
     bytes?: number;
   },
 ): void {
   const parts = [`stage=${details.stage}`];
   if (details.status !== undefined) parts.push(`status=${details.status}`);
   parts.push(`cause=${details.cause}`);
-  if (details.startedAt !== undefined) parts.push(`after=${((Date.now() - details.startedAt) / 1000).toFixed(1)}s`);
+  if (details.seconds !== undefined) parts.push(`after=${details.seconds.toFixed(1)}s`);
   if (details.bytes !== undefined) parts.push(`bytes=${details.bytes}`);
   if (typeof __EXTENSION_VERSION__ === 'string') parts.push(`v${__EXTENSION_VERSION__}`);
   warn(`read-aloud ${outcome}: ${parts.join(' ')}`);
@@ -173,6 +173,12 @@ const silentDue: number[] = [];
 let lastSilentAt: number | null = null;
 let lastControlClickAt: number | null = null;
 let warnedSilentReplay = false;
+
+// Where to pick a reply up again after its read-aloud failed partway. The
+// player decides the place and when to forget it (RESUME_PLACE, below); this
+// script only knows which reply the request it names was for. Memory only.
+let lastSynthesize: { requestId: string; messageId: string } | null = null;
+let resumePlace: { messageId: string; page: string; time: number } | null = null;
 
 let cachedBytes = 0;
 
@@ -280,6 +286,28 @@ function silentResponse(): Response {
     statusText: 'OK',
     headers: { 'content-type': 'audio/aac' },
   });
+}
+
+// The player's saved volume, mute and speed (src/index.ts keeps them in the
+// page's localStorage, which this script shares). The player applies them
+// when it attaches, but playback starts here, a moment earlier: without this
+// a clip's first instant plays at full volume, unmuted, at 1x (RT-115).
+// Same key and same checks as loadPrefs in src/index.ts.
+const PREFS_STORAGE_KEY = 'chatgpt-read-aloud-controls:prefs';
+const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
+function applySavedSettings(audio: HTMLAudioElement): void {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFS_STORAGE_KEY) || '{}') as Record<string, unknown>;
+    if (typeof saved.volume === 'number' && saved.volume >= 0 && saved.volume <= 1) audio.volume = saved.volume;
+    if (typeof saved.muted === 'boolean') audio.muted = saved.muted;
+    if (SPEEDS.includes(saved.speed as number)) {
+      // (the default too: loading a source sets the speed back to it)
+      audio.defaultPlaybackRate = saved.speed as number;
+      audio.playbackRate = saved.speed as number;
+    }
+  } catch {
+    // unavailable or corrupt: the element's own defaults
+  }
 }
 
 function createAudioElement(requestId: string): HTMLAudioElement {
@@ -410,10 +438,19 @@ interface ClipStream {
 // analysis's timeline canary (same pipeline, so they must agree within a frame).
 // onUnplayable is called when the element reports a media error with nothing
 // left to fall back to (the full clip itself would not play).
+//
+// resumeAt (seconds): the reply's last read-aloud failed partway and this is
+// where the listener was. The playhead is put there before playback is
+// started, so the element waits for that audio to arrive instead of playing
+// the beginning first: nothing is heard twice, and the player (which attaches
+// as usual) shows its "Buffering…" status with the position, and stays
+// usable, so pause, a skip back or Home work meanwhile and the user's own
+// seek wins. Audio keeps arriving in order from the start, as always.
 function startStream(
   requestId: string,
   onBufferedUpdate?: (appendedFrames: number, bufferedEnd: number | null) => void,
   onUnplayable?: (cause: string) => void,
+  resumeAt: number | null = null,
 ): ClipStream {
   const audio = createAudioElement(requestId);
   audio.dataset.streaming = 'true';
@@ -443,6 +480,45 @@ function startStream(
   // Seconds of audio the SourceBuffer takes, known once it has been full: an
   // append was refused, or Chrome freed played audio by itself to take one
   let capacity = Infinity;
+  // Resuming, and the playhead has not been inside buffered audio yet
+  let resumePending = resumeAt !== null;
+  // The download is complete and the clip ends before the playhead: the new
+  // clip is shorter than the place was (another voice, other wording). Play
+  // it from its start. Left where it is, ending the stream would end the
+  // element at once, with nothing heard, as if the reply had been read.
+  const settleResume = (): void => {
+    if (!resumePending || !ending) return;
+    const at = started ? audio.currentTime || 0 : (resumeAt as number);
+    if (frameSeconds > 0 && Math.floor(at / frameSeconds) < frameCount) return;
+    resumed();
+    delete audio.dataset.resumed;
+    if (started) audio.currentTime = 0;
+  };
+  // While the stream is open the browser lets the playhead go no further
+  // than the audio buffered so far, so a place ahead of it would be pulled
+  // back and play from too early. The seekable range is widened to the place
+  // for as long as the playhead waits there (the clip's length is untouched).
+  const holdPlace = (place: number): boolean => {
+    try {
+      source.setLiveSeekableRange(0, place);
+    } catch {
+      return false; // a browser without it: from the start
+    }
+    audio.currentTime = place;
+    if (Math.abs((audio.currentTime || 0) - place) < 0.01) return true;
+    audio.currentTime = 0; // never from wherever the browser put it instead
+    return false;
+  };
+  // The wait at the place is over, one way or another
+  const resumed = (): void => {
+    if (!resumePending) return;
+    resumePending = false;
+    try {
+      if (source.readyState === 'open') source.clearLiveSeekableRange();
+    } catch {
+      // nothing depends on it
+    }
+  };
   // The buffered range our appends extend. There is normally one range; if
   // Chrome ever leaves more, ours is the last.
   const run = (): { start: number; end: number } | null => {
@@ -487,7 +563,12 @@ function startStream(
   // Same element, so the player stays bound: play the full clip from where
   // the stream was, at the same speed
   const playFullClip = (url: string): void => {
-    const at = audio.currentTime || 0;
+    // (a resumed clip that never started is still due at its place)
+    const resuming = resumePending;
+    const at = resuming && !started ? (resumeAt as number) : audio.currentTime || 0;
+    resumePending = false;
+    // Not started: the player has not attached, so the saved settings are ours to apply
+    if (!started) applySavedSettings(audio);
     const rate = audio.playbackRate;
     const wasPlaying = started && !audio.paused;
     onFullClip = true;
@@ -500,7 +581,11 @@ function startStream(
     audio.addEventListener(
       'loadedmetadata',
       () => {
-        audio.currentTime = at;
+        // A place past the end of this clip: from its start (see settleResume)
+        const past = resuming && !(at < audio.duration);
+        audio.currentTime = past ? 0 : at;
+        if (past) delete audio.dataset.resumed;
+        else if (resuming) audio.dataset.resumed = 'true';
         audio.playbackRate = rate; // a new src resets the speed
       },
       { once: true },
@@ -544,8 +629,10 @@ function startStream(
     // once per place the playhead stops at. Audio that has not arrived yet is
     // simply waited for, in order.
     const playheadFrame = frameSeconds > 0 ? Math.floor(at / frameSeconds) : 0;
-    if (inRun) aim = -1;
-    else if (playheadFrame < frameCount && playheadFrame !== aim) {
+    if (inRun) {
+      aim = -1;
+      resumed(); // the audio reached the place, or the user moved into what has arrived
+    } else if (playheadFrame < frameCount && playheadFrame !== aim) {
       if (!exact) {
         // Frames cannot be placed by time. Ahead of the run they still arrive
         // in order; freed audio behind it is gone.
@@ -639,16 +726,30 @@ function startStream(
     skip = 0;
   };
 
+  // An exception in one of the stream's own event handlers would leave the
+  // clip stuck where it is: hand over to the full clip instead (RT-119)
+  const guarded = (step: () => void) => (): void => {
+    try {
+      step();
+    } catch (error) {
+      fail(String(error));
+    }
+  };
   source.addEventListener(
     'sourceopen',
     () => {
       try {
         buffer = source.addSourceBuffer(STREAM_TYPE);
         buffer.mode = 'sequence';
-        buffer.addEventListener('updateend', () => {
+        buffer.addEventListener('updateend', guarded(() => {
           if (!started && ours()) {
             started = true;
             setNeutralMediaTitle();
+            applySavedSettings(audio); // before the first sound (RT-115)
+            // Resume: the playhead goes to the place before anything plays
+            settleResume(); // (a short clip may already be complete)
+            if (resumePending && frameSeconds > 0 && holdPlace(resumeAt as number)) audio.dataset.resumed = 'true';
+            else resumed();
             nativePlay.call(audio).catch(() => {});
             // A short clip may finish downloading first: then COMPLETED
             // already bound the player
@@ -671,7 +772,7 @@ function startStream(
             }
           }
           pump();
-        });
+        }));
         buffer.addEventListener('error', () => fail('source buffer error'));
         pump();
       } catch (error) {
@@ -691,7 +792,7 @@ function startStream(
   // or calls for other audio to be buffered. These come from the media
   // pipeline, not from timers, so they keep coming in a hidden tab. (pause
   // and emptied only let a closed or replaced stream let go of its audio.)
-  for (const type of ['timeupdate', 'seeking', 'waiting', 'pause', 'emptied']) audio.addEventListener(type, pump);
+  for (const type of ['timeupdate', 'seeking', 'waiting', 'pause', 'emptied']) audio.addEventListener(type, guarded(pump));
 
   return {
     audio,
@@ -738,6 +839,7 @@ function startStream(
         playFullClip(downloadUrl);
       } else {
         ending = true;
+        settleResume(); // before the stream can be ended
         pump();
       }
       delete audio.dataset.streaming;
@@ -1312,9 +1414,29 @@ function dropStream(stream: ClipStream | null): void {
 // Without MediaSource support (or for another audio type) the whole clip is
 // buffered into a Blob and played once downloaded; the player shows a
 // loading state until then.
-function playBlob(requestId: string, blob: Blob, onUnplayable?: (cause: string) => void): void {
+// startAt (seconds): where to start instead of 0:00, when the clip is long
+// enough (a resumed reply, or a stream that broke and is replaced, RT-119).
+// It is set as soon as the length is known, which is before anything plays.
+function playBlob(
+  requestId: string,
+  blob: Blob,
+  onUnplayable?: (cause: string) => void,
+  startAt: { time: number; resumed: boolean } | null = null,
+): void {
   const audio = createAudioElement(requestId);
   audio.src = URL.createObjectURL(blob);
+  if (startAt) {
+    audio.addEventListener(
+      'loadedmetadata',
+      () => {
+        if (!(startAt.time < audio.duration)) return;
+        audio.currentTime = startAt.time;
+        if (startAt.resumed) audio.dataset.resumed = 'true';
+      },
+      { once: true },
+    );
+  }
+  applySavedSettings(audio); // before the first sound (RT-115)
   // (an emptied src means the player was closed, not a decode failure)
   audio.addEventListener('error', () => {
     if (audio.getAttribute('src')) onUnplayable?.(`media-error-${audio.error?.code ?? 0}`);
@@ -1354,6 +1476,7 @@ function replayFromCache(messageId: string): void {
   const blob = audioCache.get(messageId);
   if (!blob) return;
   cacheClip(messageId, blob); // most recently used
+  resumePlace = null; // a saved clip is whole: it plays from 0:00
   const requestId = `ra-${++requestCounter}`;
   latestRequestId = requestId;
   postToContentScript('SYNTHESIZE_REQUEST_INTERCEPTED', requestId, { fromClick: true }); // armed by a click
@@ -1392,15 +1515,32 @@ function replayFromCache(messageId: string): void {
       postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, {
         error: `Audio replay failed: ${String(error)}`,
         reason: 'error' satisfies FailureReason,
+        details: { stage: 'replay', cause: errorName(error), bytes: blob.size },
       });
     });
 }
 
-// The user closed the player while this request was still loading: its
-// download is kept for replay but must not start playing. A page script could
-// forge this message too, but it can only stop audio.
+// CANCEL_PLAYBACK: the user closed the player while this request was still
+// loading: its download is kept for replay but must not start playing. A page
+// script could forge this message too, but it can only stop audio.
+//
+// RESUME_PLACE: the read-aloud the player names failed partway, and this is
+// where the listener was (seconds); the next request for that same reply, in
+// this chat, starts there. Without a time, the place is forgotten (Close, a
+// chat change). Only the latest request can be named, and the reply is the
+// one this script saw it ask for, so no id is ever taken from a message. A
+// page script could forge this too, but it can only move where that reply's
+// next read-aloud starts, never past its end (see startStream).
 window.addEventListener('message', (event: MessageEvent) => {
   if (event.source !== window || event.data?.source !== MESSAGE_SOURCE) return;
+  if (event.data.type === 'RESUME_PLACE') {
+    const { requestId: failedId, time } = event.data;
+    resumePlace =
+      lastSynthesize && failedId === lastSynthesize.requestId && typeof time === 'number' && Number.isFinite(time) && time > 0
+        ? { messageId: lastSynthesize.messageId, page: window.location.pathname, time }
+        : null;
+    return;
+  }
   if (event.data.type !== 'CANCEL_PLAYBACK') return;
   const { requestId } = event.data;
   if (requestId === latestRequestId) latestRequestId = null;
@@ -1584,7 +1724,16 @@ window.fetch = async function (
 
   const requestId = `ra-${++requestCounter}`;
   latestRequestId = requestId;
-  postToContentScript('SYNTHESIZE_REQUEST_INTERCEPTED', requestId, { fromClick: fromClick(messageId) });
+  // A place is good for one request, for the reply it was left in, in the
+  // chat it was left in. (If this request fails too, the player says again
+  // where to resume.)
+  const place = resumePlace;
+  resumePlace = null;
+  const resumeAt =
+    place && place.messageId === messageId && place.page === window.location.pathname ? place.time : null;
+  lastSynthesize = messageId ? { requestId, messageId } : null;
+  // resumed: the player keeps its place until this one has played
+  postToContentScript('SYNTHESIZE_REQUEST_INTERCEPTED', requestId, { fromClick: fromClick(messageId), resumed: resumeAt !== null });
 
   // Our download follows ChatGPT's request but not its cancel signal: when
   // the user switches chats, ChatGPT cancels it, yet the audio (already
@@ -1656,14 +1805,18 @@ window.fetch = async function (
       extra: { status?: number; cause: string; reason?: FailureReason; aborted?: boolean; buffered?: boolean },
     ): void => {
       const { status, cause, ...forPlayer } = extra;
+      const seconds = Math.round((Date.now() - downloadStartedAt) / 100) / 10;
       reportOutcome(extra.aborted ? 'cancelled' : 'failed', {
         stage,
         status,
         cause: extra.aborted ? `${abortCause ?? 'abort'}/${cause}` : cause,
-        startedAt: downloadStartedAt,
+        seconds,
         bytes: received,
       });
-      postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, { error, ...forPlayer });
+      // details: what the console line above says, for the player's "Copy
+      // details". Codes and numbers; the player checks each one again.
+      const details = { stage, ...(status !== undefined ? { status } : {}), cause, seconds, bytes: received };
+      postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, { error, ...forPlayer, details });
     };
     let response: Response;
     try {
@@ -1700,8 +1853,26 @@ window.fetch = async function (
       return response;
     }
 
-    let stream: ClipStream | null = null;
+    let stream = null as ClipStream | null;
     let analysis: PauseAnalysis | null = null;
+    // An exception in our own playback code is not a failed download (RT-119).
+    // Each step of ours runs through here: if one throws, the download goes
+    // on, ChatGPT still gets its answer, and the clip plays from the full
+    // download instead. One console line, with the error's name only.
+    let setupBroke = false;
+    const ourOwn = (step: () => void): boolean => {
+      try {
+        step();
+        return true;
+      } catch (error) {
+        if (!setupBroke) warn(`playback setup failed (${errorName(error)}); playing the downloaded clip instead`);
+        setupBroke = true;
+        return false;
+      }
+    };
+    const unplayable = (cause: string): void => dropUnplayable(messageId, cause);
+    let downloaded = false; // the whole response arrived, and holds audio
+    let announced = false; // the player was told the clip is complete
     // Per-clip diagnostics for the debug console (gathered only when debug is on)
     const contentLength = Number(response.headers.get('content-length')) || null;
     const lookAhead: { at: string; seconds: number }[] = [];
@@ -1726,15 +1897,19 @@ window.fetch = async function (
           analysis = null;
         }
         const liveAnalysis = analysis;
-        stream = startStream(
-          requestId,
-          (frames, bufferedSeconds) => liveAnalysis?.onBufferedUpdate(frames, bufferedSeconds),
-          (cause) => dropUnplayable(messageId, cause),
-        );
+        ourOwn(() => {
+          stream = startStream(
+            requestId,
+            (frames, bufferedSeconds) => liveAnalysis?.onBufferedUpdate(frames, bufferedSeconds),
+            unplayable,
+            resumeAt,
+          );
+        });
         const chunks: Uint8Array[] = []; // the saved clip, in order
         const reader = response.body.getReader();
         let carry: Uint8Array = new Uint8Array(0);
-        let streaming = true;
+        let streaming = stream !== null;
+        if (!streaming) analysis?.stop('streaming stopped');
         let lastSampleAt = downloadStartedAt;
         let framed = false; // at least one whole ADTS frame arrived
         for (;;) {
@@ -1770,13 +1945,17 @@ window.fetch = async function (
             // arrays, so a long clip is held in memory once, not twice.
             const whole = bytes.subarray(0, cut);
             chunks.push(whole);
-            streaming = stream.append(whole, frames);
+            const live = stream as ClipStream;
+            if (!ourOwn(() => (streaming = live.append(whole, frames)))) {
+              streaming = false;
+              ourOwn(() => live.abandon('playback setup error')); // the full clip takes over on completion
+            }
             if (streaming) analysis?.feed(whole);
             else analysis?.stop('streaming stopped');
           }
           // Not ADTS after all: stop trying (the full clip plays once downloaded)
           else if (carry.length > MAX_UNFRAMED_BYTES) {
-            stream.abandon('no ADTS frames');
+            ourOwn(() => stream?.abandon('no ADTS frames'));
             analysis?.stop('no ADTS frames');
             streaming = false;
           }
@@ -1813,19 +1992,27 @@ window.fetch = async function (
       // makes ChatGPT ask again on the next click. A TypeError, as fetch
       // itself raises for a response that never properly arrived.
       if (emptyAudio) throw new TypeError('The read-aloud response held no audio.');
+      downloaded = true; // from here on, nothing that goes wrong is the download's fault
       if (debugEnabled() && analysis) {
         lookAhead.push({ at: 'end', seconds: analysis.framesFed() * analysis.frameSeconds() - (stream?.audio.currentTime ?? 0) });
       }
       if (messageId) cacheClip(messageId, blob);
       if (stream) {
         // Already playing (or closed/replaced meanwhile: then nothing to do)
-        if (stream.audio.isConnected) stream.finish(blob);
+        const live = stream;
+        if (live.audio.isConnected && !ourOwn(() => live.finish(blob)) && requestId === latestRequestId) {
+          // The stream is past helping: a new element plays the whole clip
+          // from the same position. (The player attaches to it on COMPLETED.)
+          const at = { time: live.audio.currentTime || 0, resumed: false };
+          ourOwn(() => playBlob(requestId, blob, unplayable, at.time > 0 ? at : null));
+        }
       } else if (requestId === latestRequestId) {
         // A newer read-aloud started, or the user closed the player, while we
         // downloaded: keep the clip for replay, but don't play it
-        playBlob(requestId, blob, (cause) => dropUnplayable(messageId, cause));
+        ourOwn(() => playBlob(requestId, blob, unplayable, resumeAt !== null ? { time: resumeAt, resumed: true } : null));
       }
       debugLog('clip ready', { requestId, bytes: blob.size, type: contentType, streamed: !!stream });
+      announced = true;
       postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, {
         statusCode: response.status,
       });
@@ -1841,6 +2028,16 @@ window.fetch = async function (
         analysis,
       });
     } catch (error) {
+      if (downloaded) {
+        // Something of ours threw after the download completed (RT-119):
+        // ChatGPT's request succeeded, and it is answered as such
+        ourOwn(() => {
+          throw error;
+        });
+        if (!announced) postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, { statusCode: response.status });
+        if (!callerSignal?.aborted) expectSilentPlay(); // as below: ChatGPT plays this one too
+        return silentResponse();
+      }
       const aborted = wasAborted(error);
       analysis?.stop('download interrupted');
       // A broken connection is not a Stop: whatever already arrived keeps

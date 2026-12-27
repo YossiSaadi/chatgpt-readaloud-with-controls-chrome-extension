@@ -193,7 +193,7 @@ Chrome (plain Chromium has no AAC decoder), read `dist/`, talk only to a server 
 on `127.0.0.1`, never open chatgpt.com, and stop only the Chrome they started. CI runs both
 in its `playback` job, beside the main checks.
 
-- `pnpm lane:playback` (`scripts/playback-lane.mjs`, about 40 seconds) plays clips through
+- `pnpm lane:playback` (`scripts/playback-lane.mjs`, about a minute) plays clips through
   the real interceptor and player on a small stand-in page, with real mouse clicks. Its
   scenarios: a clip plays to its end and the player closes; a download that drops plays out
   what arrived and then shows the error; a stall shows "Buffering…" and resumes; a stall
@@ -201,7 +201,11 @@ in its `playback` job, beside the main checks.
   aloud once, and one new request follows); an empty 200; replay from memory; Close while
   downloading; a newer read-aloud replacing an older one; the play button after the browser
   blocked autoplay; the ±10 s buttons; and a hidden tab that keeps downloading, playing and
-  taking the play/pause and rewind shortcuts. Every scenario also counts the audio requests
+  taking the play/pause and rewind shortcuts; resuming after a drop (a little before where
+  it stopped, one new request, nothing played from the beginning), a new clip shorter than
+  that point, and a second failure; Copy details; saved settings before the first sound; a
+  Read aloud pressed before the player loaded; and an exception in the extension's own
+  playback setup. Every scenario also counts the audio requests
   that reached the server, so a retry or re-download by the extension fails it.
   `--list` names the scenarios and `--only drop,stall` runs some of them. A failed scenario
   is tried once more, and the output says so when that happens. A scenario the browser
@@ -385,13 +389,15 @@ The audio comes from ChatGPT's own read-aloud request; the extension plays it an
 
 **Try again** presses ChatGPT's own Read aloud button for the same reply — the same as doing it by hand. It is offered only while that reply's button is on the page; otherwise the message says "Try Read aloud again", and you can scroll to the reply and press it.
 
+**It picks up near where it stopped** — when a read-aloud failed or stalled partway, the next one for the same reply (Try again, or pressing Read aloud on it yourself) starts a few seconds before the point you had reached, at the start of a sentence or phrase when one is known. Until the new download gets there the player shows "Buffering…" and plays nothing from the beginning. To hear it from the start instead, press <kbd>Home</kbd> on the progress bar, or close the player and press Read aloud again; the −10 s button steps back as usual. The place is kept only in the tab's memory, and is forgotten when the clip finishes, when you close the player, start another reply or switch chats. If the new audio turns out shorter than that point, it plays from its start.
+
 **Reporting it** — please [open an issue](https://github.com/YossiSaadi/chatgpt-readaloud-with-controls-chrome-extension/issues) with:
 
 - your browser and its version (for example Chrome 143 on Windows 11, or Quetta on Android 15), and the extension's version
 - the exact message the player showed
-- the console line: open the page's developer tools (<kbd>F12</kbd> → Console) and copy the line that starts with `[ChatGPT Read Aloud Controls] read-aloud failed:` or `read-aloud cancelled:`, for example `read-aloud failed: stage=download status=200 cause=TypeError after=41.3s bytes=280000 v1.9.0`
+- the details line: press **Copy details** under the message and paste it, for example `read-aloud failed: stage=download status=200 cause=TypeError after=41.3s bytes=280000 v1.9.0 browser=Chrome/143`. The same line, without the browser, is in the page console (<kbd>F12</kbd> → Console), where a cancelled read-aloud prints `read-aloud cancelled:` too
 
-That line holds only fixed words and numbers — the stage, the HTTP status, the cause, seconds, bytes and the version. It contains no chat content: no text, titles, ids or addresses.
+That line holds only fixed words and numbers — the stage, the HTTP status, the cause, seconds, bytes, the version, and the browser's name and version. It contains no chat content: no text, titles, ids or addresses. Copy details puts it on your clipboard and nowhere else.
 
 ## 📝 **Changelog**
 
@@ -413,6 +419,14 @@ That line holds only fixed words and numbers — the stage, the HTTP status, the
 - Autoplay: two ChatGPT tabs no longer read aloud at the same time. While one tab is playing (also a clip you started yourself), a new reply in another tab waits and is read when that audio ends. A reply you click yourself always plays at once.
 - Autoplay: a start that fails no longer sets off a series of further clicks, and a clip that failed no longer holds back the next new reply. Closing the player cancels a start that is still opening ChatGPT's "More actions" menu.
 - Clicking Read aloud on another reply just as a download completes no longer gets swallowed or replaced by the wrong clip.
+- **Picks up where it stopped**: after a read-aloud fails or stalls partway, the next one for the same reply (Try again, or Read aloud pressed by hand) starts a few seconds before where you were instead of at 0:00. <kbd>Home</kbd>, or Close and Read aloud again, starts over; −10 s steps back as usual. The place is kept in the tab's memory only; a clip that did not fail always starts at the beginning.
+- **Copy details**: an error now has a small Copy details action that copies the diagnostics line (fixed words and numbers, plus the browser's name and version) for a report.
+- Saved volume, mute and speed apply from the very first sound of a clip.
+- A Read aloud pressed while the page is still loading no longer plays without the player.
+- An internal playback error no longer shows up in ChatGPT as a failed request; the clip plays from the completed download.
+- A clip that broke off partway shows its real length instead of "Calculating…", and no longer offers a download that will never be ready.
+- <kbd>Home</kbd>, <kbd>←</kbd>, <kbd>↓</kbd> and <kbd>Page Down</kbd> on the progress bar work while a clip is still downloading.
+- Diagnostics: one console line when a finished clip is far shorter than its reply's text (the text itself is never printed).
 
 ### v1.9.0 (Latest)
 

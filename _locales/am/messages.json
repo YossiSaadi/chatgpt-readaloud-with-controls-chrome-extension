@@ -225,6 +225,18 @@
     "message": "ይህን ቅንጥብ ማጫወት አልተቻለም። እንደገና ለመስማት ገጹን ዳግም ይጫኑ።",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "ዝርዝሮችን ቅዳ",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "ተቀድቷል",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "ከቆመበት አካባቢ ቀጥሏል",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "እንደገና ሞክር",
     "description": "Player UI. English: Try again"

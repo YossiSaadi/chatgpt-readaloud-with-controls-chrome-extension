@@ -225,6 +225,18 @@
     "message": "이 클립을 재생할 수 없습니다. 다시 들으려면 페이지를 새로고침하세요.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "세부 정보 복사",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "복사됨",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "멈춘 지점 근처에서 다시 재생합니다",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "다시 시도",
     "description": "Player UI. English: Try again"

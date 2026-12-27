@@ -225,6 +225,18 @@
     "message": "Tento úryvek se nepodařilo přehrát. Znovu ho uslyšíte po obnovení stránky.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "Kopírovat podrobnosti",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "Zkopírováno",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "Pokračuje se poblíž místa, kde se přehrávání zastavilo",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "Zkusit znovu",
     "description": "Player UI. English: Try again"

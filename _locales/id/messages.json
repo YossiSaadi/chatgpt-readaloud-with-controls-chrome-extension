@@ -225,6 +225,18 @@
     "message": "Klip ini tidak dapat diputar. Muat ulang halaman untuk mendengarkannya lagi.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "Salin detail",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "Disalin",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "Dilanjutkan dari dekat tempat terhentinya",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "Coba lagi",
     "description": "Player UI. English: Try again"

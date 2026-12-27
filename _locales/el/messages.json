@@ -225,6 +225,18 @@
     "message": "Δεν ήταν δυνατή η αναπαραγωγή αυτού του αποσπάσματος. Επαναφορτώστε τη σελίδα για να το ακούσετε ξανά.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "Αντιγραφή λεπτομερειών",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "Αντιγράφηκε",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "Συνέχεια κοντά στο σημείο όπου σταμάτησε",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "Δοκιμάστε ξανά",
     "description": "Player UI. English: Try again"

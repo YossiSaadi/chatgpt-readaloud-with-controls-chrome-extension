@@ -225,6 +225,18 @@
     "message": "Šio įrašo nepavyko paleisti. Įkelkite puslapį iš naujo, kad išgirstumėte jį dar kartą.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "Kopijuoti išsamią informaciją",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "Nukopijuota",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "Tęsiama netoli vietos, kur sustojo",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "Bandyti dar kartą",
     "description": "Player UI. English: Try again"

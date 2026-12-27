@@ -225,6 +225,18 @@
     "message": "Aquest clip no s'ha pogut reproduir. Torna a carregar la pàgina per tornar-lo a escoltar.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "Copia els detalls",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "Copiat",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "S'ha reprès a prop d'on es va aturar",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "Torna-ho a provar",
     "description": "Player UI. English: Try again"

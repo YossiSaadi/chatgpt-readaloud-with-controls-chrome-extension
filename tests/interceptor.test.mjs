@@ -9,7 +9,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/interceptor.ts', im
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;
 
-function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder, EncodedAudioChunk, clock = { now: 0 }, online = true, version, manualTimers = false, playsResponses = true } = {}) {
+function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder, EncodedAudioChunk, clock = { now: 0 }, online = true, version, manualTimers = false, playsResponses = true, storage = {} } = {}) {
   const messages = [];
   const elements = [];
   let lastElement = null; // the newest element, even once it is removed
@@ -24,13 +24,15 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder
   const windowListeners = [];
   const window = {
     fetch,
-    location: { origin: 'https://chatgpt.com' },
+    location: { origin: 'https://chatgpt.com', pathname: '/c/one' },
     postMessage: (message) => messages.push(message),
     addEventListener: (type, listener) => windowListeners.push(listener),
   };
   // Records the media title at the moment each element starts playing
   const mediaSession = { metadata: null };
   const titlesAtPlay = [];
+  // The element's settings and position at the moment it starts playing
+  const playsWith = [];
   // Message containers the interceptor can look up by id. querySelectorAll
   // returns only connected nodes, as a real DOM does, so a removed reply is not
   // found (this is how a Stop, whose node stays, is told from a chat switch).
@@ -67,7 +69,10 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder
     dispatch(type) { (this.listeners[type] ?? []).splice(0).forEach((listener) => listener()); }
     play() {
       // (only our own element's playback is recorded, not ChatGPT's)
-      if (!(this instanceof TestMediaElement)) titlesAtPlay.push(mediaSession.metadata?.title ?? null);
+      if (!(this instanceof TestMediaElement)) {
+        titlesAtPlay.push(mediaSession.metadata?.title ?? null);
+        playsWith.push({ volume: this.volume, muted: this.muted, playbackRate: this.playbackRate, defaultPlaybackRate: this.defaultPlaybackRate, currentTime: this.currentTime });
+      }
       if (autoplay.blocked) return Promise.reject(new DOMException('play() failed because the user didn\'t interact with the document first.', 'NotAllowedError'));
       return Promise.resolve();
     }
@@ -89,7 +94,7 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder
   };
   vm.runInNewContext(code, {
     window, document, URL: TestURL, Response, Request, AbortController, DOMException, Uint8Array, Int16Array, Float32Array, Blob, atob, exports: {}, MediaSource, OfflineAudioContext, AudioDecoder, EncodedAudioChunk,
-    localStorage: { getItem: () => null },
+    localStorage: { getItem: (key) => storage[key] ?? null },
     console: { warn: (message) => warnings.push(message), log: () => {} }, ...timeouts,
     HTMLMediaElement: TestMediaElement, Date: { now: () => clock.now },
     navigator,
@@ -140,6 +145,10 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder
   const cancel = (requestId) =>
     windowListeners.forEach((listener) =>
       listener({ source: window, data: { source: 'chatgpt-read-aloud-controls', type: 'CANCEL_PLAYBACK', requestId } }));
+  // Any message the content script posts to the interceptor
+  const post = (type, extra = {}) =>
+    windowListeners.forEach((listener) =>
+      listener({ source: window, data: { source: 'chatgpt-read-aloud-controls', type, ...extra } }));
   // Registers a message container the interceptor can find by id; the test can
   // set node.isConnected = false to stand for ChatGPT removing it on a switch
   const addMessageNode = (messageId) => {
@@ -150,7 +159,7 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder
     messageNodes.push(node);
     return node;
   };
-  return { window, messages, blobs, elements, lastElement: () => lastElement, clickInMessage, clickMenuItem, clickElsewhere, clickInPlayer, chatGPTPlays, chatGPTAudio, autoplay, clock, cancel, titlesAtPlay, warnings, addMessageNode, navigator, runTimers };
+  return { window, messages, blobs, elements, lastElement: () => lastElement, clickInMessage, clickMenuItem, clickElsewhere, clickInPlayer, chatGPTPlays, chatGPTAudio, autoplay, clock, cancel, titlesAtPlay, playsWith, post, warnings, addMessageNode, navigator, runTimers };
 }
 
 // How long Chrome says the silent clip is (5 frames of 1024 samples at 24 kHz)
@@ -620,6 +629,9 @@ function fakeMediaSource({ failAppend = false, sampleRate = 24000, bufferedEnd, 
     addEventListener(type, listener) { (this.listeners[type] ??= []).push(listener); }
     addSourceBuffer() { this.buffer = new FakeSourceBuffer(this); return this.buffer; }
     endOfStream() { this.ended = true; this.endings++; this.readyState = 'ended'; }
+    // How far the playhead may go beyond what is buffered while the stream is open
+    setLiveSeekableRange(start, end) { this.live = [start, end]; this.liveRanges = [...(this.liveRanges ?? []), [start, end]]; }
+    clearLiveSeekableRange() { this.live = null; }
     // An append, a remove or a new timestampOffset reopens an ended stream
     reopen() { if (this.readyState === 'ended') { this.readyState = 'open'; this.ended = false; } }
   }
@@ -2988,4 +3000,336 @@ test('RT-107: when the browser blocks autoplay, the clip is still delivered for 
     assert.ok(types(app.messages).includes('SYNTHESIZE_REQUEST_COMPLETED'));
     assert.equal(app.elements.length, 1);
   }
+});
+// ---- PR 6: settings before the first sound, resume after a failure, our own exceptions ----
+
+const PREFS_KEY = 'chatgpt-read-aloud-controls:prefs';
+const savedPrefs = (prefs) => ({ [PREFS_KEY]: JSON.stringify(prefs) });
+
+test('RT-115: the saved volume, mute and speed are on the element before it first plays (stream, whole clip, replay)', async () => {
+  const storage = savedPrefs({ speed: 1.5, volume: 0.4, muted: true });
+  const expected = { volume: 0.4, muted: true, playbackRate: 1.5, defaultPlaybackRate: 1.5 };
+  const settings = ({ volume, muted, playbackRate, defaultPlaybackRate }) => ({ volume, muted, playbackRate, defaultPlaybackRate });
+
+  // Streamed, and then replayed from memory
+  const mse = fakeMediaSource();
+  const app = loadInterceptor(async () => streamedResponse(adts(300, 200)), { ...mse, storage });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.deepEqual(app.playsWith.map(settings), [expected], 'the stream');
+  app.clickInMessage('m1');
+  await app.chatGPTPlays();
+  await settle();
+  assert.deepEqual(settings(app.playsWith.at(-1)), expected, 'the replay');
+
+  // The whole clip, where it cannot be streamed
+  const plain = loadInterceptor(async () => audioResponse(), { storage });
+  await plain.window.fetch(synthesizeUrl('m1'));
+  assert.deepEqual(plain.playsWith.map(settings), [expected], 'the whole clip');
+});
+
+test('RT-115: settings that are missing or not ours leave the element alone', async () => {
+  for (const stored of [undefined, 'not json', 'null', JSON.stringify({ speed: 7, volume: 3, muted: 'yes' }), JSON.stringify({ speed: '2', volume: -1 })]) {
+    const app = loadInterceptor(async () => audioResponse(), { storage: stored === undefined ? {} : { [PREFS_KEY]: stored } });
+    await app.window.fetch(synthesizeUrl('m1'));
+    assert.equal(app.playsWith.length, 1, String(stored));
+    const { volume, muted, playbackRate, defaultPlaybackRate } = app.playsWith[0];
+    assert.deepEqual([volume, muted, playbackRate, defaultPlaybackRate], [undefined, undefined, undefined, undefined], String(stored));
+  }
+});
+
+// A reply whose first read-aloud broke off after it started playing, then
+// further requests answered in turn. 1000 frames at 24 kHz are about 42.7 s.
+async function resumeSetup(next, options = {}) {
+  let app;
+  const mse = fakeMediaSource({ playhead: () => app?.lastElement()?.currentTime ?? 0 });
+  const responses = [() => brokenResponse(adts(300, 200), { before: () => streamingStarted(app)() }), ...next];
+  app = loadInterceptor(async () => responses.shift()(), { ...mse, ...options });
+  await assert.rejects(app.window.fetch(synthesizeUrl('m1')));
+  await settle();
+  app.cancel('ra-1'); // the player, once the buffered audio has played out
+  return { app, mse };
+}
+const intercepted = (app) => app.messages.filter((m) => m.type === 'SYNTHESIZE_REQUEST_INTERCEPTED');
+const longFrames = () => chunksOf(numberedFrames(1000), 100);
+
+test('resume: the next request for the reply that failed starts at the place, and nothing plays from the beginning', async () => {
+  const { app, mse } = await resumeSetup([() => streamedResponse(longFrames(), 0), () => streamedResponse(longFrames(), 0)]);
+  app.post('RESUME_PLACE', { requestId: 'ra-1', time: 30 });
+  app.playsWith.length = 0;
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+
+  assert.equal(intercepted(app).at(-1).resumed, true, 'the player is told this one is resumed');
+  const audio = app.elements[0];
+  assert.equal(app.playsWith.length, 1, 'played once');
+  assert.equal(app.playsWith[0].currentTime, 30, 'the playhead was at the place before playback was started');
+  assert.equal(audio.currentTime, 30, 'and stays there: the clip is long enough');
+  assert.equal(audio.dataset.resumed, 'true', 'marked for the player to say so');
+  assert.ok(mse.sources.at(-1).ended, 'the clip completes as usual');
+  assert.ok(mse.sources.at(-1).buffer.positions().includes(frameAt(30)), 'the audio at the place is buffered');
+  assert.deepEqual(mse.sources.at(-1).buffer.misplaced(), [], 'every frame sits at its own time');
+
+  // One request only: the clip completed, so a later request starts at 0:00
+  app.cancel('ra-2');
+  app.playsWith.length = 0;
+  app.post('RESUME_PLACE', { requestId: 'ra-1', time: 30 }); // a stale id: ignored
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.notEqual(intercepted(app).at(-1).resumed, true);
+  assert.equal(app.playsWith[0].currentTime, 0);
+  assert.equal(app.elements[0].dataset.resumed, undefined);
+});
+
+test('resume: the playhead is allowed out to the place while it waits there, and only then', async () => {
+  // Chrome keeps the playhead of an open stream inside what is buffered
+  // unless the stream says it may go further (seen in headless Chrome: a
+  // place at 2.9 s was pulled back to the 1.5 s buffered so far)
+  const { app, mse } = await resumeSetup([() => streamedResponse(longFrames(), 0), () => streamedResponse(longFrames(), 0)]);
+  app.post('RESUME_PLACE', { requestId: 'ra-1', time: 30 });
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  const source = mse.sources.at(-1);
+  assert.deepEqual(source.liveRanges, [[0, 30]], 'out to the place, once');
+  assert.equal(source.live, null, 'withdrawn once the audio reached the place');
+  assert.equal(mse.sources[0].liveRanges, undefined, 'never for a clip that is not resumed');
+});
+
+test('resume: where the browser cannot hold the playhead at the place, the clip starts at 0:00 and does not claim to have resumed', async () => {
+  const { app, mse } = await resumeSetup([() => streamedResponse(longFrames(), 0), () => streamedResponse(longFrames(), 0)]);
+  delete mse.MediaSource.prototype.setLiveSeekableRange;
+  app.post('RESUME_PLACE', { requestId: 'ra-1', time: 30 });
+  app.playsWith.length = 0;
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.equal(app.playsWith[0].currentTime, 0);
+  assert.equal(app.elements[0].dataset.resumed, undefined);
+  assert.ok(mse.sources.at(-1).ended, 'and plays as usual');
+});
+
+test('resume: without a place from the player, a request after a failure starts at 0:00', async () => {
+  const { app } = await resumeSetup([() => streamedResponse(longFrames(), 0)]);
+  app.playsWith.length = 0;
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.notEqual(intercepted(app).at(-1).resumed, true);
+  assert.equal(app.playsWith[0].currentTime, 0);
+});
+
+test('resume: a different reply, another chat, or the player taking the place back all start at 0:00', async () => {
+  // A different reply: starts at 0:00, and the place is gone for good
+  let { app } = await resumeSetup([() => streamedResponse(longFrames(), 0), () => streamedResponse(longFrames(), 0)]);
+  app.post('RESUME_PLACE', { requestId: 'ra-1', time: 30 });
+  app.playsWith.length = 0;
+  await app.window.fetch(synthesizeUrl('m2'));
+  await settle();
+  assert.notEqual(intercepted(app).at(-1).resumed, true, 'another reply');
+  assert.equal(app.playsWith[0].currentTime, 0);
+  app.cancel('ra-2');
+  app.playsWith.length = 0;
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.notEqual(intercepted(app).at(-1).resumed, true, 'the first reply again: its place was dropped');
+  assert.equal(app.playsWith[0].currentTime, 0);
+
+  // Another chat by the time of the request
+  ({ app } = await resumeSetup([() => streamedResponse(longFrames(), 0)]));
+  app.post('RESUME_PLACE', { requestId: 'ra-1', time: 30 });
+  app.window.location.pathname = '/c/two';
+  app.playsWith.length = 0;
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.notEqual(intercepted(app).at(-1).resumed, true, 'another chat');
+  assert.equal(app.playsWith[0].currentTime, 0);
+
+  // The player forgets it (Close, a chat change): a message without a time
+  ({ app } = await resumeSetup([() => streamedResponse(longFrames(), 0)]));
+  app.post('RESUME_PLACE', { requestId: 'ra-1', time: 30 });
+  app.post('RESUME_PLACE', { requestId: 'ra-1' });
+  app.playsWith.length = 0;
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.notEqual(intercepted(app).at(-1).resumed, true, 'forgotten');
+  assert.equal(app.playsWith[0].currentTime, 0);
+});
+
+test('resume: a place that is not a plain positive number of seconds, or names another request, is ignored', async () => {
+  for (const place of [{ requestId: 'ra-1', time: '30' }, { requestId: 'ra-1', time: NaN }, { requestId: 'ra-1', time: Infinity }, { requestId: 'ra-1', time: -5 }, { requestId: 'ra-1', time: 0 }, { requestId: 'ra-9', time: 30 }, { time: 30 }]) {
+    const { app } = await resumeSetup([() => streamedResponse(longFrames(), 0)]);
+    app.post('RESUME_PLACE', place);
+    app.playsWith.length = 0;
+    await app.window.fetch(synthesizeUrl('m1'));
+    await settle();
+    assert.notEqual(intercepted(app).at(-1).resumed, true, JSON.stringify(place));
+    assert.equal(app.playsWith[0].currentTime, 0, JSON.stringify(place));
+  }
+});
+
+test('resume: a new clip shorter than the place plays from its start, and never ends by itself at once', async () => {
+  // 1000 frames are 42.7 s: a place at 60 s is past the end of this clip
+  const { app, mse } = await resumeSetup([() => streamedResponse(longFrames(), 0)]);
+  app.post('RESUME_PLACE', { requestId: 'ra-1', time: 60 });
+  let positionAtEnd = null;
+  const endOfStream = mse.MediaSource.prototype.endOfStream;
+  mse.MediaSource.prototype.endOfStream = function () {
+    positionAtEnd = app.lastElement().currentTime;
+    return endOfStream.call(this);
+  };
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  const audio = app.elements[0];
+  assert.ok(mse.sources.at(-1).ended);
+  assert.equal(positionAtEnd, 0, 'the playhead went back to the start before the stream was ended (else the element ends at once)');
+  assert.equal(audio.currentTime, 0);
+  assert.equal(audio.dataset.resumed, undefined, 'no longer marked as resumed');
+  assert.equal(types(app.messages).filter((t) => t !== 'PAUSES').at(-1), 'SYNTHESIZE_REQUEST_COMPLETED');
+});
+
+test('resume: a seek the user made while waiting is left alone when the clip completes', async () => {
+  const { app, mse } = await resumeSetup([() => streamedResponse(longFrames(), 5)]);
+  app.post('RESUME_PLACE', { requestId: 'ra-1', time: 40 });
+  const done = app.window.fetch(synthesizeUrl('m1'));
+  await waitFor(() => app.elements[0]?.currentTime === 40);
+  const audio = app.elements[0];
+  await waitFor(() => mse.sources.at(-1).buffer.frames >= 100);
+  audio.currentTime = 2; // Home, a skip back: into audio that has arrived
+  audio.dispatch('seeking');
+  await done;
+  await settle();
+  assert.equal(audio.currentTime, 2, 'the user\u2019s seek wins');
+  assert.ok(mse.sources.at(-1).ended);
+});
+
+test('resume: when the stream fails over to the full clip, that clip starts at the place too (or at its start if it is shorter)', async () => {
+  for (const [duration, expected, resumed] of [[100, 30, 'true'], [10, 0, undefined]]) {
+    let app;
+    const failing = fakeMediaSource({ failAppend: true });
+    const working = fakeMediaSource();
+    const responses = [() => brokenResponse(adts(300, 200), { before: () => streamingStarted(app)() }), () => streamedResponse(adts(300, 200))];
+    let use = working;
+    class Switching { static isTypeSupported(type) { return type === 'audio/aac'; } constructor() { return new use.MediaSource(); } }
+    app = loadInterceptor(async () => responses.shift()(), { MediaSource: Switching });
+    await assert.rejects(app.window.fetch(synthesizeUrl('m1')));
+    await settle();
+    app.cancel('ra-1');
+    app.post('RESUME_PLACE', { requestId: 'ra-1', time: 30 });
+    use = failing;
+    await app.window.fetch(synthesizeUrl('m1'));
+    await settle();
+    const audio = app.elements[0];
+    assert.equal(audio.src, audio.dataset.downloadUrl, 'the full clip');
+    audio.duration = duration;
+    audio.dispatch('loadedmetadata');
+    assert.equal(audio.currentTime, expected, `a ${duration} s clip`);
+    assert.equal(audio.dataset.resumed, resumed);
+  }
+});
+
+test('RT-119: an exception while setting up playback is not a failed download: ChatGPT gets its answer and the whole clip plays', async () => {
+  class Throwing {
+    static isTypeSupported(type) { return type === 'audio/aac'; }
+    constructor() { throw new TypeError('MediaSource is broken'); }
+  }
+  const clip = join(...adts(300, 200, 250));
+  const app = loadInterceptor(async () => streamedResponse([clip.slice(0, 350), clip.slice(350)]), { MediaSource: Throwing });
+  const response = await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.equal(response.status, 200, 'ChatGPT gets the silent clip, not a network error');
+  assert.equal(response.headers.get('content-type'), 'audio/aac');
+  assert.deepEqual(types(settled(app)), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED'], 'no failure is reported');
+  assert.equal(app.elements.length, 1);
+  assert.equal(app.playsWith.length, 1, 'the clip plays');
+  assert.equal((await app.blobs.at(-1).arrayBuffer()).byteLength, clip.length, 'from the full download');
+  assert.deepEqual(outcomeLines(app), [], 'not counted as a failed read-aloud');
+  assert.equal(app.warnings.filter((w) => /playback setup failed \(TypeError\)/.test(w)).length, 1, 'one line says what happened, by name only');
+  assert.ok(!app.warnings.some((w) => /broken/.test(w)), 'the error\u2019s own text is not printed');
+
+  // And the clip was kept: the next click replays it
+  app.messages.length = 0;
+  app.clickInMessage('m1');
+  await app.chatGPTPlays();
+  assert.equal(app.messages[0]?.type, 'SYNTHESIZE_REQUEST_INTERCEPTED');
+});
+
+test('RT-119/102: something of ours throwing after the download completed still answers ChatGPT, which is expected to play that answer', async () => {
+  const app = loadInterceptor(async () => streamedResponse([join(...adts(300, 200, 250))]), { ...fakeMediaSource(), playsResponses: false });
+  await app.window.fetch(synthesizeUrl('a'));
+  await app.chatGPTPlays(); // ChatGPT plays A's silent clip
+  // The very last step of B's download throws (here: telling the player)
+  const post = app.window.postMessage;
+  app.window.postMessage = (message, origin) => {
+    if (message.type === 'SYNTHESIZE_REQUEST_COMPLETED') throw new Error('broken on purpose');
+    return post(message, origin);
+  };
+  const response = await app.window.fetch(synthesizeUrl('b'));
+  app.window.postMessage = post;
+  await settle();
+  assert.equal(response.status, 200, 'ChatGPT gets its answer, not a network error');
+  assert.ok(!types(settled(app)).includes('SYNTHESIZE_REQUEST_FAILED'), 'and no failure is reported');
+  assert.deepEqual(outcomeLines(app), []);
+  assert.equal(app.elements[0].dataset.requestId, 'ra-2', 'B plays');
+  app.messages.length = 0;
+  app.clickInMessage('a'); // (Copy in A, say) just before ChatGPT plays B's silent clip
+  await app.chatGPTPlays();
+  assert.deepEqual(types(settled(app)), [], 'that playback is B\u2019s response, not a replay of A');
+  assert.equal(app.elements[0].dataset.requestId, 'ra-2', 'B is still the clip');
+});
+
+test('RT-119: an exception in the stream partway through hands over to the full clip on the same element', async () => {
+  const mse = fakeMediaSource();
+  let appends = 0;
+  const addSourceBuffer = mse.MediaSource.prototype.addSourceBuffer;
+  mse.MediaSource.prototype.addSourceBuffer = function () {
+    const buffer = addSourceBuffer.call(this);
+    let updating = false;
+    Object.defineProperty(buffer, 'updating', {
+      get() { if (appends >= 2) throw new RangeError('the buffer went away'); return updating; },
+      set(value) { updating = value; if (value) appends++; },
+    });
+    return buffer;
+  };
+  const frames = adts(300, 200, 250, 280);
+  const app = loadInterceptor(async () => streamedResponse(frames, 5), mse);
+  const response = await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  assert.equal(response.status, 200);
+  assert.ok(!types(app.messages).includes('SYNTHESIZE_REQUEST_FAILED'));
+  assert.equal(types(settled(app)).at(-1), 'SYNTHESIZE_REQUEST_COMPLETED');
+  const audio = app.elements[0];
+  assert.equal(app.elements.length, 1, 'the same element, so the player stays attached');
+  assert.equal(audio.src, audio.dataset.downloadUrl, 'now playing the full clip');
+  assert.equal((await app.blobs.at(-1).arrayBuffer()).byteLength, join(...frames).length);
+  assert.deepEqual(outcomeLines(app), []);
+});
+
+test('RT-119: a download that really breaks is still a failure for ChatGPT, even after an exception of our own', async () => {
+  class Throwing {
+    static isTypeSupported(type) { return type === 'audio/aac'; }
+    constructor() { throw new TypeError('MediaSource is broken'); }
+  }
+  const error = new TypeError('network error');
+  const app = loadInterceptor(async () => brokenResponse(adts(300, 200), { error }), { MediaSource: Throwing });
+  await assert.rejects(app.window.fetch(synthesizeUrl('m1')), (caught) => caught === error);
+  assert.equal(app.messages.at(-1).type, 'SYNTHESIZE_REQUEST_FAILED');
+  assert.equal(outcomeLines(app).length, 1);
+});
+
+test('a failure tells the player its stage, status, cause, seconds and bytes, as codes and numbers only', async () => {
+  const clock = { now: 1000 };
+  // HTTP error
+  let app = loadInterceptor(async () => new Response('secret words', { status: 503 }), { clock, version: '9.9.9' });
+  await app.window.fetch(synthesizeUrl('m1'));
+  assert.deepEqual({ ...app.messages.at(-1).details }, { stage: 'response', status: 503, cause: 'http', seconds: 0, bytes: 0 });
+  // A download that breaks after 8.1 s and 500 bytes
+  const mse = fakeMediaSource();
+  app = loadInterceptor(async () => brokenResponse(adts(300, 200), { before: async () => { await streamingStarted(app)(); clock.now += 8100; } }), { ...mse, clock });
+  await assert.rejects(app.window.fetch(synthesizeUrl('m1')));
+  const failed = app.messages.at(-1);
+  assert.deepEqual({ ...failed.details }, { stage: 'download', status: 200, cause: 'TypeError', seconds: 8.1, bytes: 500 });
+  assert.match(outcomeLines(app)[0], /stage=download status=200 cause=TypeError after=8\.1s bytes=500$/, 'the same values as the console line');
+  // The request itself failing: no status
+  app = loadInterceptor(async () => { throw new TypeError('Failed to fetch https://chatgpt.com/secret'); }, { clock, online: false });
+  await assert.rejects(app.window.fetch(synthesizeUrl('m1')));
+  assert.deepEqual({ ...app.messages.at(-1).details }, { stage: 'request', cause: 'offline', seconds: 0, bytes: 0 });
+  assert.ok(!JSON.stringify(app.messages.at(-1).details).includes('secret'));
 });

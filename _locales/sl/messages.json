@@ -225,6 +225,18 @@
     "message": "Tega posnetka ni bilo mogoče predvajati. Znova naložite stran, da ga ponovno slišite.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "Kopiraj podrobnosti",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "Kopirano",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "Nadaljevano blizu mesta, kjer se je ustavilo",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "Poskusi znova",
     "description": "Player UI. English: Try again"

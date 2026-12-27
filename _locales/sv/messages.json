@@ -225,6 +225,18 @@
     "message": "Klippet kunde inte spelas upp. Läs in sidan igen för att höra det på nytt.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "Kopiera detaljer",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "Kopierat",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "Återupptogs nära där det stannade",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "Försök igen",
     "description": "Player UI. English: Try again"

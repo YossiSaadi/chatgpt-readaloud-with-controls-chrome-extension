@@ -225,6 +225,18 @@
     "message": "Seda klippi ei õnnestunud esitada. Selle uuesti kuulamiseks laadi leht uuesti.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "Kopeeri üksikasjad",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "Kopeeritud",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "Jätkati peatumiskoha lähedalt",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "Proovi uuesti",
     "description": "Player UI. English: Try again"

@@ -225,6 +225,18 @@
     "message": "Impossible de lire cet extrait. Rechargez la page pour l'écouter à nouveau.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "Copier les détails",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "Copié",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "Reprise près de l'endroit où la lecture s'est arrêtée",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "Réessayer",
     "description": "Player UI. English: Try again"

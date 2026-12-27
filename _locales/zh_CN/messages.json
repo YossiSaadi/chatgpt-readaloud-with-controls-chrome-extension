@@ -225,6 +225,18 @@
     "message": "无法播放此片段。请重新加载页面以再次收听。",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "复制详情",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "已复制",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "已从中断位置附近继续播放",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "重试",
     "description": "Player UI. English: Try again"

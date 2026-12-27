@@ -225,6 +225,18 @@
     "message": "यह क्लिप चलाई नहीं जा सकी। इसे फिर से सुनने के लिए पेज रीलोड करें।",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "विवरण कॉपी करें",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "कॉपी किया गया",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "जहाँ रुका था उसके पास से फिर शुरू हुआ",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "फिर से आज़माएँ",
     "description": "Player UI. English: Try again"

@@ -107,7 +107,10 @@ function servedScripts() {
 // chrome.* is stubbed (the scripts run as plain page scripts here). The
 // shortcut listener the player registers is kept, so a scenario can deliver a
 // command exactly as the service worker would.
-const PAGE = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>playback lane</title></head><body>
+// late: the player script is left out, as on a page that is usable before
+// the browser runs the extension's document_idle script; the scenario adds it
+// with window.__loadPlayer() (RT-118).
+const page = ({ late = false } = {}) => `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>playback lane</title></head><body>
 <main>
   <article><div data-message-id="m1"><p>The first reply. It has a few sentences. This is the last one.</p></div>
     <div><button id="read-m1" aria-label="Read aloud">Read aloud</button></div></article>
@@ -115,7 +118,7 @@ const PAGE = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>
     <div><button id="read-m2" aria-label="Read aloud">Read aloud</button></div></article>
 </main>
 <script>
-const lane = { warnings: [], errors: [], events: [], elements: [], maxPlaying: 0, maxPos: {}, shortcutListeners: [], t0: performance.now() };
+const lane = { warnings: [], errors: [], events: [], elements: [], maxPlaying: 0, maxPos: {}, minPlayed: {}, copied: [], places: [], shortcutListeners: [], t0: performance.now() };
 window.__lane = lane;
 window.chrome = window.chrome || {};
 chrome.runtime = {
@@ -141,8 +144,16 @@ for (const type of ['play', 'playing', 'pause', 'waiting', 'ended', 'timeupdate'
     if (!lane.elements.includes(el)) lane.elements.push(el);
     const rid = el.dataset.requestId;
     lane.maxPos[rid] = Math.max(lane.maxPos[rid] || 0, el.currentTime);
+    // The earliest position at which sound really came out: playing, with
+    // audio there, and not in the middle of a seek
+    if ((type === 'timeupdate' || type === 'playing') && !el.paused && !el.seeking && el.readyState >= 3) {
+      lane.minPlayed[rid] = Math.min(lane.minPlayed[rid] ?? Infinity, el.currentTime);
+    }
     if (type !== 'timeupdate') {
-      lane.events.push({ at: +((performance.now() - lane.t0) / 1000).toFixed(2), type, rid, pos: +el.currentTime.toFixed(2) });
+      lane.events.push({
+        at: +((performance.now() - lane.t0) / 1000).toFixed(2), type, rid, pos: +el.currentTime.toFixed(2),
+        volume: el.volume, muted: el.muted, rate: el.playbackRate,
+      });
     }
     lane.maxPlaying = Math.max(lane.maxPlaying, lane.elements.filter((x) => !x.paused && !x.ended).length);
   }, true);
@@ -173,6 +184,22 @@ for (const id of ['m1', 'm2']) {
   document.getElementById('read-' + id).addEventListener('click', () => { gpt.clicks[id]++; gpt.read(id); });
 }
 
+// What the player tells the interceptor about the place to resume at
+window.addEventListener('message', (e) => {
+  const d = e.data;
+  if (d && d.source === 'chatgpt-read-aloud-controls' && d.type === 'RESUME_PLACE') lane.places.push(d.time === undefined ? null : d.time);
+});
+
+// What "Copy details" puts on the clipboard, whichever way it gets there
+if (navigator.clipboard) {
+  const writeText = navigator.clipboard.writeText.bind(navigator.clipboard);
+  navigator.clipboard.writeText = (text) => writeText(text).then(
+    () => { lane.copied.push({ via: 'clipboard', text }); },
+    (e) => { lane.copied.push({ via: 'clipboard refused: ' + e.name }); throw e; },
+  );
+}
+document.addEventListener('copy', () => lane.copied.push({ via: 'selection', text: document.activeElement && document.activeElement.value }));
+
 // A timer that says how often this page's timers really fire (a hidden page is throttled)
 lane.ticks = 0;
 setInterval(() => { lane.ticks++; }, 50);
@@ -202,12 +229,19 @@ window.__snap = () => {
     playingNow: lane.elements.filter((x) => !x.paused && !x.ended).length,
     maxPlaying: lane.maxPlaying,
     maxPos: lane.maxPos,
+    minPlayed: lane.minPlayed,
+    copied: lane.copied,
+    places: lane.places,
     ui: u ? {
       open: u.classList.contains('visible') && !u.classList.contains('hidden'),
       disabled: u.classList.contains('disabled'),
       notice: u.classList.contains('ra-notice') ? text('.tip') : '',
       error: text('.error-message .error-text'),
       retry: shown(u.querySelector('.error-message .retry-button')),
+      copy: text('.error-message .copy-details'),
+      total: text('.total-time'),
+      download: shown(u.querySelector('.download-button')),
+      status: (u.querySelector('#chatgpt-ra-playback-status') || {}).textContent || '',
       playLabel: play ? play.getAttribute('aria-label') : '',
     } : null,
     gpt: { calls: gpt.calls, settled: gpt.settled, clicks: gpt.clicks },
@@ -224,9 +258,16 @@ window.__shortcut = (command) => {
   for (const fn of lane.shortcutListeners) fn({ command, deadline: Date.now() + 10000 }, {}, (v) => { handled = v === true; });
   return handled;
 };
+window.__loadPlayer = () => new Promise((resolve, reject) => {
+  const script = document.createElement('script');
+  script.src = '/index.js';
+  script.onload = () => resolve(true);
+  script.onerror = () => reject(new Error('index.js did not load'));
+  document.body.append(script);
+});
 </script>
 <script src="/interceptor.js"></script>
-<script src="/index.js"></script>
+${late ? '' : '<script src="/index.js"></script>'}
 </body></html>`;
 
 // ---- Chrome ----
@@ -510,6 +551,18 @@ const whole = (res, bytes) => {
 // The console line the interceptor prints for a failed read-aloud (RT-100)
 const FAILED_LINE = /read-aloud failed/;
 
+// The first read-aloud of reply 1: `seconds` arrive, the connection breaks,
+// what arrived plays out, and the error is on show with Try again
+async function dropAt(t, seconds) {
+  await t.click('#read-m1');
+  await t.until(`about ${seconds} s to arrive`, (x) => playing(x) && x.audio.end > seconds - 0.5);
+  t.responses[0].destroy();
+  return t.until('the error to show once the audio ran out', (x) => !x.audio && !!x.ui.error && x.ui.retry, seconds + 12);
+}
+// The player's saved settings, as it stores them (before anything plays)
+const savedSettings = (t, settings) =>
+  t.script(`localStorage.setItem('chatgpt-read-aloud-controls:prefs', ${JSON.stringify(JSON.stringify(settings))}); true`);
+
 const scenarios = [
   {
     name: 'normal',
@@ -548,6 +601,9 @@ const scenarios = [
       // The audio that arrived must go on playing: no error yet, element kept
       s = await t.until('playback to go on after the drop', (x) => !x.audio || x.ui.error || x.audio.pos > s.audio.pos + 0.3);
       t.check(!!s.audio && !s.ui.error, `after the drop the buffered audio keeps playing with no error yet (error: "${s.ui.error}", element: ${!!s.audio})`);
+      // No more is coming: the total is what arrived, and no download is promised
+      t.check(/^0:0[34]$/.test(s.ui.total), `the total time is the audio that arrived (got "${s.ui.total}")`);
+      t.check(!s.ui.download, 'the Download button is not offered for a clip that broke off');
       s = await t.until('the error to show once the audio ran out', (x) => !!x.ui.error, 12);
       t.check(/rest of the audio/.test(s.ui.error), `the error says the rest did not load (got "${s.ui.error}")`);
       t.check(s.maxPos[rid] >= 3.5, `what arrived was played out first (reached ${s.maxPos[rid]} s of 4)`);
@@ -861,6 +917,177 @@ const scenarios = [
       commonChecks(t, s);
     },
   },
+  {
+    name: 'resume',
+    title: 'after a drop at 8 s, Try again picks up a little before, with one new request and nothing from the beginning',
+    async run(t) {
+      t.serve = (res, n) => {
+        res.writeHead(200, { 'content-type': 'audio/aac' });
+        res.write(n === 0 ? clip(8) : clip(1.5)); // the second download is held short of the place
+      };
+      await savedSettings(t, { speed: 2 }); // (keeps the run short)
+      let s = await dropAt(t, 8);
+      const first = Object.keys(s.maxPos)[0];
+      const stoppedAt = s.maxPos[first];
+      t.check(stoppedAt >= 7.5, `the first clip played out to about 8 s (reached ${stoppedAt})`);
+      await t.click(`#${PLAYER_ID} .error-message .retry-button`);
+      s = await t.until('the new clip to be attached and waiting', (x) => !!x.audio && x.audio.rid !== first && x.ui.open && !x.ui.disabled && /Buffering/.test(x.ui.notice), 8);
+      const rid = s.audio.rid;
+      const place = s.audio.pos;
+      t.check(place > stoppedAt - 7 && place < stoppedAt - 3, `the playhead is a few seconds before where it stopped (at ${place} s, stopped at ${stoppedAt} s)`);
+      t.check(!s.audio.paused && s.audio.end < place, `it is waiting for audio that has not arrived, not paused (buffered to ${s.audio.end} s)`);
+      t.check(!s.ui.error, 'waiting is a status, not an error');
+      // While the download is short of the place: silence, and the playhead stays
+      s = await t.never('audio from the beginning, or the playhead moving', (x) => x.minPlayed[rid] !== undefined || !x.audio || Math.abs(x.audio.pos - place) > 0.05, 1.5);
+      t.check(t.requests === 2, `Try again made exactly one new request (${t.requests} in total)`);
+      t.responses[1].end(clip(8.5, 1.5)); // the rest arrives
+      s = await t.until('playback to pick up at the place', (x) => playing(x) && x.audio.pos > place + 0.4 && !x.ui.notice, 8);
+      t.check(s.minPlayed[rid] >= place - 0.1, `nothing before the place was played (first sound at ${s.minPlayed[rid]} s, place ${place} s)`);
+      s = await t.until('the player to say that it resumed', (x) => /Resumed near where it stopped/.test(x.ui.status), 4);
+      t.check(s.gpt.settled[1] === 'resolved 200', `ChatGPT got a normal answer to the new request (${s.gpt.settled[1]})`);
+      // Starting over is one press away
+      await t.click(`#${PLAYER_ID} .skip-backward`);
+      s = await t.until('the skip back button to go back to the start', (x) => !!x.audio && x.audio.pos < 2, 4);
+      s = await t.until('playback to carry on from there', (x) => playing(x) && x.audio.pos > s.audio.pos + 0.3, 4);
+      t.check(t.requests === 2 && s.gpt.clicks.m1 === 2, `nothing more was pressed or sent (${t.requests} requests, ${s.gpt.clicks.m1} presses)`);
+      commonChecks(t, s, { allowWarnings: [FAILED_LINE] });
+    },
+  },
+  {
+    name: 'resume-shorter',
+    title: 'a new clip shorter than the old position plays from its start to its end',
+    async run(t) {
+      t.serve = (res, n) => {
+        if (n > 0) return whole(res, clip(2));
+        res.writeHead(200, { 'content-type': 'audio/aac' });
+        res.write(clip(8));
+      };
+      await savedSettings(t, { speed: 2 }); // (keeps the run short)
+      let s = await dropAt(t, 8);
+      const first = Object.keys(s.maxPos)[0];
+      await t.click(`#${PLAYER_ID} .error-message .retry-button`);
+      s = await t.until('the short clip to play', (x) => playing(x) && x.audio.rid !== first && x.audio.pos > 0.3 && x.audio.pos < 2.1, 8);
+      const rid = s.audio.rid;
+      t.check(!/Resumed/.test(s.ui.status), `it does not claim to have resumed (status "${s.ui.status}")`);
+      s = await t.until('the clip to end and the player to close', closed, 10);
+      t.check(s.minPlayed[rid] < 0.5 && s.maxPos[rid] >= 1.6, `it played from its start to its end (${s.minPlayed[rid]} to ${s.maxPos[rid]} s of 2)`);
+      const ended = s.events.find((e) => e.type === 'ended' && e.rid === rid);
+      const began = s.events.find((e) => e.type === 'playing' && e.rid === rid);
+      t.check(!!ended && !!began && ended.at - began.at > 0.6, 'it ended only after it had played, not at once');
+      t.check(t.requests === 2, `one new request (${t.requests} in total)`);
+      commonChecks(t, s, { allowWarnings: [FAILED_LINE] });
+    },
+  },
+  {
+    name: 'resume-again',
+    title: 'a second failure keeps the place, and the third try resumes at it',
+    async run(t) {
+      t.serve = (res, n) => {
+        if (n === 2) return whole(res, clip(12));
+        res.writeHead(200, { 'content-type': 'audio/aac' });
+        res.write(n === 0 ? clip(8) : clip(1.5));
+      };
+      await savedSettings(t, { speed: 2 });
+      let s = await dropAt(t, 8);
+      const first = Object.keys(s.maxPos)[0];
+      await t.click(`#${PLAYER_ID} .error-message .retry-button`);
+      s = await t.until('the second clip to be attached and waiting', (x) => !!x.audio && x.audio.rid !== first && x.ui.open && !x.ui.disabled && x.audio.end > 1, 8);
+      const second = s.audio.rid;
+      const place = s.audio.pos;
+      t.check(place > 2 && place < 5, `it waits at the place (${place} s)`);
+      t.responses[1].destroy(); // the second download breaks before it gets there
+      const brokeAt = Date.now();
+      s = await t.until('the error to come back, with Try again', (x) => !x.audio && !!x.ui.error && x.ui.retry, 20);
+      t.note(`the error came back ${((Date.now() - brokeAt) / 1000).toFixed(1)} s after the second download broke`);
+      t.check(s.minPlayed[second] === undefined, 'the second clip never sounded');
+      await t.click(`#${PLAYER_ID} .error-message .retry-button`);
+      s = await t.until('the third clip to play', (x) => playing(x) && x.audio.rid !== second && x.audio.pos > place + 0.4 && !x.ui.error, 8);
+      const third = s.audio.rid;
+      t.check(Math.abs(s.minPlayed[third] - place) < 0.3, `it starts at the same place, not earlier with each try (first sound at ${s.minPlayed[third]} s, place ${place} s)`);
+      t.check(t.requests === 3 && s.gpt.clicks.m1 === 3, `one request per press (${t.requests} requests, ${s.gpt.clicks.m1} presses)`);
+      commonChecks(t, s, { allowWarnings: [FAILED_LINE] });
+    },
+  },
+  {
+    name: 'copy-details',
+    title: 'Copy details puts one line of codes and numbers on the clipboard',
+    async run(t) {
+      t.serve = (res) => {
+        res.writeHead(429, { 'content-type': 'application/json' });
+        res.end('{"detail":"private words from the server"}');
+      };
+      await t.click('#read-m1');
+      let s = await t.until('the error with both actions', (x) => !!x.ui?.error && x.ui.retry && x.ui.copy === 'Copy details');
+      await t.click(`#${PLAYER_ID} .error-message .copy-details`);
+      s = await t.until('the action to say Copied', (x) => x.ui.copy === 'Copied' && x.copied.some((c) => c.text), 4);
+      const { via, text } = s.copied.find((c) => c.text);
+      t.note(`copied by ${via}: ${text}`);
+      t.check(
+        /^\[ChatGPT Read Aloud Controls\] read-aloud failed: stage=response status=429 cause=http after=\d+\.\ds bytes=0 vlane browser=[A-Za-z-]+\/\d+$/.test(text),
+        `the line is the console line plus the browser (got "${text}")`,
+      );
+      // (the two scripts name their version themselves: here the player's is the stub's)
+      const words = (line) => line.replace(/ v\S+( browser=\S+)?$/, '');
+      t.check(s.warnings.some((w) => words(w) === words(text)), 'it says what the console printed');
+      t.check(!/127\.0\.0\.1|synthesize|m1|ra-|private|reply/i.test(text), 'no address, id or text in it');
+      t.check(s.ui.retry && /limiting requests/.test(s.ui.error), 'the error and Try again are still there');
+      s = await t.until('the action to be named again', (x) => x.ui.copy === 'Copy details', 5);
+      t.check(t.requests === 1, `copying sends nothing (${t.requests} requests)`);
+      commonChecks(t, s, { allowWarnings: [FAILED_LINE] });
+    },
+  },
+  {
+    name: 'settings-first',
+    title: 'the saved volume, mute and speed are set before the first sound',
+    async run(t) {
+      t.serve = (res) => whole(res, clip(3));
+      await savedSettings(t, { speed: 1.5, volume: 0.3, muted: true });
+      await t.click('#read-m1');
+      let s = await t.until('the clip to play', (x) => playing(x) && x.audio.pos > 0.3);
+      const starts = s.events.filter((e) => e.type === 'play' || e.type === 'playing');
+      t.check(starts.length > 0, 'the element reported that it started');
+      for (const e of starts) {
+        t.check(e.volume === 0.3 && e.muted === true && e.rate === 1.5, `at "${e.type}" the settings were already on (volume ${e.volume}, muted ${e.muted}, speed ${e.rate})`);
+      }
+      commonChecks(t, s);
+    },
+  },
+  {
+    name: 'early-click',
+    title: 'a Read aloud pressed before the player loaded still gets the player',
+    latePlayer: true,
+    async run(t) {
+      t.serve = (res) => whole(res, clip(6));
+      await t.click('#read-m1');
+      let s = await t.until('the clip to play', (x) => playing(x) && x.audio.pos > 0.4);
+      t.check(s.ui === null, 'audio is playing and there is no player yet');
+      await t.script('window.__loadPlayer()');
+      s = await t.until('the player to attach to the clip already playing', (x) => !!x.ui?.open && !x.ui.disabled && x.ui.playLabel === 'Pause', 6);
+      t.check(playing(s) && !s.ui.error, 'the clip plays on, with no error');
+      await t.click(`#${PLAYER_ID} .play-pause-button`);
+      s = await t.until('the play button to pause it', (x) => !!x.audio && x.audio.paused, 4);
+      await t.click(`#${PLAYER_ID} .close-button`);
+      s = await t.until('Close to remove the audio and hide the player', closed, 5);
+      t.check(s.playingNow === 0 && t.requests === 1, 'nothing plays, and nothing was sent');
+      commonChecks(t, s);
+    },
+  },
+  {
+    name: 'own-exception',
+    title: 'an exception in the extension\'s own playback setup still plays the clip and answers ChatGPT',
+    async run(t) {
+      t.serve = (res) => whole(res, clip(3));
+      await t.script(`window.MediaSource = class { static isTypeSupported() { return true; } constructor() { throw new TypeError('broken on purpose'); } }; true`);
+      await t.click('#read-m1');
+      let s = await t.until('the clip to play', (x) => playing(x) && x.audio.pos > 0.3 && !x.ui.error, 8);
+      const rid = s.audio.rid;
+      t.check(s.gpt.settled[0] === 'resolved 200', `ChatGPT got a normal answer (${s.gpt.settled[0]})`);
+      s = await t.until('the clip to end and the player to close', closed, 14);
+      t.check(s.maxPos[rid] >= 2.5, `it played to its end from the full download (reached ${s.maxPos[rid]} s of 3)`);
+      t.check(t.requests === 1, `exactly one request was sent (${t.requests})`);
+      commonChecks(t, s, { allowWarnings: [/playback setup failed \(TypeError\)/] });
+    },
+  },
 ];
 
 // ---- Running ----
@@ -870,7 +1097,7 @@ async function startServer(scripts, run) {
     const url = new URL(req.url, 'http://127.0.0.1');
     if (url.pathname === '/') {
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' });
-      res.end(PAGE);
+      res.end(page({ late: url.searchParams.has('late') }));
     } else if (scripts[url.pathname]) {
       res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8' });
       res.end(scripts[url.pathname]);
@@ -899,8 +1126,8 @@ async function attempt(scenario, chromePath, scripts) {
     run.chrome = chrome;
     await run.cdp('Page.enable');
     await run.cdp('Runtime.enable');
-    await run.cdp('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/` });
-    await run.until('the page and the player to load', (s) => !!s.ui, 15);
+    await run.cdp('Page.navigate', { url: `http://127.0.0.1:${server.address().port}/${scenario.latePlayer ? '?late' : ''}` });
+    await run.until('the page and the player to load', (s) => !!s.ui || !!scenario.latePlayer, 15);
     const result = await scenario.run(run);
     return { ok: true, skip: result?.skip ?? null, notes: run.notes, seconds: (Date.now() - started) / 1000 };
   } catch (error) {
@@ -929,6 +1156,7 @@ function describeFailure(result) {
     lines.push(`      audio: ${JSON.stringify(s.audio)}`);
     lines.push(`      player: ${JSON.stringify(s.ui)}`);
     lines.push(`      reached: ${JSON.stringify(s.maxPos)}; most elements playing at once: ${s.maxPlaying}`);
+    if (s.places?.length) lines.push(`      places to resume at (null: forgotten): ${JSON.stringify(s.places)}`);
     if (s.events?.length) lines.push(`      events: ${s.events.map((e) => `${e.at}s ${e.rid} ${e.type}@${e.pos}`).join(', ')}`);
     if (s.warnings?.length) lines.push(`      warnings: ${JSON.stringify(s.warnings)}`);
     if (s.errors?.length) lines.push(`      errors: ${JSON.stringify(s.errors)}`);

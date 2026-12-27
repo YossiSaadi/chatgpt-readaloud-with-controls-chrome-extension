@@ -225,6 +225,18 @@
     "message": "Dette klip kunne ikke afspilles. Genindlæs siden for at høre det igen.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "Kopiér detaljer",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "Kopieret",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "Genoptaget tæt på, hvor det stoppede",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "Prøv igen",
     "description": "Player UI. English: Try again"

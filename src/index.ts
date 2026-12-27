@@ -32,11 +32,15 @@ interface SynthesizeMessage {
   // FAILED: the download broke off, but audio that already arrived is still
   // playing from the element (RT-96)
   buffered?: unknown;
+  // FAILED: what the interceptor's console line says (stage, status, cause,
+  // seconds, bytes), for "Copy details". Checked field by field: only known
+  // codes and plain numbers are used (see detailsLine).
+  details?: unknown;
   // INTERCEPTED: the request is for the message just clicked in
   fromClick?: boolean;
-  // COMPLETED: the clip plays from a plain Blob, so its timeline is only
-  // approximate — the seek map and phrase snapping are turned off for it
-  approximateTimeline?: boolean;
+  // INTERCEPTED: the interceptor starts this clip at the place the player
+  // gave it (resume after a failure)
+  resumed?: unknown;
   // PAUSES / PAUSES_PARTIAL: silent stretches in the clip, [start, end] in
   // seconds. PAUSES_PARTIAL carries only the pauses closed since the last post.
   pauses?: unknown;
@@ -70,6 +74,67 @@ function versionTag(): string {
   } catch {
     return ''; // extension context invalidated (e.g. after an update)
   }
+}
+
+// The browser's name and version, for the same lines: " browser=Chrome/131".
+// From the browser itself (never the page), and still cut down to a plain
+// name and a dotted number. Nothing else about the device.
+function browserTag(): string {
+  try {
+    const plain = (name: string): string => name.replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40);
+    const dotted = (version: string): string => (/^\d{1,6}(\.\d{1,6}){0,3}$/.test(version) ? `/${version}` : '');
+    const brands = (navigator as { userAgentData?: { brands?: { brand?: unknown; version?: unknown }[] } }).userAgentData?.brands;
+    if (Array.isArray(brands)) {
+      const named = brands.filter((entry) => typeof entry?.brand === 'string' && plain(entry.brand as string));
+      // The browser's own brand, not the engine's, and not the made-up one
+      // Chromium adds ("Not_A Brand")
+      const real = named.filter((entry) => !/not.{0,3}a.{0,3}brand/i.test(entry.brand as string));
+      const brand = real.find((entry) => !/^chromium$/i.test(entry.brand as string)) ?? real[0];
+      if (brand) return ` browser=${plain(brand.brand as string)}${dotted(String(brand.version ?? ''))}`;
+    }
+    const agent = navigator.userAgent;
+    const match = /\b(Edg|OPR)\/([\d.]+)/.exec(agent) ?? /\b(Chrome|Firefox)\/([\d.]+)/.exec(agent);
+    return match ? ` browser=${match[1]}${dotted(match[2])}` : '';
+  } catch {
+    return '';
+  }
+}
+
+// The line "Copy details" copies: what the interceptor's console line says
+// about a failed read-aloud, plus the version and the browser. `details` came
+// in a page message, which a page script can forge, so nothing of it is used
+// as it is: the stage and the cause must be codes from the lists below, and
+// the rest must be plain numbers in range. It can therefore never carry an
+// id, a URL, text from the chat or a title. An unknown stage means the
+// message is not the interceptor's: then only `own` (the player's own fixed
+// words) is used.
+const DETAIL_STAGES = ['request', 'response', 'download', 'replay', 'playback'];
+const DETAIL_CAUSES = [
+  ...['offline', 'http', 'no-body', 'not-audio', 'empty', 'error'],
+  // (error class names, as src/interceptor.ts errorName gives them)
+  ...['Error', 'TypeError', 'RangeError', 'AbortError', 'TimeoutError', 'NetworkError', 'InvalidStateError'],
+  ...['NotSupportedError', 'QuotaExceededError', 'NotAllowedError', 'SecurityError', 'DataError', 'EncodingError'],
+];
+function detailsLine(details: unknown, own: { stage: string; cause: string }): string {
+  const given = (typeof details === 'object' && details !== null ? details : {}) as Record<string, unknown>;
+  const known = DETAIL_STAGES.includes(given.stage as string);
+  const parts = [`stage=${known ? (given.stage as string) : own.stage}`];
+  if (known) {
+    const { status, cause, seconds, bytes } = given;
+    if (typeof status === 'number' && Number.isInteger(status) && status >= 100 && status <= 599) parts.push(`status=${status}`);
+    parts.push(`cause=${DETAIL_CAUSES.includes(cause as string) ? (cause as string) : 'other'}`);
+    if (typeof seconds === 'number' && seconds >= 0 && seconds < 1e7) parts.push(`after=${seconds.toFixed(1)}s`);
+    if (typeof bytes === 'number' && Number.isSafeInteger(bytes) && bytes >= 0) parts.push(`bytes=${bytes}`);
+  } else {
+    parts.push(`cause=${own.cause}`);
+  }
+  return `[ChatGPT Read Aloud Controls] read-aloud failed: ${parts.join(' ')}${versionTag()}${browserTag()}`;
+}
+
+// The number in a request id ("ra-12"): the interceptor counts up from 1
+function requestNumber(requestId: string): number {
+  const match = /^ra-(\d{1,9})$/.exec(requestId);
+  return match ? Number(match[1]) : NaN;
 }
 
 // Seconds of audio buffered ahead of the playhead; 0 when the playhead is
@@ -1011,6 +1076,23 @@ const RETRY_MENU_WAIT_MS = 1500;
 const RETRY_OFFER_CHECK_MS = 1000;
 // "Change shortcuts" pressed again this soon is the same press (a double click)
 const SETTINGS_REPEAT_MS = 1000;
+// Resume after a failure: how far before the old position playback picks up
+// (the new download may be another voice or pace, so the old position is
+// only roughly right: always earlier, never later), the earliest place worth
+// keeping (before that, starting over loses nothing), and how far back a
+// sentence start may be to be preferred to a plain time.
+const RESUME_BACK_S = 5;
+const RESUME_MIN_S = 2;
+const RESUME_SENTENCE_WINDOW_S = 10;
+// How long "Copied" stays on the Copy details action
+const COPIED_MS = 2000;
+// A finished clip is "far too short for its reply" (RT-99) when the text
+// would take at least this long at the fastest pace the seek map accepts
+// (SEEK_RATE_MIN), and the clip is under this share of that. Counted per
+// character (speechWeight), never per word, so it holds for languages
+// written without spaces.
+const SHORT_CLIP_MIN_EXPECTED_S = 30;
+const SHORT_CLIP_SHARE = 0.5;
 
 type PlayerNotice = 'buffering' | 'stalled' | 'waiting';
 
@@ -1021,6 +1103,8 @@ type PlayerNotice = 'buffering' | 'stalled' | 'waiting';
 interface FailureCopy {
   full: string;
   short: string | null;
+  // The line "Copy details" copies for this failure (see detailsLine)
+  details: string;
 }
 
 // What started a clip: a Read aloud button, or a menu item under one. The
@@ -1290,9 +1374,6 @@ class ChatGPTReadAloudController {
   // Highest analysed time (seconds) seen in a PAUSES_PARTIAL for this clip;
   // partials must only move forward, so a smaller value is stale or forged.
   private lastPartialTo = -1;
-  // The clip plays from a plain Blob (RT-89): its timeline is approximate, so
-  // the seek map and phrase snapping, which need exact times, are off for it
-  private approximateTimeline = false;
   // One canary per clip when a clicked reply can't be found (RT-68)
   private warnedNoReply = false;
   // Sentences of the reply being read, with their start times (or null)
@@ -1425,6 +1506,22 @@ class ChatGPTReadAloudController {
   // The error on show without its closing instruction, for when the Try again
   // button is beside it; null when that button must not be offered for it
   private errorRetryShort: string | null = null;
+  // The error on show as the line "Copy details" copies
+  private errorDetails = '';
+  private copiedTimer: number | null = null;
+  // Where the listener was when a read-aloud failed partway (seconds into the
+  // clip), in which reply and chat, and the request it now belongs to: the
+  // one that failed, then the one that resumes it. The interceptor is told
+  // (RESUME_PLACE) and starts that reply's next read-aloud there. Kept in
+  // memory only, never stored. Null: start at 0:00, as always.
+  private resumePlace: { messageId: string; page: string; time: number; requestId: string } | null = null;
+  // The clip being attached was started at the place: say so once it plays
+  private resumedToSay = false;
+  // The highest request number seen starting. A clip with a higher one began
+  // before this script was listening (RT-118).
+  private lastRequestNumber = 0;
+  // Replies already reported as having a clip far too short (RT-99)
+  private shortClipWarned = new Set<string>();
   // A Try again in progress: which step it is on, and until when it waits
   private retry: {
     phase: 'start' | 'menu' | 'request';
@@ -1557,6 +1654,8 @@ class ChatGPTReadAloudController {
       if (on && !this.newReplyObserver) this.startNewReplyWatch();
       else if (!on && this.newReplyObserver) this.stopNewReplyWatch();
     });
+    // A Read aloud pressed before this script loaded is already playing
+    this.adoptClip();
     debugLog('[ChatGPT Read Aloud Controller]: Initialization complete');
   }
 
@@ -1653,12 +1752,16 @@ class ChatGPTReadAloudController {
 
       switch (message.type) {
         case 'REPLAY_UNAVAILABLE':
+          this.noteRequest(message.requestId);
           this.cancelRetry(); // pressing Read aloud again cannot bring this clip back
+          this.forgetResumePlace();
           this.autoAdvancing = false; // an Autoplay chain can't continue past this (RT-76)
           this.resetToInitialState();
           this.showPlayerDisabled();
           this.handleAudioError(
             t('pReplayUnavailable', 'This clip is no longer in memory. Reload the page to hear it again.'),
+            null,
+            detailsLine(null, { stage: 'replay', cause: 'unavailable' }),
           );
           this.afterFailure();
           break;
@@ -1667,12 +1770,18 @@ class ChatGPTReadAloudController {
           // A request arrived, so an auto-start click (if any) worked: cancel its
           // recovery timeout before it unwedges a chain that is in fact starting.
           this.clearAdvanceTimeout();
+          this.noteRequest(message.requestId);
           // A read-aloud is starting, whether Try again pressed for it or
           // not: Try again must not press anything more
           this.cancelRetry();
           this.retryGaveUp = false;
           this.missedAutoStarts = 0; // the label found a button that works (RT-114)
           if (!this.autoAdvancing) this.startedAfterFailure = false; // the user's own click
+          // The interceptor starts this one at the place: keep the place, now
+          // for this request, in case it fails too. Anything else (another
+          // reply, a replay) starts at 0:00 and the place is gone.
+          if (this.resumePlace && message.resumed === true) this.resumePlace.requestId = message.requestId;
+          else this.forgetResumePlace();
           // The user clicked "Read aloud": show the player right away in a
           // disabled state until the clip has downloaded
           this.resetToInitialState();
@@ -1705,6 +1814,8 @@ class ChatGPTReadAloudController {
         case 'SYNTHESIZE_REQUEST_STREAMING':
           if (message.requestId === this.pendingRequestId && !this.audioPlayer) {
             this.bindCompletedAudio(message.requestId);
+          } else {
+            this.adoptClip(message.requestId); // only a clip whose start was missed (RT-118)
           }
           break;
 
@@ -1753,14 +1864,15 @@ class ChatGPTReadAloudController {
         }
 
         case 'SYNTHESIZE_REQUEST_COMPLETED':
-          // Set before binding, so buildSeekMap sees it; only in the branch
-          // whose request id matches, so a stale COMPLETED can't flip it (RT-89/76)
           if (message.requestId === this.pendingRequestId && !this.audioPlayer) {
-            this.approximateTimeline = message.approximateTimeline === true;
+            this.forgetResumePlace(); // the whole clip is here: nothing left to fail
             this.bindCompletedAudio(message.requestId);
           } else if (this.audioPlayer?.dataset.requestId === message.requestId) {
-            this.approximateTimeline = message.approximateTimeline === true;
-            this.finishStreaming();
+            this.forgetResumePlace();
+            if (this.audioPlayer.isConnected) this.finishStreaming();
+            else this.followReplacedClip(message.requestId);
+          } else {
+            this.adoptClip(message.requestId); // only a clip whose start was missed (RT-118)
           }
           break;
 
@@ -1781,16 +1893,19 @@ class ChatGPTReadAloudController {
             // what already arrived plays to its end, and the error shows then
             // (RT-96). No "ended" fires for it, so Autoplay does not move on
             // as if the reply had been read through.
-            this.cutShortError = this.failureCopy(message.reason, true);
+            this.cutShortError = this.failureCopy(message.reason, true, message.details);
+            this.showCutShortLength();
             this.checkCutShort(); // nothing left to play already: show it now
           } else if (streaming) {
             // The stream broke off with nothing to play: the interceptor
             // removed the element
+            this.rememberPlace();
             this.resetToInitialState();
             this.showPlayerDisabled();
-            this.failLoading(this.failureCopy(message.reason));
+            this.failLoading(this.failureCopy(message.reason, false, message.details));
           } else {
-            this.failLoading(this.failureCopy(message.reason));
+            this.rememberPlace(); // (a resumed clip that failed before it played keeps its place)
+            this.failLoading(this.failureCopy(message.reason, false, message.details));
           }
           break;
         }
@@ -3016,7 +3131,7 @@ class ChatGPTReadAloudController {
   private failLoading(copy = this.failureCopy(undefined)): void {
     this.pendingRequestId = null;
     this.stopLoadingWatch();
-    this.handleAudioError(copy.full, copy.short);
+    this.handleAudioError(copy.full, copy.short, copy.details);
     this.afterFailure(); // the clip errored: let other tabs read, and a queued reply have its turn
   }
 
@@ -3024,29 +3139,194 @@ class ChatGPTReadAloudController {
   // and anything else (a page can forge these messages) gets the general
   // sentence, so no text from a message is ever shown (RT-100). partway: the
   // clip had started and played what arrived.
-  private failureCopy(reason: unknown, partway = false): FailureCopy {
+  // details: what the interceptor's message said about it (untrusted, see
+  // detailsLine); own: the player's own words for a failure it found itself.
+  private failureCopy(
+    reason: unknown,
+    partway = false,
+    details: unknown = null,
+    own = { stage: 'request', cause: 'unknown' },
+  ): FailureCopy {
+    const line = detailsLine(details, own);
     if (reason === 'offline') {
       return {
         full: t('pOffline', "You're offline. Try Read aloud again."),
         short: t('pOfflineShort', "You're offline."),
+        details: line,
       };
     }
     if (reason === 'rate-limited') {
       return {
         full: t('pRateLimited', 'ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again.'),
         short: t('pRateLimitedShort', 'ChatGPT is limiting requests right now. Wait a moment.'),
+        details: line,
       };
     }
     if (partway) {
       return {
         full: t('pCutShort', "The rest of the audio didn't load. Try Read aloud again."),
         short: t('pCutShortShort', "The rest of the audio didn't load."),
+        details: line,
       };
     }
     return {
       full: t('pLoadError', "Couldn't load the audio. Try Read aloud again."),
       short: t('pLoadErrorShort', "Couldn't load the audio."),
+      details: line,
     };
+  }
+
+  // ---- Resume: never lose the listener's place to a failure ----
+  //
+  // When a read-aloud fails partway, the place is remembered and given to the
+  // interceptor, which starts ChatGPT's next request for that same reply
+  // there (Try again, or the user pressing Read aloud on it again). The
+  // extension still never asks for audio itself, and a clip that did not
+  // fail always starts at 0:00. The place is forgotten on normal completion,
+  // Close, a different reply and a chat change.
+
+  // Where to pick up for a clip that stopped at `position`: a few seconds
+  // earlier, at the start of the last sentence Follow along placed with
+  // confidence when there is one close by, else at a phrase start, else at
+  // that time. Null within the first few seconds.
+  private resumeTarget(position: number): number | null {
+    const latest = position - RESUME_BACK_S;
+    if (!(latest >= RESUME_MIN_S)) return null;
+    if (this.approximate()) return Math.round(latest * 1000) / 1000; // times on this timeline are rough: no snapping
+    const lastIn = (starts: number[], window: number): number | null => {
+      // (never a start so near the beginning that it is not worth resuming at)
+      const earliest = Math.max(RESUME_MIN_S, latest - window);
+      const inWindow = starts.filter((start) => Number.isFinite(start) && start <= latest && start >= earliest);
+      return inWindow.length ? Math.max(...inWindow) : null;
+    };
+    const sentences = (this.currentSentences() ?? [])
+      .filter((sentence) => sentence.decided !== false && sentence.analysed !== false)
+      .map((sentence) => sentence.time);
+    const phrases = this.pausesKnown ? this.phraseStarts : this.provisionalPhraseStarts;
+    const target = lastIn(sentences, RESUME_SENTENCE_WINDOW_S) ?? lastIn(phrases, SNAP_WINDOW_S) ?? latest;
+    return Math.round(target * 1000) / 1000;
+  }
+
+  // The current clip failed, or is about to be tried again: note where the
+  // listener was. Call before the clip's state is reset.
+  private rememberPlace(): void {
+    const audio = this.audioPlayer;
+    const requestId = audio?.dataset.requestId ?? this.pendingRequestId;
+    const source = this.currentSource;
+    const kept = this.resumePlace;
+    if (!requestId) return;
+    const position = audio ? audio.currentTime : NaN;
+    let time: number | null = null;
+    if (kept && kept.requestId === requestId && (!audio || Math.abs(position - kept.time) < 0.25)) {
+      // A resumed clip that failed again before it played anything: the
+      // place stands (not a few seconds earlier with every try)
+      time = kept.time;
+    } else if (audio && Number.isFinite(position)) {
+      time = this.resumeTarget(position);
+    }
+    // Only for a reply that can be told apart, in the chat on screen
+    const messageId = source?.messageId && !source.ambiguous && source.page === location.pathname ? source.messageId.value : null;
+    if (time === null || !messageId) return this.forgetResumePlace(requestId);
+    this.resumePlace = { messageId, page: location.pathname, time, requestId };
+    window.postMessage({ source: MESSAGE_SOURCE, type: 'RESUME_PLACE', requestId, time }, window.location.origin);
+  }
+
+  // Tells the interceptor too, but only if there was a place to forget
+  private forgetResumePlace(requestId = this.resumePlace?.requestId): void {
+    if (!this.resumePlace) return;
+    this.resumePlace = null;
+    window.postMessage({ source: MESSAGE_SOURCE, type: 'RESUME_PLACE', requestId }, window.location.origin);
+  }
+
+  // Playback picked up at the place: say so, on screen (in the tip line, for
+  // one rotation) and to a screen reader. Skip back and Home start over.
+  private sayResumed(): void {
+    this.resumedToSay = false;
+    if (this.audioPlayer?.dataset.resumed !== 'true') return; // the new clip was shorter: it plays from its start
+    const text = t('pResumed', 'Resumed near where it stopped');
+    this.announce(text);
+    const tip = this.playerUI?.querySelector('.tip') as HTMLElement | null;
+    if (!tip) return;
+    this.writeTip(tip, [], text);
+    this.holdTip = true;
+    this.tipHoldUntil = Date.now() + TIP_INTERVAL_MS;
+  }
+
+  // The position Follow along may take as heard. A resumed clip waits at its
+  // place for the audio to arrive: nothing up to there was heard in this
+  // clip, so sentences before it are not locked as passed.
+  private heardPosition(): number {
+    const audio = this.audioPlayer;
+    if (!audio) return 0;
+    const waiting = audio.dataset.resumed === 'true' && isStreaming(audio) && bufferedAhead(audio) === 0;
+    return waiting ? Math.min(audio.currentTime, bufferedEnd(audio)) : audio.currentTime;
+  }
+
+  // ---- A clip that started before this script was listening (RT-118) ----
+  //
+  // The interceptor runs at document_start, this script at document_idle. A
+  // Read aloud pressed in between (a page that is usable while it is still
+  // loading) plays with no player: no pause, no Close. So a clip found
+  // playing is picked up, at start-up and when one of its later messages
+  // arrives. Only a request whose start this script never saw qualifies (its
+  // number is higher than any seen), so a clip the user closed is never
+  // brought back, and only the interceptor's own element with a blob source.
+
+  private noteRequest(requestId: string): void {
+    const number = requestNumber(requestId);
+    if (number > this.lastRequestNumber) this.lastRequestNumber = number;
+  }
+
+  private adoptClip(requestId?: string): void {
+    if (this.audioPlayer || this.pendingRequestId) return;
+    const audio = document.getElementById(AUDIO_ELEMENT_ID) as HTMLAudioElement | null;
+    const id = audio?.dataset.requestId;
+    if (!audio || !id || (requestId !== undefined && id !== requestId)) return;
+    if (!(requestNumber(id) > this.lastRequestNumber) || !audio.src.startsWith('blob:') || audio.ended) return;
+    this.noteRequest(id);
+    this.resetToInitialState();
+    this.currentSource = null; // the click that started it was not seen
+    this.pendingRequestId = id;
+    this.showPlayerDisabled();
+    this.bindCompletedAudio(id);
+  }
+
+  // The interceptor replaced the element of the clip being played with a new
+  // one for the same request (a stream that broke in our own code, RT-119):
+  // move to it.
+  private followReplacedClip(requestId: string): void {
+    const audio = document.getElementById(AUDIO_ELEMENT_ID) as HTMLAudioElement | null;
+    if (!audio || audio === this.audioPlayer || audio.dataset.requestId !== requestId) return;
+    const source = this.currentSource;
+    this.resetToInitialState();
+    this.currentSource = source;
+    this.pendingRequestId = requestId;
+    this.bindCompletedAudio(requestId);
+  }
+
+  // ---- A clip far too short for its reply (RT-99) ----
+
+  // One console line when a finished clip is far shorter than its reply's
+  // text could be read in: ChatGPT may have sent a truncated clip. Local
+  // console only, no UI, and the text itself is never printed. Deliberately
+  // hard to trigger: prose only (code, tables and math are read differently
+  // or not at all), a reply long enough to judge, and under half of the
+  // fastest plausible reading.
+  private checkClipLength(duration: number): void {
+    const source = this.currentSource;
+    const audio = this.audioPlayer;
+    if (!audio || isStreaming(audio) || !source?.messageId || source.page !== location.pathname) return;
+    const id = source.messageId.value;
+    if (this.shortClipWarned.has(id)) return;
+    const root = findReplyById(source.messageId);
+    if (!root || root.querySelector('pre, table, .katex')) return;
+    const expected = speechWeight(readReplyText(root).text) * SEEK_RATE_MIN;
+    if (expected < SHORT_CLIP_MIN_EXPECTED_S || duration >= expected * SHORT_CLIP_SHARE) return;
+    this.shortClipWarned.add(id);
+    warn(
+      `this clip is far shorter than its reply's text: stage=playback cause=short-clip ` +
+        `seconds=${Math.round(duration)} expected-at-least=${Math.round(expected)}${versionTag()}`,
+    );
   }
 
   // ---- Try again: press ChatGPT's own Read aloud for the reply that failed ----
@@ -3093,6 +3373,11 @@ class ChatGPTReadAloudController {
       this.renderRetry(); // the reply left the page since the button was drawn
       return;
     }
+    // Pressed beside "The audio stopped arriving": the clip is still there,
+    // and this is where the listener is. (After an error the place was taken
+    // when the clip failed.)
+    const placed = !!this.audioPlayer && !this.currentState.hasError;
+    if (placed) this.rememberPlace();
     this.retry = {
       phase: 'start',
       stopped: false,
@@ -3100,7 +3385,10 @@ class ChatGPTReadAloudController {
       timer: window.setInterval(() => this.stepRetry(), RETRY_STEP_MS),
     };
     this.renderRetry(); // busy
-    this.stepRetry();
+    // The place just sent must reach the interceptor before ChatGPT's request
+    // does. Pressing ChatGPT's Stop sends nothing, so that goes ahead; a
+    // press of Read aloud waits for the timer's first step.
+    if (!placed || this.retryControl()?.stop) this.stepRetry();
   }
 
   // One look at the page. The attempt ends when ChatGPT's request arrives
@@ -3169,7 +3457,7 @@ class ChatGPTReadAloudController {
     // ChatGPT's Stop closed the player on the way: bring the failure back
     if (!this.currentState.hasError) {
       this.showPlayerDisabled();
-      this.failLoading();
+      this.failLoading(this.failureCopy(undefined, false, null, { stage: 'request', cause: 'no-start' }));
       return;
     }
     this.renderRetry();
@@ -3181,6 +3469,9 @@ class ChatGPTReadAloudController {
   private renderRetry(): void {
     const ui = this.playerUI;
     if (!ui) return;
+    // A chat change forgets the place (this runs every second while an error
+    // or the stalled status is on show)
+    if (this.resumePlace && this.resumePlace.page !== location.pathname) this.forgetResumePlace();
     const inError = this.currentState.hasError && this.errorRetryShort !== null;
     const inNotice = !this.currentState.hasError && this.notice === 'stalled';
     const offered = (inError || inNotice) && this.retryOffered();
@@ -3212,7 +3503,8 @@ class ChatGPTReadAloudController {
     draw('.error-message .retry-button', inError && offered, this.currentState.hasError ? '.close-button' : '.play-pause-button');
     draw('.loading-indicator .retry-button', inNotice && offered, '.play-pause-button');
 
-    const watch = (inError || inNotice) && !this.retryGaveUp && ui.classList.contains('visible');
+    const watch =
+      (inError || inNotice) && (!this.retryGaveUp || this.resumePlace !== null) && ui.classList.contains('visible');
     if (watch && this.retryWatch === null) {
       this.retryWatch = window.setInterval(() => this.renderRetry(), RETRY_OFFER_CHECK_MS);
     } else if (!watch && this.retryWatch !== null) {
@@ -3350,8 +3642,24 @@ class ChatGPTReadAloudController {
     this.endCutShort();
   }
 
+  // No more audio is coming for this clip: what arrived is all there is. Its
+  // length is the total (not "Calculating…" for good), and nothing is loading.
+  private showCutShortLength(): void {
+    const audio = this.audioPlayer;
+    const end = audio ? bufferedEnd(audio) : 0;
+    if (end > 0) {
+      this.currentState.duration = end;
+      this.currentState.isLoading = false;
+      this.updateTimeDisplay();
+      this.updateProgress();
+      this.updatePlayerContent();
+    }
+    this.updateDownloadButton(); // there will be no download
+  }
+
   private endCutShort(): void {
     const copy = this.cutShortError ?? undefined;
+    this.rememberPlace(); // where the audio ran out
     // The interceptor kept the element for the play-out; have it removed now
     const requestId = this.audioPlayer?.dataset.requestId;
     if (requestId) {
@@ -3383,7 +3691,7 @@ class ChatGPTReadAloudController {
     // can't get our player bound to it (defense-in-depth; see red-team notes)
     if (!audio || audio.dataset.requestId !== requestId || !audio.src.startsWith('blob:')) {
       warn('the downloaded clip was not where expected; the player could not attach to it');
-      this.failLoading();
+      this.failLoading(this.failureCopy(undefined, false, null, { stage: 'playback', cause: 'not-attached' }));
       return;
     }
     this.pendingRequestId = null;
@@ -3447,6 +3755,9 @@ class ChatGPTReadAloudController {
     // Follow along while streaming (behind the flag): start the incremental
     // aligner now, so the highlight can appear before the clip completes.
     if (isStreaming(this.audioPlayer)) this.pumpStreamFollow();
+
+    // The interceptor started this clip at the place a failure left
+    this.resumedToSay = this.audioPlayer.dataset.resumed === 'true' && this.resumePlace !== null;
   }
 
   private setupAudioEventsNonDestructive(): void {
@@ -3499,8 +3810,11 @@ class ChatGPTReadAloudController {
         // The interceptor has dropped this clip, and ChatGPT holds only our
         // silent copy of it, so another click would play nothing: say what
         // does bring it back (RT-99).
+        const code = Number(boundAudio.error.code);
         this.handleAudioError(
           t('pClipUnplayable', "This clip couldn't be played. Reload the page to hear it again."),
+          null,
+          detailsLine(null, { stage: 'playback', cause: `media-error-${code >= 1 && code <= 4 ? code : 0}` }),
         );
         this.afterFailure(); // nothing is playing here any more (RT-112)
       },
@@ -3552,6 +3866,7 @@ class ChatGPTReadAloudController {
         }
         this.currentState.isPlaying = false;
         this.updatePlayPauseButton();
+        this.forgetResumePlace(); // read to its end
         debugLog('[ChatGPT Read Aloud Controller]: Audio playback ended');
         // Continuous listening: the next reply in page order, or the reply
         // queued while this clip played (continueAfterEnding). If nothing
@@ -3620,6 +3935,8 @@ class ChatGPTReadAloudController {
       this.checkAutoReadLockIdle(); // release the cross-tab lock if left paused too long
       this.updateBuffering(); // "Buffering…", and a broken download playing out
       if (!this.audioPlayer) return; // that clip just ended in an error
+      // Resumed, and no longer waiting for the audio to reach the place
+      if (this.resumedToSay && this.notice === null && this.starvedSince === 0) this.sayResumed();
 
       // Update current time and progress (with validation)
       const currentTime = this.audioPlayer.currentTime;
@@ -3685,14 +4002,15 @@ class ChatGPTReadAloudController {
     this.enableDurationDependentControls();
     this.scheduleCollapse(); // playing now: fold away unless the user is on it
     this.buildSeekMap();
+    this.checkClipLength(duration);
   }
 
-  // Whether the current clip's timeline is only approximate (a Blob-path clip:
-  // a large replay flagged on COMPLETED, or a fresh clip that fell back from
-  // the stream to the full Blob and marked its element). Absolute pause times
-  // don't line up with it, so the seek map and phrase snapping are off (RT-89).
+  // Whether the current clip's timeline is only approximate: a clip that fell
+  // back from the stream to the full Blob, which the interceptor marks on the
+  // element. Absolute pause times don't line up with it, so the seek map and
+  // phrase snapping are off (RT-89).
   private approximate(): boolean {
-    return this.approximateTimeline || this.audioPlayer?.dataset.approximate === 'true';
+    return this.audioPlayer?.dataset.approximate === 'true';
   }
 
   // Map the reply's sentences to times in the clip, once the clip is complete
@@ -4018,7 +4336,7 @@ class ChatGPTReadAloudController {
     if (!newPause && now - this.lastStreamSolveAt < 1000) return this.reflectStream();
     this.lastStreamSolveAt = now;
     this.lastStreamUsablePauses = usableNow;
-    aligner.update(this.provisionalPauses, this.lastPartialTo, this.audioPlayer?.currentTime ?? 0);
+    aligner.update(this.provisionalPauses, this.lastPartialTo, this.heardPosition());
     this.reflectStream();
   }
 
@@ -4030,7 +4348,7 @@ class ChatGPTReadAloudController {
     const sentences = this.streamSentences;
     if (!aligner || !sentences) return;
     if (this.approximate()) return this.dropStreamOnApproximate();
-    aligner.advance(this.audioPlayer?.currentTime ?? 0);
+    aligner.advance(this.heardPosition());
     if (aligner.refused) return this.refuseStream();
     const times = aligner.times();
     const decided = aligner.decided();
@@ -4841,12 +5159,67 @@ class ChatGPTReadAloudController {
   // retryShort: the same sentence without its closing "Try Read aloud again",
   // shown instead while the Try again button is offered beside it. Leave it
   // out for an error that pressing Read aloud again would not fix.
-  private handleAudioError(errorMessage: string, retryShort: string | null = null): void {
+  // details: the line "Copy details" copies for this error.
+  private handleAudioError(errorMessage: string, retryShort: string | null = null, details = ''): void {
     this.setNotice(null, true); // the error replaces any "Buffering…" or "Still waiting"
     this.currentState.hasError = true;
     this.currentState.errorMessage = errorMessage || t('pPlaybackError', 'Audio playback failed');
     this.errorRetryShort = retryShort;
+    this.errorDetails = details;
+    this.showCopied(false);
     this.updatePlayerContent();
+  }
+
+  // Copy details: one line about the failure on show, for a report (see
+  // detailsLine for what it can hold). The page's own clipboard call, on the
+  // user's press, needs no permission of the extension; where the browser
+  // refuses it, a selection copy is tried, and if that is refused too,
+  // nothing happens.
+  private async copyDetails(): Promise<void> {
+    const text = this.errorDetails;
+    if (!text) return;
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch {
+      copied = this.copyBySelection(text);
+    }
+    if (copied && this.errorDetails === text) this.showCopied(true);
+  }
+
+  private copyBySelection(text: string): boolean {
+    const ui = this.playerUI;
+    if (!ui) return false;
+    const active = document.activeElement as HTMLElement | null;
+    const field = document.createElement('textarea');
+    field.value = text;
+    field.readOnly = true;
+    field.setAttribute('aria-hidden', 'true');
+    field.style.cssText = 'position: fixed; top: 0; left: 0; width: 1px; height: 1px; opacity: 0;';
+    this.movingFocusIn = true; // our own focus moves, not the user's
+    try {
+      ui.append(field);
+      field.focus({ preventScroll: true });
+      field.select();
+      return document.execCommand('copy');
+    } catch {
+      return false;
+    } finally {
+      field.remove();
+      if (active?.isConnected) active.focus({ preventScroll: true });
+      this.movingFocusIn = false;
+    }
+  }
+
+  // "Copied" on the action for a moment (and to a screen reader), then its name again
+  private showCopied(copied: boolean): void {
+    if (this.copiedTimer !== null) clearTimeout(this.copiedTimer);
+    this.copiedTimer = copied ? window.setTimeout(() => this.showCopied(false), COPIED_MS) : null;
+    const button = this.playerUI?.querySelector('.copy-details');
+    const text = copied ? t('pCopied', 'Copied') : t('pCopyDetails', 'Copy details');
+    if (button && button.textContent !== text) button.textContent = text;
+    if (copied) this.announce(text);
   }
 
   private createPlayerUI(): void {
@@ -4996,6 +5369,9 @@ class ChatGPTReadAloudController {
             </svg>
             <span class="error-text"></span>
             <button class="retry-button" type="button" style="display: none;">${tryAgain}</button>
+            <div class="error-more" style="display: none;">
+              <button class="copy-details" type="button">${esc(t('pCopyDetails', 'Copy details'))}</button>
+            </div>
           </div>
           <div class="loading-indicator" style="display: none;">
             <span class="loading-spinner" role="status" aria-label="${esc(t('pLoading', 'Loading audio'))}"></span>
@@ -5208,6 +5584,42 @@ class ChatGPTReadAloudController {
         margin-inline-start: auto;
       }
 
+      /* Copy details: on its own line under the failure, at the end, and
+         plainer than Try again: it is for a report, not the next thing to
+         do. Like Try again it stays on in the failed (disabled) player. */
+      #custom-chatgpt-audio-player .error-more {
+        flex: 0 0 100%;
+        display: flex;
+        justify-content: flex-end;
+      }
+
+      #custom-chatgpt-audio-player .copy-details {
+        box-sizing: border-box;
+        min-height: 28px;
+        padding: 4px 8px;
+        margin-inline-end: -8px;
+        border: 0;
+        border-radius: 6px;
+        background: none;
+        color: inherit;
+        font-size: 12px;
+        line-height: 1.3;
+        text-decoration: underline;
+        text-underline-offset: 2px;
+        cursor: pointer;
+        transition: background-color 0.2s;
+      }
+
+      #custom-chatgpt-audio-player.disabled .copy-details {
+        opacity: 0.85;
+        cursor: pointer;
+        pointer-events: auto;
+      }
+
+      #custom-chatgpt-audio-player .copy-details:hover {
+        background: rgba(255, 255, 255, 0.1);
+      }
+
       /* "Shortcuts": a small entry at the end of the status line, always
          there while the player is unfolded (the tips beside it rotate). It
          opens the list below. Usable while a clip is still loading, too. */
@@ -5338,7 +5750,8 @@ class ChatGPTReadAloudController {
       @media (pointer: coarse) {
         #custom-chatgpt-audio-player .shortcuts-button,
         #custom-chatgpt-audio-player .shortcuts-change,
-        #custom-chatgpt-audio-player .retry-button {
+        #custom-chatgpt-audio-player .retry-button,
+        #custom-chatgpt-audio-player .copy-details {
           min-height: 36px;
         }
         #custom-chatgpt-audio-player .shortcuts-list li {
@@ -5836,8 +6249,9 @@ class ChatGPTReadAloudController {
 
       #custom-chatgpt-audio-player .error-message {
         display: flex;
+        flex-wrap: wrap;
         align-items: center;
-        gap: 8px;
+        gap: 2px 8px;
         padding: 12px;
         background: #2d1b1b;
         border: 1px solid #553333;
@@ -5849,6 +6263,12 @@ class ChatGPTReadAloudController {
 
       #custom-chatgpt-audio-player .error-message svg {
         flex-shrink: 0;
+      }
+
+      /* The sentence takes the room beside the icon and wraps inside it */
+      #custom-chatgpt-audio-player .error-text {
+        flex: 1 1 0;
+        min-width: 0;
       }
 
       @media (prefers-reduced-motion: reduce) {
@@ -6467,6 +6887,8 @@ class ChatGPTReadAloudController {
         }
       }
       this.renderRetry(); // the sentence and the button, when Try again applies
+      const more = errorMessage?.querySelector('.error-more') as HTMLElement | null;
+      if (more) more.style.display = this.errorDetails ? '' : 'none';
       // Focus was on a control that the error just hid: keep it in the player
       // by moving it to what is left — Try again when it is offered (the one
       // thing to do), else Close, so Escape and the close action still work
@@ -6474,7 +6896,8 @@ class ChatGPTReadAloudController {
       const retryButton = errorMessage?.querySelector('.retry-button') as HTMLElement | null;
       const closeButton = this.playerUI.querySelector('.close-button') as HTMLElement | null;
       const active = document.activeElement;
-      if (errorFocusWasInside && active !== retryButton && active !== closeButton) {
+      const onCopy = !!active && !!more?.contains(active);
+      if (errorFocusWasInside && active !== retryButton && active !== closeButton && !onCopy) {
         const target = retryButton && retryButton.style.display !== 'none' ? retryButton : closeButton;
         this.movingFocusIn = true;
         target?.focus({ preventScroll: true });
@@ -6641,6 +7064,7 @@ class ChatGPTReadAloudController {
     for (const retryButton of this.playerUI.querySelectorAll('.retry-button')) {
       retryButton.addEventListener('click', () => this.tryAgain());
     }
+    this.playerUI.querySelector('.copy-details')?.addEventListener('click', () => void this.copyDetails());
 
     // Rating prompt (texts set here, not in the markup, so they stay plain text)
     const ratingPrompt = this.playerUI.querySelector('.rating-prompt') as HTMLElement | null;
@@ -6687,7 +7111,24 @@ class ChatGPTReadAloudController {
     const progressBar = this.playerUI.querySelector('.progress-bar') as HTMLElement | null;
     progressBar?.addEventListener('keydown', (e) => {
       const audio = this.audioPlayer;
-      if (!audio || !isFinite(audio.duration) || audio.duration <= 0) return;
+      if (!audio) return;
+      if (!isFinite(audio.duration) || audio.duration <= 0) {
+        // A clip still streaming in has no length yet. Going back needs none:
+        // Home starts over (also from the place a resumed clip waits at).
+        const back: Record<string, number> = {
+          ArrowLeft: audio.currentTime - 5,
+          ArrowDown: audio.currentTime - 5,
+          PageDown: audio.currentTime - 10,
+          Home: 0,
+        };
+        if (!isStreaming(audio) || e.shiftKey || !(e.key in back)) return;
+        e.preventDefault();
+        audio.currentTime = Math.max(0, back[e.key]);
+        this.currentState.currentTime = audio.currentTime;
+        this.updateProgress();
+        this.updateTimeDisplay();
+        return;
+      }
       // Shift+←/→ steps by sentence when a seek map exists, else the ±10 s skip
       // (owner decision B). Plain arrows below stay ±5 s.
       if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
@@ -7189,6 +7630,9 @@ class ChatGPTReadAloudController {
     // close does not: pressing ChatGPT's own Stop is a step of Try again, and
     // it closes the player on its way to starting the reply again.
     if (!auto) this.cancelRetry();
+    // Closed (or ended, or stopped by ChatGPT's own Stop): nothing to resume.
+    // Not while Try again is at work: it keeps the place across its Stop.
+    if (!this.retry) this.forgetResumePlace();
     this.autoAdvancing = false;
     // The read-aloud is over: drop any queued new reply and an Autoplay menu
     // click still in progress (a user Close/Escape, or ChatGPT's Stop), cancel
@@ -7233,6 +7677,7 @@ class ChatGPTReadAloudController {
     this.currentState.hasError = false;
     this.currentState.errorMessage = '';
     this.errorRetryShort = null;
+    this.errorDetails = '';
     this.currentState.isLoading = false;
     this.currentState.playbackRate = 1.0;
     this.currentState.isMuted = false;
@@ -7244,7 +7689,7 @@ class ChatGPTReadAloudController {
     this.provisionalPhraseStarts = [];
     this.provisionalPauses = [];
     this.lastPartialTo = -1;
-    this.approximateTimeline = false;
+    this.resumedToSay = false;
     // Streaming follow-along belongs to the clip being replaced (design I6).
     this.streamAligner = null;
     this.streamText = '';
@@ -7408,6 +7853,9 @@ class ChatGPTReadAloudController {
     const hint = ready
       ? t('pDownload', 'Download audio (.aac)')
       : t('pDownloadPending', 'Download will be available once the audio finishes loading');
+    // A clip whose download broke off will never have one: not offered at
+    // all, instead of a hint that it will become available
+    button.style.display = this.cutShortError !== null ? 'none' : '';
     button.classList.toggle('pending', !ready);
     button.setAttribute('aria-disabled', String(!ready));
     button.setAttribute('aria-label', hint);
