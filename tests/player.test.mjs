@@ -2570,6 +2570,27 @@ test('RT-96: a seek inside the buffer keeps playing; a playhead outside it shows
   assert.match(app.$('.error-text').textContent, CUT_SHORT);
 });
 
+test('RT-129: after a broken download, a rewind into audio that is not buffered right now is not the end', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await streamClip(app);
+  setBuffered(audio, 900, 300); // a long clip: the start was freed, and more than this arrived
+  audio.currentTime = 400;
+  audio.dataset.arrived = '1200';
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { reason: 'error', buffered: true });
+  assert.match(app.player().textContent, /20:00/, 'the total is what arrived, not what is buffered');
+  audio.currentTime = 0;
+  fire(app, audio, 'waiting');
+  await tick(250);
+  assert.ok(!app.shown('.error-message'), 'the interceptor is putting it back');
+  setBuffered(audio, 600);
+  await tick(150);
+  assert.ok(!app.shown('.error-message'));
+  setBuffered(audio, 1200, 700);
+  audio.currentTime = 1200;
+  await until(() => app.shown('.error-message'), 'the error at the end of what arrived');
+});
+
 test('RT-96: starved at the end of the buffer (the browser fires "waiting") shows the error without waiting for the poll', async (t) => {
   const app = await loadPlayer();
   t.after(app.close);

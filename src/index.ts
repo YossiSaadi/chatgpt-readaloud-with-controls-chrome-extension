@@ -153,6 +153,14 @@ function bufferedAhead(audio: HTMLAudioElement): number {
   return 0;
 }
 
+// A clip whose download broke off: how much of it arrived, in seconds. The
+// interceptor says so on the element, because a long clip is buffered only in
+// part and the rest is put back as the playhead gets there (RT-129).
+function arrivedEnd(audio: HTMLAudioElement): number {
+  const arrived = Number(audio.dataset.arrived);
+  return Number.isFinite(arrived) && arrived > 0 ? arrived : bufferedEnd(audio);
+}
+
 // Where the buffered audio ends; it moves on while audio is still arriving
 function bufferedEnd(audio: HTMLAudioElement): number {
   try {
@@ -3637,6 +3645,9 @@ class ChatGPTReadAloudController {
   private checkCutShort(): void {
     const audio = this.audioPlayer;
     if (!audio || this.cutShortError === null) return;
+    // Audio that arrived but is not buffered right now (a rewind in a long
+    // clip) is on its way back, not missing (RT-129)
+    if (audio.dataset.arrived && !audio.ended && audio.currentTime < arrivedEnd(audio) - STARVED_AHEAD_S) return;
     const ahead = bufferedAhead(audio);
     if (ahead > PLAYED_OUT_S && !(this.starvedSince > 0 && ahead < STARVED_AHEAD_S)) return;
     this.endCutShort();
@@ -3646,7 +3657,7 @@ class ChatGPTReadAloudController {
   // length is the total (not "Calculating…" for good), and nothing is loading.
   private showCutShortLength(): void {
     const audio = this.audioPlayer;
-    const end = audio ? bufferedEnd(audio) : 0;
+    const end = audio ? arrivedEnd(audio) : 0;
     if (end > 0) {
       this.currentState.duration = end;
       this.currentState.isLoading = false;

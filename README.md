@@ -205,7 +205,8 @@ in its `playback` job, beside the main checks.
   it stopped, one new request, nothing played from the beginning), a new clip shorter than
   that point, and a second failure; Copy details; saved settings before the first sound; a
   Read aloud pressed before the player loaded; and an exception in the extension's own
-  playback setup. Every scenario also counts the audio requests
+  playback setup; and a 20-minute clip, longer than the browser can buffer, with a jump, Home,
+  End and a broken download. Every scenario also counts the audio requests
   that reached the server, so a retry or re-download by the extension fails it.
   `--list` names the scenarios and `--only drop,stall` runs some of them. A failed scenario
   is tried once more, and the output says so when that happens. A scenario the browser

@@ -599,7 +599,10 @@ function startStream(
     pieces.length = 0; // nothing will be buffered again
     // After a broken download there is no full clip to switch to: the player
     // shows the error (RT-96)
-    if (cutShort) return;
+    if (cutShort) {
+      delete audio.dataset.arrived; // freed audio cannot come back now
+      return;
+    }
     // Closed, replaced or dropped: nothing plays instead
     if (!ours()) return;
     warn(`streaming playback failed (${reason}); playing the downloaded clip instead`);
@@ -628,7 +631,13 @@ function startStream(
     // into freed audio, or ahead of the window): buffer around it instead,
     // once per place the playhead stops at. Audio that has not arrived yet is
     // simply waited for, in order.
-    const playheadFrame = frameSeconds > 0 ? Math.floor(at / frameSeconds) : 0;
+    let playheadFrame = frameSeconds > 0 ? Math.floor(at / frameSeconds) : 0;
+    // The very end of a complete clip (the End key) is one past its last
+    // frame, or not, by rounding: it calls for the last one (RT-128)
+    if (ending) playheadFrame = Math.min(playheadFrame, frameCount - 1);
+    // The playhead has left the place the run was started for, if only for
+    // audio that has not arrived: a return there is a new place (RT-128)
+    if (playheadFrame !== aim) aim = -1;
     if (inRun) {
       aim = -1;
       resumed(); // the audio reached the place, or the user moved into what has arrived
@@ -667,11 +676,13 @@ function startStream(
     if (held && anchor === null && held.end - held.start + frames * frameSeconds > capacity + 0.001) {
       // No room. Free the oldest played audio, only as much as is needed and
       // never the margin behind the playhead; otherwise wait for playback to
-      // move on (the next timeupdate).
+      // move on (the next timeupdate). A playhead waiting ahead of the run (a
+      // resume far into the clip) lets the run move on toward it, so the
+      // player keeps seeing audio arrive (RT-128).
       const keepFrom = at - behind;
       const worthFreeing = Math.max(frames * frameSeconds, Math.min(MIN_FREE_SECONDS, capacity / 4));
       try {
-        if (inRun && keepFrom - held.start >= worthFreeing) {
+        if ((inRun || at > held.end) && keepFrom - held.start >= worthFreeing) {
           buffer.remove(0, held.start + worthFreeing);
         } else if (ending && source.readyState === 'open' && !(Math.abs(source.duration - frameCount * frameSeconds) < 0.001)) {
           // The download is complete but its end is not buffered, so the
@@ -803,6 +814,9 @@ function startStream(
       // stalls where the audio runs out instead of firing "ended", which
       // Autoplay would take for the reply having been read to its end.
       cutShort = true;
+      // How much arrived, in seconds: the SourceBuffer may hold only a part
+      // of it, and the rest is still played from here (RT-129)
+      if (exact && frameSeconds > 0) audio.dataset.arrived = String(frameCount * frameSeconds);
       return true;
     },
     append(bytes, frames) {

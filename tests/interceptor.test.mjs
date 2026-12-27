@@ -2517,15 +2517,87 @@ test('RT-101: a seek ahead of the download waits for it, then plays from there',
   const buffer = mse.sources[0].buffer;
   // 10000 frames have arrived (427 s); the listener jumps to 600 s
   await playTo(audio, 600, 'seeking');
-  assert.deepEqual(heldRuns(buffer), [[0, 6000]], 'nothing is thrown away for audio that has not arrived');
+  assert.equal(heldRuns(buffer).at(-1)[1], 10000, 'meanwhile everything that arrived goes in, so the player sees it arriving (RT-128)');
+  assert.equal(audio.currentTime, 600, 'the playhead waits where it was put');
   release();
   await done;
   await settle();
-  const from = frameAt(600 - 60);
-  assert.deepEqual(heldRuns(buffer), [[from, 18500]], 'once it arrives, it is buffered around the target');
+  const [[from, to]] = heldRuns(buffer);
+  assert.ok(from <= frameAt(600 - 60) && to > frameAt(600 + 60), `once it arrives, it is buffered around the target: ${from}-${to}`);
   assert.deepEqual(buffer.misplaced(), []);
   assert.ok(!mse.sources[0].ended, 'the last frame is not buffered yet');
   assert.deepEqual(app.warnings, []);
+});
+
+test('RT-128: a seek to the very end of a complete long clip buffers its last frames and ends it', async () => {
+  const { app, mse } = await longClip();
+  await app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  const source = mse.sources[0];
+  assert.ok(!heldRuns(source.buffer).some(([, to]) => to === 20000), 'the end is not buffered yet');
+  await playTo(app.elements[0], 20000 * FRAME_SECONDS, 'seeking'); // one frame past the last
+  assert.equal(heldRuns(source.buffer).at(-1)[1], 20000, 'the last frame is buffered');
+  assert.ok(source.ended, 'so the element can end');
+  assert.deepEqual(source.buffer.misplaced(), []);
+});
+
+// A long clip's first read-aloud broke off; the next one waits at `place`.
+// The server sends `first` chunks, then the rest when told to.
+async function resumedLongClip(place, first) {
+  let request = 0;
+  let sendRest;
+  const rest = new Promise((resolve) => (sendRest = resolve));
+  const { app, mse } = await longClip({
+    respond: (chunks, getApp) => {
+      if (++request === 1) return brokenResponse(adts(300, 200), { before: () => streamingStarted(getApp())() });
+      let at = 0;
+      const body = new ReadableStream({
+        async pull(controller) {
+          if (at === first) await rest;
+          if (at < chunks.length) controller.enqueue(chunks[at++]);
+          else controller.close();
+        },
+      });
+      return new Response(body, { status: 200, headers: { 'content-type': 'audio/aac' } });
+    },
+  });
+  await assert.rejects(app.window.fetch(synthesizeUrl('m1')));
+  await settle();
+  app.cancel('ra-1');
+  app.post('RESUME_PLACE', { requestId: 'ra-1', time: place });
+  const done = app.window.fetch(synthesizeUrl('m1'));
+  for (let i = 0; i < 40; i++) await settle();
+  return { app, mse, buffer: mse.sources.at(-1).buffer, audio: app.elements[0], finish: async () => { sendRest(); await done; await settle(); } };
+}
+
+test('RT-128: while a resume waits beyond a full buffer, audio keeps arriving; Home then plays from the start', async () => {
+  const { audio, buffer, finish } = await resumedLongClip(600, 24); // 12000 of 20000 frames: 512 s
+  assert.equal(audio.currentTime, 600, 'still waiting at the place');
+  assert.equal(heldRuns(buffer).at(-1)[1], 12000, 'everything received went in, so the player sees it arriving');
+  assert.ok(!buffer.positions().includes(0), 'the start was freed to make room');
+
+  await playTo(audio, 0, 'seeking');
+  assert.equal(heldRuns(buffer)[0][0], 0, 'the start is buffered again');
+  assert.deepEqual(buffer.misplaced(), []);
+  await finish();
+  assert.equal(audio.currentTime, 0, 'and the user stays there');
+});
+
+test('RT-129: when a long download breaks off, the element says how much arrived, and freed audio still comes back', async () => {
+  const { app, mse } = await longClip({
+    respond: (chunks, getApp) => brokenResponse(chunks.slice(0, 24), { before: () => streamingStarted(getApp())() }),
+  });
+  await assert.rejects(app.window.fetch(synthesizeUrl('m1')));
+  await settle();
+  const audio = app.elements[0];
+  const { buffer } = mse.sources[0];
+  assert.ok(Math.abs(Number(audio.dataset.arrived) - 12000 * FRAME_SECONDS) < 1e-6, `arrived ${audio.dataset.arrived}`);
+  await playTo(audio, 300);
+  assert.ok(!buffer.positions().includes(0));
+  await playTo(audio, 0, 'seeking');
+  assert.ok(buffer.positions().includes(0), 'the start is buffered again');
+  await playTo(audio, 500, 'seeking');
+  assert.equal(heldRuns(buffer).at(-1)[1], 12000, 'and so is the end of what arrived');
 });
 
 test('RT-101: Close, or a newer read-aloud, stops feeding a long clip', async () => {
