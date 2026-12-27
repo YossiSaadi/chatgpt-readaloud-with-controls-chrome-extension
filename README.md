@@ -330,6 +330,14 @@ The permission is strictly limited to `chatgpt.com` - the extension has no acces
 
 ## 📝 **Changelog**
 
+### Unreleased
+
+- A download that breaks partway no longer cuts the sound off: what already arrived plays to its end, then the player says the rest didn't load.
+- The player says "Buffering…" when playback runs out of audio, says so when the audio has stopped arriving, and says "Still waiting for ChatGPT…" when a request has had no answer for a while. A request with no answer for a minute no longer holds up Autoplay.
+- An empty or unplayable response is no longer kept and replayed as silence.
+- Separate messages for being offline and for ChatGPT limiting requests.
+- Diagnostics: every failed or cancelled read-aloud prints one line in the page console (stage, HTTP status, cause, seconds, bytes, version — no ids, URLs or text). Nothing is sent anywhere, and the extension still never repeats ChatGPT's audio request itself.
+
 ### v1.9.0 (Latest)
 
 - **Back to reading shortcut** — <kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> on Mac) scrolls back to the sentence being read. Needs Follow along.
