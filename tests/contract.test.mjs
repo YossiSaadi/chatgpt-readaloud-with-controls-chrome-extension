@@ -86,12 +86,17 @@ test('contract: the fields the player reads from a message are the fields the in
     (field) => !['source', 'type', 'requestId'].includes(field),
   );
   assert.ok(read.length >= 8, `found only ${read.length} fields`);
+  // Read by the player but no longer sent: since very long clips play through
+  // one exact timeline (RT-101) a completed clip is never marked approximate
+  // in its message, only on the element's dataset. The player's read is
+  // always false. Listed here so that any other such field fails the test.
+  const noLongerSent = ['approximateTimeline'];
   assert.deepEqual(
     read.filter((field) => !sent.has(field)),
-    [],
+    noLongerSent,
     'the player reads a field the interceptor never sends',
   );
-  assert.deepEqual(sorted(declared), sorted(sent), "the player's message type lists exactly the fields sent");
+  assert.deepEqual(sorted(declared), sorted([...sent, ...noLongerSent]), "the player's message type lists exactly the fields sent");
   // Sent for the record only; the player decides by the fixed `reason` code
   // and never shows text from a message (RT-100)
   assert.deepEqual(sorted(sent).filter((field) => !read.includes(field)), ['statusCode']);
