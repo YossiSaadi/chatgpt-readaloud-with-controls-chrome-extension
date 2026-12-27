@@ -12,22 +12,35 @@ const code = ts.transpileModule(readFileSync(new URL('src/background.ts', root),
 
 // Loads the worker with fake tabs. `reply(tab)` decides each tab's answer:
 // true (handled), anything else (no clip), or a thrown error (no content script).
-function loadWorker(tabs, reply) {
+//   commands:false — a browser with no shortcuts at all (chrome.commands missing)
+//   create — what chrome.tabs.create does (default: succeeds)
+//   userAgent / brands — which browser the worker runs in
+function loadWorker(tabs, reply, { commands = true, create = async () => ({}), userAgent = 'Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36', brands } = {}) {
   const queries = [];
   const sent = [];
+  const created = [];
   let onCommand;
   let onMessage;
   const chrome = {
     runtime: { id: 'our-extension', onMessage: { addListener: (listener) => (onMessage = listener) } },
-    commands: {
+    commands: commands && {
       onCommand: { addListener: (listener) => (onCommand = listener) },
-      getAll: async () => [
-        { name: 'rewind', shortcut: '⌃⇧J' },
-        { name: 'play-pause', shortcut: '' }, // unassigned
-        { name: '_execute_action', shortcut: '' },
-      ],
+      getAll:
+        commands === 'failing'
+          ? async () => {
+              throw new Error('unavailable');
+            }
+          : async () => [
+              { name: 'rewind', shortcut: '⌃⇧J' },
+              { name: 'play-pause', shortcut: '' }, // unassigned
+              { name: '_execute_action', shortcut: '' },
+            ],
     },
     tabs: {
+      create: async (properties) => {
+        created.push(JSON.parse(JSON.stringify(properties)));
+        return create(properties);
+      },
       query: async (filter) => {
         queries.push(JSON.parse(JSON.stringify(filter))); // out of the sandbox realm
         return tabs.map((tab) => ({ ...tab }));
@@ -38,18 +51,22 @@ function loadWorker(tabs, reply) {
       },
     },
   };
-  vm.runInNewContext(code, { chrome, exports: {}, setTimeout });
+  if (!commands) delete chrome.commands;
+  const navigator = { userAgent, ...(brands ? { userAgentData: { brands } } : {}) };
+  vm.runInNewContext(code, { chrome, exports: {}, setTimeout, navigator, URL });
   const press = async (command) => {
     onCommand(command);
     for (let i = 0; i < 10; i++) await setImmediate();
   };
   // Returns the reply, or 'no reply' if the listener declined the message
-  const ask = (message, senderId = 'our-extension') =>
+  // `sender` is an extension id, or a whole sender object
+  const ask = (message, sender = 'our-extension') =>
     new Promise((resolve) => {
-      const async = onMessage(message, { id: senderId }, (value) => resolve(JSON.parse(JSON.stringify(value))));
+      const from = typeof sender === 'string' ? { id: sender } : sender;
+      const async = onMessage(message, from, (value) => resolve(JSON.parse(JSON.stringify(value ?? null))));
       if (async !== true) resolve('no reply');
     });
-  return { press, queries, sent, ask };
+  return { press, queries, sent, ask, created };
 }
 
 test('asks only chatgpt.com tabs, to the top frame', async () => {
@@ -154,6 +171,97 @@ test('ignores messages from anyone but the extension itself', async () => {
   const worker = loadWorker([], () => true);
   assert.equal(await worker.ask({ type: 'get-shortcuts' }, 'another-extension'), 'no reply');
   assert.equal(await worker.ask({ type: 'something-else' }), 'no reply');
+});
+
+// ---- Opening the browser's shortcut settings for the player (RT-106, RT-124) ----
+
+// The player's own tab: our content script in the top frame of a ChatGPT page
+const PLAYER_TAB = {
+  id: 'our-extension',
+  frameId: 0,
+  url: 'https://chatgpt.com/c/abc',
+  tab: { id: 7, index: 3, windowId: 2 },
+};
+
+test('shortcut settings: opens the browser page next to the player’s tab, with no permission', async () => {
+  const worker = loadWorker([], () => true);
+  assert.equal(await worker.ask({ type: 'open-shortcut-settings' }, PLAYER_TAB), true);
+  assert.deepEqual(worker.created, [{ url: 'chrome://extensions/shortcuts', index: 4, windowId: 2, openerTabId: 7 }]);
+});
+
+test('shortcut settings: Edge gets its own address (by brand or by user agent)', async () => {
+  const byBrand = loadWorker([], () => true, { brands: [{ brand: 'Chromium' }, { brand: 'Microsoft Edge' }] });
+  await byBrand.ask({ type: 'open-shortcut-settings' }, PLAYER_TAB);
+  assert.equal(byBrand.created[0].url, 'edge://extensions/shortcuts');
+  const byAgent = loadWorker([], () => true, { userAgent: 'Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36 Edg/131.0.0.0' });
+  await byAgent.ask({ type: 'open-shortcut-settings' }, PLAYER_TAB);
+  assert.equal(byAgent.created[0].url, 'edge://extensions/shortcuts');
+  // Other Chromium browsers (and a brand list without Edge) use chrome://
+  const other = loadWorker([], () => true, { brands: [{ brand: 'Chromium' }, { brand: 'Brave' }] });
+  await other.ask({ type: 'open-shortcut-settings' }, PLAYER_TAB);
+  assert.equal(other.created[0].url, 'chrome://extensions/shortcuts');
+});
+
+test('shortcut settings: only our own content script in the top frame of a ChatGPT tab may ask', async () => {
+  const worker = loadWorker([], () => true);
+  const refused = [
+    { ...PLAYER_TAB, id: 'another-extension' },
+    { ...PLAYER_TAB, tab: undefined }, // not a tab (another extension page)
+    { ...PLAYER_TAB, frameId: 3 }, // an embedded frame
+    { ...PLAYER_TAB, url: 'https://chatgpt.com.evil.example/c/abc' },
+    { ...PLAYER_TAB, url: 'http://chatgpt.com/c/abc' },
+    { ...PLAYER_TAB, url: 'not a url' },
+    { ...PLAYER_TAB, url: undefined },
+  ];
+  for (const sender of refused) {
+    assert.equal(await worker.ask({ type: 'open-shortcut-settings' }, sender), 'no reply', JSON.stringify(sender));
+  }
+  assert.deepEqual(worker.created, [], 'nothing was opened');
+});
+
+test('shortcut settings: the address is fixed; nothing in the message can change what opens', async () => {
+  const worker = loadWorker([], () => true);
+  await worker.ask({ type: 'open-shortcut-settings', url: 'https://example.com/', index: 99, active: false }, PLAYER_TAB);
+  assert.deepEqual(worker.created, [{ url: 'chrome://extensions/shortcuts', index: 4, windowId: 2, openerTabId: 7 }]);
+  // The worker opens a tab from this one place only, and only at those two addresses
+  const text = readFileSync(new URL('src/background.ts', root), 'utf8');
+  assert.equal((text.match(/tabs\.create\(/g) ?? []).length, 1);
+  assert.deepEqual(
+    [...text.matchAll(/'([a-z]+:\/\/[^']+)'/g)].map((match) => match[1]).sort(),
+    ['chrome://extensions/shortcuts', 'edge://extensions/shortcuts', 'https://chatgpt.com', 'https://chatgpt.com/*'],
+  );
+});
+
+test('shortcut settings: a browser that cannot open the page answers false, quietly', async () => {
+  const failing = loadWorker([], () => true, {
+    create: async () => {
+      throw new Error('Cannot navigate to this URL');
+    },
+  });
+  assert.equal(await failing.ask({ type: 'open-shortcut-settings' }, PLAYER_TAB), false);
+  // No shortcuts in this browser at all (some Android browsers): the worker
+  // still loads, opens nothing, and tells the player the keys are unknown
+  const none = loadWorker([], () => true, { commands: false });
+  assert.equal(await none.ask({ type: 'open-shortcut-settings' }, PLAYER_TAB), false);
+  assert.deepEqual(none.created, []);
+  assert.equal(await none.ask({ type: 'get-shortcuts' }), null);
+});
+
+test('assigned keys: a failed lookup answers "unknown" (null), never "all unassigned"', async () => {
+  const worker = loadWorker([], () => true, { commands: 'failing' });
+  assert.equal(await worker.ask({ type: 'get-shortcuts' }), null);
+});
+
+test('1.9.0 shortcuts are kept: each of the four commands reaches the player under its own name', async () => {
+  const manifest = JSON.parse(readFileSync(new URL('manifest.json', root), 'utf8'));
+  assert.deepEqual(Object.keys(manifest.commands), ['rewind', 'play-pause', 'forward', 'back-to-reading']);
+  assert.deepEqual(
+    Object.values(manifest.commands).map((c) => c.suggested_key),
+    ['J', 'K', 'L', 'H'].map((key) => ({ default: `Alt+Shift+${key}`, mac: `MacCtrl+Shift+${key}` })),
+  );
+  const worker = loadWorker([{ id: 1, audible: true }], () => true);
+  for (const name of Object.keys(manifest.commands)) await worker.press(name);
+  assert.deepEqual(worker.sent.map((s) => s.message.command), ['rewind', 'play-pause', 'forward', 'back-to-reading']);
 });
 
 test('does nothing when no ChatGPT tab is open', async () => {

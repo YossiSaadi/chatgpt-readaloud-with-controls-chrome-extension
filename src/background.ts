@@ -1,7 +1,8 @@
 // Service worker. It forwards keyboard shortcuts (manifest "commands") to the
-// ChatGPT tab that holds the read-aloud audio, and tells the player which keys
-// are assigned (for its loading tips). It keeps no state, and stores or sends
-// nothing.
+// ChatGPT tab that holds the read-aloud audio, tells the player which keys
+// are assigned (for its tips, tooltips and Shortcuts list), and opens the
+// browser's shortcut settings when the player's "Change shortcuts" is pressed.
+// It keeps no state, and stores or sends nothing.
 //
 // A shortcut can fire while the user is in another tab, or — when set to
 // Global at chrome://extensions/shortcuts — in another app, so we can't target
@@ -10,6 +11,11 @@
 // Querying by URL needs only our existing chatgpt.com host permission.
 
 const CHATGPT_TABS = 'https://chatgpt.com/*';
+const CHATGPT_ORIGIN = 'https://chatgpt.com';
+// Where the browser lists this extension's shortcuts. Edge documents its own
+// scheme; the other Chromium browsers accept chrome:// under their own name.
+const SHORTCUT_SETTINGS = 'chrome://extensions/shortcuts';
+const EDGE_SHORTCUT_SETTINGS = 'edge://extensions/shortcuts';
 // A tab that doesn't answer in time (e.g. frozen) is skipped. The playing tab
 // gets longer (its page may be busy streaming a reply), and if it still doesn't
 // answer we stop there rather than act on another tab's clip as well.
@@ -22,20 +28,68 @@ const AUDIBLE_REPLY_TIMEOUT_MS = 1500;
 const AUDIBLE_COMMAND_DEADLINE_MS = 10_000;
 const TIMED_OUT = Symbol('timed out');
 
-chrome.commands.onCommand.addListener((command) => {
+// Some browsers that run extensions have no shortcuts at all (chrome.commands
+// is missing on some Android ones): the rest of the worker must still load.
+chrome.commands?.onCommand.addListener((command) => {
   void sendToPlayer(command);
 });
 
-// The player asks for the user's actual shortcut keys, to show them as tips
-// while a clip loads (content scripts can't read chrome.commands)
 chrome.runtime.onMessage.addListener((message, sender, reply) => {
-  if (sender.id !== chrome.runtime.id || message?.type !== 'get-shortcuts') return;
-  chrome.commands
-    .getAll()
-    .then((commands) => reply(Object.fromEntries(commands.map((c) => [c.name ?? '', c.shortcut ?? '']))))
-    .catch(() => reply({}));
-  return true; // replies asynchronously
+  if (sender.id !== chrome.runtime.id) return;
+  // The player asks for the user's actual shortcut keys, to show them in its
+  // tips, tooltips and Shortcuts list (content scripts can't read
+  // chrome.commands). null means "unknown", which the player must not show
+  // as "not set".
+  if (message?.type === 'get-shortcuts') {
+    if (!chrome.commands?.getAll) {
+      reply(null);
+      return;
+    }
+    chrome.commands
+      .getAll()
+      .then((commands) => reply(Object.fromEntries(commands.map((c) => [c.name ?? '', c.shortcut ?? '']))))
+      .catch(() => reply(null));
+    return true; // replies asynchronously
+  }
+  // "Change shortcuts" in the player: open the browser's own settings page
+  // (a content script cannot open chrome:// itself). Only for our content
+  // script in the top frame of a ChatGPT tab, and only ever at the fixed
+  // address: nothing from the message is used.
+  if (message?.type === 'open-shortcut-settings') {
+    const tab = sender.tab;
+    if (!tab || sender.frameId !== 0 || !isChatGptUrl(sender.url)) return;
+    // No shortcuts in this browser: there is no page to open
+    if (!chrome.commands?.getAll) {
+      reply(false);
+      return;
+    }
+    // chrome.tabs.create needs no permission. The page opens next to the
+    // ChatGPT tab, which becomes its opener, so closing it returns there.
+    // On false the player says where to look instead.
+    const place = { index: tab.index + 1, windowId: tab.windowId, openerTabId: tab.id };
+    try {
+      const opening = chrome.tabs.create({ url: shortcutSettingsUrl(), ...place });
+      opening.then(() => reply(true)).catch(() => reply(false));
+    } catch {
+      reply(false); // no such API in this browser
+    }
+    return true;
+  }
 });
+
+function isChatGptUrl(url: string | undefined): boolean {
+  try {
+    return new URL(url ?? '').origin === CHATGPT_ORIGIN;
+  } catch {
+    return false;
+  }
+}
+
+function shortcutSettingsUrl(): string {
+  const brands = (navigator as Navigator & { userAgentData?: { brands?: { brand: string }[] } }).userAgentData?.brands;
+  const edge = brands?.some(({ brand }) => brand === 'Microsoft Edge') || /\bEdg\//.test(navigator.userAgent);
+  return edge ? EDGE_SHORTCUT_SETTINGS : SHORTCUT_SETTINGS;
+}
 
 async function sendToPlayer(command: string): Promise<void> {
   const tabs = await chrome.tabs.query({ url: CHATGPT_TABS });
