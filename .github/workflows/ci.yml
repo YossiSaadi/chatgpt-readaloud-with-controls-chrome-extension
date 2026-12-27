@@ -50,8 +50,8 @@ jobs:
       # AAC decoder ChatGPT's audio needs; plain Chromium does not). Both lanes
       # check for AAC themselves and fail, rather than pass without testing.
       - run: google-chrome --version
-      # Playback: start, end, a dropped or stalled download, 429, replay, Close,
-      # blocked autoplay, skips, a hidden tab
+      # Playback: start, end, a dropped or stalled download, 429, Try again,
+      # replay, Close, blocked autoplay, skips, a hidden tab
       - run: pnpm lane:playback
       # The while-streaming pause analysis against a real AAC decode
       - run: CHROME_PATH="$(command -v google-chrome)" pnpm lane

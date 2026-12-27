@@ -151,7 +151,7 @@ for (const type of ['play', 'playing', 'pause', 'waiting', 'ended', 'timeupdate'
 // ChatGPT's side: send the request, then play what comes back (the extension
 // answers with a short silent clip). A reply already fetched is played again
 // from memory, with no request, which is what ChatGPT does.
-const gpt = { calls: 0, settled: [], held: {} };
+const gpt = { calls: 0, settled: [], held: {}, clicks: { m1: 0, m2: 0 } };
 window.__gpt = gpt;
 gpt.read = (id) => {
   if (gpt.held[id]) {
@@ -169,7 +169,9 @@ gpt.read = (id) => {
     audio.play().catch(() => {});
   }, (e) => { gpt.settled[n] = 'rejected ' + e.name; });
 };
-for (const id of ['m1', 'm2']) document.getElementById('read-' + id).addEventListener('click', () => gpt.read(id));
+for (const id of ['m1', 'm2']) {
+  document.getElementById('read-' + id).addEventListener('click', () => { gpt.clicks[id]++; gpt.read(id); });
+}
 
 // A timer that says how often this page's timers really fire (a hidden page is throttled)
 lane.ticks = 0;
@@ -205,9 +207,10 @@ window.__snap = () => {
       disabled: u.classList.contains('disabled'),
       notice: u.classList.contains('ra-notice') ? text('.tip') : '',
       error: text('.error-message .error-text'),
+      retry: shown(u.querySelector('.error-message .retry-button')),
       playLabel: play ? play.getAttribute('aria-label') : '',
     } : null,
-    gpt: { calls: gpt.calls, settled: gpt.settled },
+    gpt: { calls: gpt.calls, settled: gpt.settled, clicks: gpt.clicks },
     ticks: lane.ticks,
     events: lane.events,
     warnings: lane.warnings,
@@ -624,6 +627,32 @@ const scenarios = [
       s = await t.until('ChatGPT to get the 429 itself', (x) => x.gpt.settled[0] === 'resolved 429', 3);
       s = await t.never('a second request', () => t.requests > 1, 1.5);
       t.check(t.requests === 1, `exactly one request was sent (${t.requests})`);
+      commonChecks(t, s, { allowWarnings: [FAILED_LINE] });
+    },
+  },
+  {
+    name: 'try-again',
+    title: "Try again presses ChatGPT's own Read aloud once, which makes one new request",
+    async run(t) {
+      t.serve = (res, n) => {
+        if (n === 0) {
+          res.writeHead(429, { 'content-type': 'application/json' });
+          res.end('{}');
+        } else whole(res, clip(2));
+      };
+      await t.click('#read-m1');
+      let s = await t.until('the error to show with a Try again button', (x) => !!x.ui?.error && x.ui.retry);
+      s = await t.never('a request before Try again is pressed', () => t.requests > 1, 1);
+      t.check(s.gpt.clicks.m1 === 1, `Read aloud has been pressed once so far (${s.gpt.clicks.m1})`);
+      await t.click(`#${PLAYER_ID} .error-message .retry-button`);
+      s = await t.until('the clip to play after Try again', (x) => playing(x) && x.audio.pos > 0.3 && !x.ui.error);
+      const rid = s.audio.rid;
+      t.check(s.gpt.clicks.m1 === 2, `Try again pressed the page's own Read aloud exactly once (${s.gpt.clicks.m1 - 1} presses)`);
+      t.check(s.gpt.clicks.m2 === 0, 'the other reply was not touched');
+      s = await t.until('the clip to end and the player to close', closed, 14);
+      t.check(s.gpt.clicks.m1 === 2 && s.gpt.calls === 2, `nothing was pressed again (${s.gpt.clicks.m1 - 1} presses, ${s.gpt.calls} requests by the page)`);
+      t.check(t.requests === 2, `exactly one new request reached the server (${t.requests} in total)`);
+      t.check(s.maxPos[rid] >= 1.6, `the new clip played to its end (reached ${s.maxPos[rid]} s of 2)`);
       commonChecks(t, s, { allowWarnings: [FAILED_LINE] });
     },
   },

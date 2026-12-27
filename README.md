@@ -196,11 +196,12 @@ in its `playback` job, beside the main checks.
   the real interceptor and player on a small stand-in page, with real mouse clicks. Its
   scenarios: a clip plays to its end and the player closes; a download that drops plays out
   what arrived and then shows the error; a stall shows "Buffering…" and resumes; a stall
-  that never recovers; a 429; an empty 200; replay from memory; Close while downloading; a
-  newer read-aloud replacing an older one; the play button after the browser blocked
-  autoplay; the ±10 s buttons; and a hidden tab that keeps downloading, playing and taking
-  the play/pause and rewind shortcuts. Every scenario also counts the audio requests that
-  reached the server, so a retry or re-download by the extension fails it.
+  that never recovers; a 429; Try again after a failure (it presses the page's own Read
+  aloud once, and one new request follows); an empty 200; replay from memory; Close while
+  downloading; a newer read-aloud replacing an older one; the play button after the browser
+  blocked autoplay; the ±10 s buttons; and a hidden tab that keeps downloading, playing and
+  taking the play/pause and rewind shortcuts. Every scenario also counts the audio requests
+  that reached the server, so a retry or re-download by the extension fails it.
   `--list` names the scenarios and `--only drop,stall` runs some of them. A failed scenario
   is tried once more, and the output says so when that happens. A scenario the browser
   cannot show is reported as `SKIP` with the reason, never as a pass.
