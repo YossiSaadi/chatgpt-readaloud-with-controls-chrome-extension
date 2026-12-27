@@ -196,5 +196,33 @@
   "langTag": {
     "message": "sw",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "Inaakibisha…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "Bado inasubiri ChatGPT…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "Sauti imeacha kufika. Jaribu Soma kwa sauti tena.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "Uko nje ya mtandao. Jaribu Soma kwa sauti tena.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT inadhibiti maombi kwa sasa. Subiri kidogo. Jaribu Soma kwa sauti tena.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "Sehemu iliyobaki ya sauti haikupakia. Jaribu Soma kwa sauti tena.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "Klipu hii haikuweza kuchezwa. Pakia upya ukurasa ili uisikie tena.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

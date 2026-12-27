@@ -196,5 +196,33 @@
   "langTag": {
     "message": "ta",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "பஃபர் ஆகிறது…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "இன்னும் ChatGPT-க்காகக் காத்திருக்கிறது…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "ஆடியோ வருவது நின்றுவிட்டது. சத்தமாகப் படி என்பதை மீண்டும் முயலவும்.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "நீங்கள் ஆஃப்லைனில் உள்ளீர்கள். சத்தமாகப் படி என்பதை மீண்டும் முயலவும்.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT தற்போது கோரிக்கைகளைக் கட்டுப்படுத்துகிறது. சிறிது நேரம் காத்திருக்கவும். சத்தமாகப் படி என்பதை மீண்டும் முயலவும்.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "மீதமுள்ள ஆடியோ ஏற்றப்படவில்லை. சத்தமாகப் படி என்பதை மீண்டும் முயலவும்.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "இந்தக் கிளிப்பை இயக்க முடியவில்லை. மீண்டும் கேட்கப் பக்கத்தை மீண்டும் ஏற்றவும்.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

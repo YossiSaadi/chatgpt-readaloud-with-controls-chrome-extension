@@ -196,5 +196,33 @@
   "langTag": {
     "message": "ml",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "ബഫർ ചെയ്യുന്നു…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "ഇപ്പോഴും ChatGPT-നായി കാത്തിരിക്കുന്നു…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "ഓഡിയോ വരുന്നത് നിലച്ചു. ഉറക്കെ വായിക്കുക വീണ്ടും ശ്രമിക്കുക.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "നിങ്ങൾ ഓഫ്‌ലൈനാണ്. ഉറക്കെ വായിക്കുക വീണ്ടും ശ്രമിക്കുക.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT ഇപ്പോൾ അഭ്യർത്ഥനകൾ പരിമിതപ്പെടുത്തുന്നു. അൽപ്പസമയം കാത്തിരിക്കുക. ഉറക്കെ വായിക്കുക വീണ്ടും ശ്രമിക്കുക.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "ബാക്കി ഓഡിയോ ലോഡ് ആയില്ല. ഉറക്കെ വായിക്കുക വീണ്ടും ശ്രമിക്കുക.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "ഈ ക്ലിപ്പ് പ്ലേ ചെയ്യാനായില്ല. വീണ്ടും കേൾക്കാൻ പേജ് റീലോഡ് ചെയ്യുക.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

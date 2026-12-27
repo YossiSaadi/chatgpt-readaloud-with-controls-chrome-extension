@@ -196,5 +196,33 @@
   "langTag": {
     "message": "ru",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "Буферизация…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "Всё ещё ждём ChatGPT…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "Аудио перестало поступать. Попробуйте «Читать вслух» ещё раз.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "Нет подключения к интернету. Попробуйте «Читать вслух» ещё раз.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT сейчас ограничивает запросы. Подождите немного. Попробуйте «Читать вслух» ещё раз.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "Остальная часть аудио не загрузилась. Попробуйте «Читать вслух» ещё раз.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "Не удалось воспроизвести этот фрагмент. Перезагрузите страницу, чтобы прослушать его снова.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

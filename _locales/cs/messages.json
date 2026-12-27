@@ -196,5 +196,33 @@
   "langTag": {
     "message": "cs",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "Ukládání do vyrovnávací paměti…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "Stále se čeká na ChatGPT…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "Zvuk přestal přicházet. Zkuste znovu Přečíst nahlas.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "Jste offline. Zkuste znovu Přečíst nahlas.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT teď omezuje požadavky. Chvíli počkejte. Zkuste znovu Přečíst nahlas.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "Zbytek zvuku se nenačetl. Zkuste znovu Přečíst nahlas.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "Tento úryvek se nepodařilo přehrát. Znovu ho uslyšíte po obnovení stránky.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

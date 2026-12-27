@@ -196,5 +196,33 @@
   "langTag": {
     "message": "th",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "กำลังบัฟเฟอร์…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "ยังรอ ChatGPT อยู่…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "เสียงหยุดส่งมาแล้ว ลองใช้อ่านออกเสียงอีกครั้ง",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "คุณออฟไลน์อยู่ ลองใช้อ่านออกเสียงอีกครั้ง",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ขณะนี้ ChatGPT กำลังจำกัดคำขอ โปรดรอสักครู่ ลองใช้อ่านออกเสียงอีกครั้ง",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "เสียงส่วนที่เหลือโหลดไม่สำเร็จ ลองใช้อ่านออกเสียงอีกครั้ง",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "เล่นคลิปนี้ไม่ได้ โหลดหน้านี้ใหม่เพื่อฟังอีกครั้ง",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

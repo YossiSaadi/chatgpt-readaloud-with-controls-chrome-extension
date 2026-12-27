@@ -196,5 +196,33 @@
   "langTag": {
     "message": "mr",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "बफर होत आहे…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "अजूनही ChatGPT ची प्रतीक्षा आहे…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "ऑडिओ येणे थांबले. पुन्हा मोठ्याने वाचा वापरून पहा.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "तुम्ही ऑफलाइन आहात. पुन्हा मोठ्याने वाचा वापरून पहा.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT सध्या विनंत्या मर्यादित करत आहे. थोडा वेळ थांबा. पुन्हा मोठ्याने वाचा वापरून पहा.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "उर्वरित ऑडिओ लोड झाला नाही. पुन्हा मोठ्याने वाचा वापरून पहा.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "ही क्लिप प्ले करता आली नाही. पुन्हा ऐकण्यासाठी पेज रीलोड करा.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

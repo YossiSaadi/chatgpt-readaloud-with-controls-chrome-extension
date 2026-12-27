@@ -196,5 +196,33 @@
   "langTag": {
     "message": "da",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "Bufferer…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "Venter stadig på ChatGPT…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "Lyden holdt op med at komme. Prøv Læs højt igen.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "Du er offline. Prøv Læs højt igen.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT begrænser anmodninger lige nu. Vent et øjeblik. Prøv Læs højt igen.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "Resten af lyden blev ikke indlæst. Prøv Læs højt igen.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "Dette klip kunne ikke afspilles. Genindlæs siden for at høre det igen.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

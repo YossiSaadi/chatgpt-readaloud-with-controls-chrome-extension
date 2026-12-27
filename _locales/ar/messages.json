@@ -196,5 +196,33 @@
   "langTag": {
     "message": "ar",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "جارٍ التخزين المؤقت…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "ما زلنا بانتظار ChatGPT…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "توقف وصول الصوت. جرّب القراءة بصوت عالٍ مرة أخرى.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "أنت غير متصل بالإنترنت. جرّب القراءة بصوت عالٍ مرة أخرى.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "يقيّد ChatGPT الطلبات حاليًا. انتظر قليلًا. جرّب القراءة بصوت عالٍ مرة أخرى.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "لم يُحمَّل باقي الصوت. جرّب القراءة بصوت عالٍ مرة أخرى.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "تعذّر تشغيل هذا المقطع. أعد تحميل الصفحة لسماعه مرة أخرى.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

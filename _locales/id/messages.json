@@ -196,5 +196,33 @@
   "langTag": {
     "message": "id",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "Melakukan buffering…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "Masih menunggu ChatGPT…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "Audio berhenti masuk. Coba Bacakan lagi.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "Anda sedang offline. Coba Bacakan lagi.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT sedang membatasi permintaan. Tunggu sebentar. Coba Bacakan lagi.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "Sisa audio tidak termuat. Coba Bacakan lagi.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "Klip ini tidak dapat diputar. Muat ulang halaman untuk mendengarkannya lagi.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

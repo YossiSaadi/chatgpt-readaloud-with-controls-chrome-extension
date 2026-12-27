@@ -196,5 +196,33 @@
   "langTag": {
     "message": "fa",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "در حال بافر کردن…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "هنوز در انتظار ChatGPT…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "دریافت صدا متوقف شد. دوباره بلندخوانی را امتحان کنید.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "شما آفلاین هستید. دوباره بلندخوانی را امتحان کنید.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT در حال حاضر درخواست‌ها را محدود کرده است. کمی صبر کنید. دوباره بلندخوانی را امتحان کنید.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "بقیهٔ صدا بارگیری نشد. دوباره بلندخوانی را امتحان کنید.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "این کلیپ پخش نشد. برای شنیدن دوباره، صفحه را دوباره بارگیری کنید.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

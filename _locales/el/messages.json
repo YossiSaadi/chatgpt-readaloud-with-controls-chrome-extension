@@ -196,5 +196,33 @@
   "langTag": {
     "message": "el",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "Αποθήκευση στην προσωρινή μνήμη…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "Ακόμη σε αναμονή για το ChatGPT…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "Ο ήχος σταμάτησε να φτάνει. Δοκιμάστε ξανά την Ανάγνωση φωναχτά.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "Είστε εκτός σύνδεσης. Δοκιμάστε ξανά την Ανάγνωση φωναχτά.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "Το ChatGPT περιορίζει τα αιτήματα αυτήν τη στιγμή. Περιμένετε λίγο. Δοκιμάστε ξανά την Ανάγνωση φωναχτά.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "Ο υπόλοιπος ήχος δεν φορτώθηκε. Δοκιμάστε ξανά την Ανάγνωση φωναχτά.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "Δεν ήταν δυνατή η αναπαραγωγή αυτού του αποσπάσματος. Επαναφορτώστε τη σελίδα για να το ακούσετε ξανά.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

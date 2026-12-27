@@ -196,5 +196,33 @@
   "langTag": {
     "message": "nl",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "Bufferen…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "Nog steeds aan het wachten op ChatGPT…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "Er komt geen audio meer binnen. Probeer Voorlezen opnieuw.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "Je bent offline. Probeer Voorlezen opnieuw.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT beperkt op dit moment het aantal verzoeken. Wacht even. Probeer Voorlezen opnieuw.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "De rest van de audio is niet geladen. Probeer Voorlezen opnieuw.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "Deze clip kon niet worden afgespeeld. Laad de pagina opnieuw om hem nog eens te horen.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

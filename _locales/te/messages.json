@@ -196,5 +196,33 @@
   "langTag": {
     "message": "te",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "బఫర్ అవుతోంది…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "ఇంకా ChatGPT కోసం వేచి ఉంది…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "ఆడియో రావడం ఆగిపోయింది. బిగ్గరగా చదువును మళ్లీ ప్రయత్నించండి.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "మీరు ఆఫ్‌లైన్‌లో ఉన్నారు. బిగ్గరగా చదువును మళ్లీ ప్రయత్నించండి.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT ప్రస్తుతం అభ్యర్థనలను పరిమితం చేస్తోంది. కొద్దిసేపు వేచి ఉండండి. బిగ్గరగా చదువును మళ్లీ ప్రయత్నించండి.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "మిగిలిన ఆడియో లోడ్ కాలేదు. బిగ్గరగా చదువును మళ్లీ ప్రయత్నించండి.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "ఈ క్లిప్‌ను ప్లే చేయడం సాధ్యపడలేదు. మళ్లీ వినడానికి పేజీని రీలోడ్ చేయండి.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

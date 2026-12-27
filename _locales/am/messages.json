@@ -196,5 +196,33 @@
   "langTag": {
     "message": "am",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "በማቋት ላይ…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "አሁንም ChatGPTን በመጠበቅ ላይ…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "ድምፁ መምጣት አቁሟል። ጮክ ብሎ ማንበብን እንደገና ይሞክሩ።",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "ከመስመር ውጭ ነዎት። ጮክ ብሎ ማንበብን እንደገና ይሞክሩ።",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "ChatGPT አሁን ጥያቄዎችን እየገደበ ነው። ትንሽ ይጠብቁ። ጮክ ብሎ ማንበብን እንደገና ይሞክሩ።",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "የቀረው ድምፅ አልተጫነም። ጮክ ብሎ ማንበብን እንደገና ይሞክሩ።",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "ይህን ቅንጥብ ማጫወት አልተቻለም። እንደገና ለመስማት ገጹን ዳግም ይጫኑ።",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }

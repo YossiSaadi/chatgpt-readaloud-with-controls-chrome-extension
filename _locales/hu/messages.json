@@ -196,5 +196,33 @@
   "langTag": {
     "message": "hu",
     "description": "Player UI. English: en"
+  },
+  "pBuffering": {
+    "message": "Pufferelés…",
+    "description": "Player UI. English: Buffering…"
+  },
+  "pStillWaiting": {
+    "message": "Még mindig várakozás a ChatGPT-re…",
+    "description": "Player UI. English: Still waiting for ChatGPT…"
+  },
+  "pStalled": {
+    "message": "A hang nem érkezik tovább. Próbálja újra a Felolvasás funkciót.",
+    "description": "Player UI. English: The audio stopped arriving. Try Read aloud again."
+  },
+  "pOffline": {
+    "message": "Nincs internetkapcsolat. Próbálja újra a Felolvasás funkciót.",
+    "description": "Player UI. English: You're offline. Try Read aloud again."
+  },
+  "pRateLimited": {
+    "message": "A ChatGPT jelenleg korlátozza a kéréseket. Várjon egy kicsit. Próbálja újra a Felolvasás funkciót.",
+    "description": "Player UI. English: ChatGPT is limiting requests right now. Wait a moment. Try Read aloud again."
+  },
+  "pCutShort": {
+    "message": "A hang hátralévő része nem töltődött be. Próbálja újra a Felolvasás funkciót.",
+    "description": "Player UI. English: The rest of the audio didn't load. Try Read aloud again."
+  },
+  "pClipUnplayable": {
+    "message": "Ezt a részletet nem sikerült lejátszani. Töltse be újra az oldalt, hogy újra meghallgathassa.",
+    "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   }
 }
