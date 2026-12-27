@@ -174,6 +174,8 @@ pnpm clean        # Clean build directory
 pnpm test         # Run regression tests
 pnpm lint         # Run ESLint
 pnpm type-check   # Run TypeScript type checking
+pnpm lane:playback  # Real-Chrome playback test (needs Google Chrome; run pnpm build first)
+pnpm lane           # Real-Chrome check of the pause analysis (same needs)
 ```
 
 `pnpm build:zip` creates `chatgpt-readaloud-with-controls-chrome-extension-<version>.zip`
@@ -181,6 +183,33 @@ in the repository root, with `manifest.json` at the archive root. The ZIP's mani
 the `key` field removed (the Web Store rejects it); `dist/` keeps it so an unpacked build
 uses the store's extension ID. Keep the versions in
 `package.json` and `manifest.json` in sync before building a release.
+
+#### Real-Chrome lanes
+
+`pnpm test` runs on fakes, which cannot stall, drop a connection or refuse to start audio.
+Two scripts run the built extension in headless Google Chrome instead. Both need Google
+Chrome (plain Chromium has no AAC decoder), read `dist/`, talk only to a server they start
+on `127.0.0.1`, never open chatgpt.com, and stop only the Chrome they started. CI runs both
+in its `playback` job, beside the main checks.
+
+- `pnpm lane:playback` (`scripts/playback-lane.mjs`, about 40 seconds) plays clips through
+  the real interceptor and player on a small stand-in page, with real mouse clicks. Its
+  scenarios: a clip plays to its end and the player closes; a download that drops plays out
+  what arrived and then shows the error; a stall shows "Buffering…" and resumes; a stall
+  that never recovers; a 429; an empty 200; replay from memory; Close while downloading; a
+  newer read-aloud replacing an older one; the play button after the browser blocked
+  autoplay; the ±10 s buttons; and a hidden tab that keeps downloading, playing and taking
+  the play/pause and rewind shortcuts. Every scenario also counts the audio requests that
+  reached the server, so a retry or re-download by the extension fails it.
+  `--list` names the scenarios and `--only drop,stall` runs some of them. A failed scenario
+  is tried once more, and the output says so when that happens. A scenario the browser
+  cannot show is reported as `SKIP` with the reason, never as a pass.
+- `pnpm lane` (`scripts/browser-lane.mjs`, about 10 seconds) checks the while-streaming
+  pause analysis against a real AAC decode.
+
+Set `CHROME_PATH` to use another Chrome. What the playback lane cannot show: real sound
+output (it plays into a null device), ChatGPT's real page and server, the much harder timer
+throttling of a tab hidden for minutes, a locked phone, and hardware media keys.
 
 ### Project Structure
 
@@ -370,6 +399,7 @@ That line holds only fixed words and numbers — the stage, the HTTP status, the
 - The player says "Buffering…" when playback runs out of audio, says so when the audio has stopped arriving, and says "Still waiting for ChatGPT…" when a request has had no answer for a while. A request with no answer for a minute no longer holds up Autoplay.
 - An empty or unplayable response is no longer kept and replayed as silence.
 - Separate messages for being offline and for ChatGPT limiting requests.
+- Development: a real-Chrome playback test (`pnpm lane:playback`) now runs on every change, covering dropped and stalled downloads, blocked autoplay, replay, skips and a hidden tab.
 - Diagnostics: every failed or cancelled read-aloud prints one line in the page console (stage, HTTP status, cause, seconds, bytes, version — no ids, URLs or text). Nothing is sent anywhere, and the extension still never repeats ChatGPT's audio request itself.
 - **Try again**: when the audio fails to load or stops arriving, the message has a Try again button. It presses ChatGPT's own Read aloud button for the same reply; the extension still sends nothing itself. It is offered only while that button is on the page.
 - **Shortcuts you can see**: each button's tooltip shows the key assigned to it, and a new Shortcuts list in the player shows every key (or "Not set"), media keys and the sentence click, with a Change shortcuts button that opens the browser's shortcut settings. Every existing shortcut works as before.
@@ -491,7 +521,7 @@ We welcome contributions!
 
 1. Bump `version` in both `manifest.json` and `package.json` (a test checks they match).
 2. Update the changelog here, "What's New" in `chrome-web-store-summary.md`, and the version in `privacy.md`.
-3. `pnpm test && pnpm type-check && pnpm lint && pnpm lane` (the lane needs Google Chrome; it checks the while-streaming pause analysis against a real AAC decode), then `pnpm build:zip` (strips the dev `key` from the manifest).
+3. `pnpm test && pnpm type-check && pnpm lint && pnpm build && pnpm lane && pnpm lane:playback` (the lanes need Google Chrome; see "Real-Chrome lanes" above), then `pnpm build:zip` (strips the dev `key` from the manifest).
 4. After a smoke test in a fresh ChatGPT tab (Read aloud, replay, shortcuts, Autoplay, Autoplay reading a brand-new reply you just prompted, download, the streaming Follow along highlight while a clip is still downloading, auto-scroll with the "Back to reading" chip, the Follow along unavailable/loading states, sentence stepping with ⏮/⏭ and Shift+←/→, a narrow window / 200% zoom, and Tab-to-unfold the mini player), upload the zip to the Chrome Web Store and Edge Add-ons.
 5. Tag the release commit: `git tag vX.Y.Z && git push origin vX.Y.Z`.
 

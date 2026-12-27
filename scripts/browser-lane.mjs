@@ -8,8 +8,10 @@
 // interceptor posts against the authoritative whole-clip PAUSES and the known
 // silences.
 //
-// Local only (NOT run in CI; needs Google Chrome). It never touches chatgpt.com
-// and only ever stops the Chrome process it launched (by PID).
+// Needs Google Chrome (CHROME_PATH, or the usual macOS location). Run locally
+// and in CI's `playback` job. It never touches chatgpt.com and only ever stops
+// the Chrome process it launched (by PID). Playback itself is checked by
+// scripts/playback-lane.mjs.
 //
 //   pnpm build && node scripts/browser-lane.mjs
 //
@@ -190,6 +192,8 @@ async function runFixture(fixture) {
     CHROME,
     [
       '--headless=new', '--disable-gpu', '--no-first-run', '--no-default-browser-check',
+      // No sound, and no sound card needed (a CI runner has none)
+      '--mute-audio', '--disable-audio-output',
       '--autoplay-policy=no-user-gesture-required', `--user-data-dir=${userDataDir}`,
       `http://127.0.0.1:${port}/`,
     ],
