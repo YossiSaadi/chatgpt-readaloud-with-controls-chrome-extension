@@ -262,6 +262,22 @@ test("the interceptor's only network calls are ChatGPT's own requests, passed th
   assert.equal((text.match(/\bfetch\b/g) ?? []).length, 2);
   assert.equal((text.match(/originalFetch\.call\(this, input, init\)/g) ?? []).length, 1);
   assert.equal((text.match(/originalFetch\.call\(this, ourInput, ourInit\)/g) ?? []).length, 1);
+  // Counting call sites is not enough: a retry loop around the one call would
+  // still count as one (RT-109). So the download is also pinned in shape: it is
+  // one straight-line `try` at the top of download(), with no loop or timer
+  // ahead of it, and download() itself runs once per request, at the top level
+  // of the fetch wrapper. (What actually goes out on every failure is counted
+  // in tests/interceptor.test.mjs, "RT-109".)
+  const from = text.indexOf('const download = async (): Promise<Response> => {');
+  const to = text.indexOf('originalFetch.call(this, ourInput, ourInit)');
+  assert.ok(from > 0 && to > from, 'download() holds the detached call');
+  const lead = text.slice(from, to);
+  assert.doesNotMatch(lead, /\b(for|while|do)\b\s*[({]|setTimeout|setInterval|\.then\(/, 'nothing loops or schedules around the request');
+  assert.match(text.slice(0, to), /\n {4}try \{\n {6}response = await $/, 'the request is one awaited statement');
+  assert.equal((text.match(/\bdownload\s*\(/g) ?? []).length, 1, 'download() is called from one place');
+  assert.match(text, /\n {2}const work = download\(\);\n/, 'called once, at the top level of the wrapper');
+  // No call site re-enters the patched fetch either (a retry through window.fetch)
+  assert.doesNotMatch(text, /window\.fetch\s*\(|\bfetch\.(call|apply)\b/);
 });
 
 test('the docs name the version being shipped', () => {

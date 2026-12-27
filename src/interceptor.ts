@@ -58,6 +58,55 @@ function debugLog(...args: unknown[]): void {
   if (debugEnabled()) console.log('[ChatGPT Read Aloud Controls]', ...args);
 }
 
+// The extension's version, put here by the build (vite.config.ts): this script
+// runs in the page's world and cannot ask chrome.runtime for it.
+declare const __EXTENSION_VERSION__: string | undefined;
+
+// Why a read-aloud did not play, as a fixed code. The player maps the code to
+// its own translated sentence, so no text from the page or the network ever
+// reaches the player's DOM.
+type FailureReason = 'error' | 'offline' | 'rate-limited' | 'empty';
+
+// An error's class name ("TypeError", "AbortError", "TimeoutError"), or
+// "error" for anything that is not a plain name: an abort reason is whatever
+// the page passed, so nothing else of it is ever printed.
+function errorName(error: unknown): string {
+  const name = (error as { name?: unknown } | null)?.name;
+  return typeof name === 'string' && /^[A-Za-z]{1,40}$/.test(name) ? name : 'error';
+}
+
+function isOffline(): boolean {
+  try {
+    return typeof navigator !== 'undefined' && navigator.onLine === false;
+  } catch {
+    return false;
+  }
+}
+
+// One line, always on, for each read-aloud that failed or was cancelled, so
+// a user who reports "it cut out" has something to copy (RT-100): where it got
+// to, the HTTP status, the cause, how long it ran, how many bytes arrived, and
+// the version. Fixed words and numbers only: never an id, a URL, the reply's
+// text or a title. Local console only: nothing is sent anywhere.
+function reportOutcome(
+  outcome: 'failed' | 'cancelled',
+  details: {
+    stage: 'request' | 'response' | 'download' | 'replay' | 'playback';
+    status?: number;
+    cause: string;
+    startedAt?: number;
+    bytes?: number;
+  },
+): void {
+  const parts = [`stage=${details.stage}`];
+  if (details.status !== undefined) parts.push(`status=${details.status}`);
+  parts.push(`cause=${details.cause}`);
+  if (details.startedAt !== undefined) parts.push(`after=${((Date.now() - details.startedAt) / 1000).toFixed(1)}s`);
+  if (details.bytes !== undefined) parts.push(`bytes=${details.bytes}`);
+  if (typeof __EXTENSION_VERSION__ === 'string') parts.push(`v${__EXTENSION_VERSION__}`);
+  warn(`read-aloud ${outcome}: ${parts.join(' ')}`);
+}
+
 // 0.2s of silence, AAC-LC in an ADTS container — the same format synthesize returns.
 const SILENT_AAC_BASE64 =
   '//FYQAOf/N4CAExhdmM2Mi4xMS4xMDAAAjBADv/xWEABf/wBGCAH//FYQAF//AEYIAf/8VhAAX/8ARggB//xWEABf/wBGCAH';
@@ -94,8 +143,9 @@ let warnedNoStream = false;
 let warnedPauseDecode = false;
 // Warn-once latch for the live (while-streaming) pause analysis
 let warnedStreamAnalysis = false;
-// Messages whose clip was dropped to stay under the memory cap. ChatGPT can
-// only replay its silent copy of these, so the player says to reload instead.
+// Messages whose clip was dropped: to stay under the memory cap, or because it
+// would not play (RT-99). ChatGPT can only replay its silent copy of these, so
+// the player says to reload instead.
 const evicted = new Set<string>();
 // The saved message the user last clicked inside, until ChatGPT plays audio,
 // a request goes out, or the window expires
@@ -121,6 +171,20 @@ function cacheClip(messageId: string, blob: Blob): void {
     evicted.add(oldestId);
     cachedBytes -= oldest.size;
   }
+}
+
+// A clip that would not play is no use for a replay: forget it. ChatGPT still
+// holds our silent copy of it, so the next click on that reply is answered
+// with "reload the page" instead of the same broken clip, or silence (RT-99).
+function dropUnplayable(messageId: string | null, cause: string): void {
+  reportOutcome('failed', { stage: 'playback', cause });
+  if (!messageId) return;
+  const clip = audioCache.get(messageId);
+  if (clip) {
+    audioCache.delete(messageId);
+    cachedBytes -= clip.size;
+  }
+  evicted.add(messageId);
 }
 
 function messageIdFromUrl(rawUrl: string): string | null {
@@ -283,6 +347,9 @@ interface ClipStream {
   append(bytes: Uint8Array, frames?: number): boolean;
   // Give up streaming; the full clip plays once downloaded
   abandon(reason: string): void;
+  // The download broke off and no more audio is coming: what is already
+  // buffered keeps playing. False when there is nothing to play (RT-96).
+  keepBuffered(): boolean;
   // The download is complete: end the stream (or, if it failed, switch the
   // element to the full clip at the same position)
   finish(blob: Blob): void;
@@ -292,9 +359,12 @@ interface ClipStream {
 // parsed by MediaSource, with the running count of whole frames appended so far
 // and the SourceBuffer's buffered end — the inputs to the live analysis's
 // timeline canary (same pipeline, so they must agree within a frame).
+// onUnplayable is called when the element reports a media error with nothing
+// left to fall back to (the full clip itself would not play).
 function startStream(
   requestId: string,
   onBufferedUpdate?: (appendedFrames: number, bufferedEnd: number | null) => void,
+  onUnplayable?: (cause: string) => void,
 ): ClipStream {
   const audio = createAudioElement(requestId);
   audio.dataset.streaming = 'true';
@@ -304,6 +374,8 @@ function startStream(
   let failed = false;
   let started = false;
   let ending = false;
+  let cutShort = false; // the download broke off: there will be no full clip
+  let onFullClip = false; // the element now plays the downloaded clip, not the stream
   let fullClip: string | null = null; // the downloaded clip's URL, once finished
   const queue: { bytes: Uint8Array; frames: number }[] = [];
   let appendedFrames = 0; // whole frames MediaSource has parsed so far
@@ -324,6 +396,7 @@ function startStream(
     const at = audio.currentTime || 0;
     const rate = audio.playbackRate;
     const wasPlaying = started && !audio.paused;
+    onFullClip = true;
     URL.revokeObjectURL(audio.src);
     audio.src = url;
     // Chrome estimates an ADTS Blob's timeline from its bitrate (~9% off), so
@@ -344,6 +417,9 @@ function startStream(
   const fail = (reason: string): void => {
     if (failed) return;
     failed = true;
+    // After a broken download there is no full clip to switch to: the player
+    // shows the error (RT-96)
+    if (cutShort) return;
     warn(`streaming playback failed (${reason}); playing the downloaded clip instead`);
     // Already downloaded: switch now (otherwise finish() will)
     if (fullClip && ours()) playFullClip(fullClip);
@@ -414,12 +490,23 @@ function startStream(
   );
   // (an emptied src means the player was closed, not a decode failure)
   audio.addEventListener('error', () => {
-    if (audio.getAttribute('src')) fail(`media error ${audio.error?.code ?? ''}`);
+    if (!audio.getAttribute('src')) return;
+    // The full clip itself would not play: nothing is left to fall back to
+    if (onFullClip) onUnplayable?.(`media-error-${audio.error?.code ?? 0}`);
+    else fail(`media error ${audio.error?.code ?? ''}`);
   });
 
   return {
     audio,
     abandon: fail,
+    keepBuffered() {
+      if (failed || !started || !ours()) return false;
+      // No finish() will follow, so the stream is never ended: the element
+      // stalls where the audio runs out instead of firing "ended", which
+      // Autoplay would take for the reply having been read to its end.
+      cutShort = true;
+      return true;
+    },
     append(bytes, frames = 0) {
       if (failed || !ours()) return false;
       queue.push({ bytes, frames });
@@ -977,6 +1064,23 @@ function startPauseAnalysis(requestId: string): PauseAnalysis | null {
   };
 }
 
+// Whether a downloaded clip (as its network chunks) holds any audio at all: some bytes, and for AAC at
+// least one whole ADTS frame at its start (where the stream must begin, see
+// MAX_UNFRAMED_BYTES). Other audio types are only checked for being non-empty.
+function holdsAudio(chunks: Uint8Array[], contentType: string): boolean {
+  const size = chunks.reduce((total, chunk) => total + chunk.length, 0);
+  if (size === 0) return false;
+  if (!contentType.startsWith(STREAM_TYPE)) return true;
+  const start = new Uint8Array(Math.min(size, MAX_UNFRAMED_BYTES));
+  let at = 0;
+  for (const chunk of chunks) {
+    if (at >= start.length) break;
+    start.set(chunk.subarray(0, start.length - at), at);
+    at += chunk.length;
+  }
+  return wholeFrames(start).frames > 0;
+}
+
 // The download failed or was cancelled: stop a stream that's still playing
 function dropStream(stream: ClipStream | null): void {
   if (!stream || !stream.audio.isConnected) return;
@@ -988,9 +1092,13 @@ function dropStream(stream: ClipStream | null): void {
 // Without MediaSource support (or for another audio type) the whole clip is
 // buffered into a Blob and played once downloaded; the player shows a
 // loading state until then.
-function playBlob(requestId: string, blob: Blob): void {
+function playBlob(requestId: string, blob: Blob, onUnplayable?: (cause: string) => void): void {
   const audio = createAudioElement(requestId);
   audio.src = URL.createObjectURL(blob);
+  // (an emptied src means the player was closed, not a decode failure)
+  audio.addEventListener('error', () => {
+    if (audio.getAttribute('src')) onUnplayable?.(`media-error-${audio.error?.code ?? 0}`);
+  });
   setNeutralMediaTitle();
   // Follows a Read aloud click (the user's, or continuous listening's); if
   // the browser blocks autoplay, the player's play button works.
@@ -1029,6 +1137,7 @@ function replayFromCache(messageId: string): void {
   const requestId = `ra-${++requestCounter}`;
   latestRequestId = requestId;
   postToContentScript('SYNTHESIZE_REQUEST_INTERCEPTED', requestId, { fromClick: true }); // armed by a click
+  const onUnplayable = (cause: string): void => dropUnplayable(messageId, cause);
   // A clip we can't stream, or one so large that feeding it to MediaSource
   // could blow the buffer quota, plays from a plain Blob instead. Its timeline
   // is then approximate, so the player turns off the seek map and phrase
@@ -1037,14 +1146,14 @@ function replayFromCache(messageId: string): void {
     const approximateTimeline = blob.size > MAX_MEDIASOURCE_REPLAY_BYTES;
     maybeWarnNoStream(blob.type);
     debugLog('replay from a blob', { bytes: blob.size, type: blob.type, approximateTimeline });
-    playBlob(requestId, blob);
+    playBlob(requestId, blob, onUnplayable);
     postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, { statusCode: 200, approximateTimeline });
     // An approximate timeline can't line up with absolute pause times, so
     // there is nothing useful to report (and the decode is skipped).
     if (!approximateTimeline) void reportPauses(requestId, blob);
     return;
   }
-  const stream = startStream(requestId);
+  const stream = startStream(requestId, undefined, onUnplayable);
   debugLog('replay through MediaSource', { bytes: blob.size, type: blob.type });
   void blob
     .arrayBuffer()
@@ -1069,8 +1178,10 @@ function replayFromCache(messageId: string): void {
     .catch((error) => {
       dropStream(stream);
       warn(`could not replay the saved clip (${String(error)})`);
+      reportOutcome('failed', { stage: 'replay', cause: errorName(error), bytes: blob.size });
       postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, {
         error: `Audio replay failed: ${String(error)}`,
+        reason: 'error' satisfies FailureReason,
       });
     });
 }
@@ -1202,6 +1313,9 @@ window.fetch = async function (
   // gets the cancel it asked for.
   const callerSignal = init?.signal ?? (input instanceof Request ? input.signal : null);
   const ours = new AbortController();
+  // Why we aborted our own download, for the console line: ChatGPT's Stop on
+  // the same page, or the player closing after a chat switch
+  let abortCause: 'stop' | 'closed' | null = null;
   const startPage = window.location.pathname;
   // The reply this clip belongs to, captured now while it is in the DOM.
   const clickedNode = messageNodeFor(messageId);
@@ -1220,6 +1334,7 @@ window.fetch = async function (
       const replyHere = !clickedNode || clickedNode.isConnected || !!messageNodeFor(messageId);
       const isStop = samePath && replyHere;
       if (isStop) {
+        abortCause = 'stop';
         ours.abort(callerSignal.reason);
         // If a navigation follows within 500 ms, this "Stop" may really have
         // been a chat switch we classified too early — one local line, no
@@ -1241,6 +1356,7 @@ window.fetch = async function (
   // alone so ChatGPT still gets its response (RT-90).
   const abortIfDetached = (): void => {
     if (callerSignal?.aborted && !ours.signal.aborted) {
+      abortCause = 'closed';
       ours.abort(callerSignal.reason ?? new DOMException('The read-aloud was closed.', 'AbortError'));
     }
   };
@@ -1248,20 +1364,46 @@ window.fetch = async function (
 
   const download = async (): Promise<Response> => {
     const downloadStartedAt = Date.now();
+    let received = 0; // bytes of the body read so far
+    // Once our own signal is aborted, whatever error comes out is that abort,
+    // even when ChatGPT aborted with a reason of its own that is not an
+    // AbortError (RT-110).
+    const wasAborted = (error: unknown): boolean => isAbort(error) || ours.signal.aborted;
+    // The one console line for this request, and what the player is told
+    const failed = (
+      stage: 'request' | 'response' | 'download',
+      error: string,
+      extra: { status?: number; cause: string; reason?: FailureReason; aborted?: boolean; buffered?: boolean },
+    ): void => {
+      const { status, cause, ...forPlayer } = extra;
+      reportOutcome(extra.aborted ? 'cancelled' : 'failed', {
+        stage,
+        status,
+        cause: extra.aborted ? `${abortCause ?? 'abort'}/${cause}` : cause,
+        startedAt: downloadStartedAt,
+        bytes: received,
+      });
+      postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, { error, ...forPlayer });
+    };
     let response: Response;
     try {
       response = await originalFetch.call(this, ourInput, ourInit);
     } catch (error) {
-      postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, {
-        error: `Audio request failed before downloading: ${String(error)}`,
-        aborted: isAbort(error),
+      const aborted = wasAborted(error);
+      const offline = !aborted && isOffline();
+      failed('request', `Audio request failed before downloading: ${String(error)}`, {
+        cause: offline ? 'offline' : errorName(error),
+        reason: aborted ? undefined : offline ? 'offline' : 'error',
+        aborted,
       });
       throw error;
     }
 
     if (!response.ok || !response.body) {
-      postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, {
-        error: `HTTP ${response.status}`,
+      failed('response', `HTTP ${response.status}`, {
+        status: response.status,
+        cause: response.ok ? 'no-body' : 'http',
+        reason: response.status === 429 ? 'rate-limited' : 'error',
       });
       return response;
     }
@@ -1270,8 +1412,10 @@ window.fetch = async function (
     // else passes through untouched so ChatGPT's own handling is never broken
     const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
     if (!contentType.startsWith('audio/')) {
-      postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, {
-        error: `Unexpected content-type: ${contentType || '(none)'}`,
+      failed('response', `Unexpected content-type: ${contentType || '(none)'}`, {
+        status: response.status,
+        cause: 'not-audio',
+        reason: 'error',
       });
       return response;
     }
@@ -1284,6 +1428,8 @@ window.fetch = async function (
     let firstByteAt: number | null = null;
     let lastByteAt = downloadStartedAt;
     const LOOKAHEAD_SAMPLE_MS = 2000; // sample look-ahead every ~2 s of download
+    // Set when the response turns out to hold no audio (RT-99)
+    let emptyAudio = false;
     try {
       // Do not let the caller finish its silent playback while we still need
       // the original response stream. Its playback cleanup can abort the shared
@@ -1300,16 +1446,22 @@ window.fetch = async function (
           analysis = null;
         }
         const liveAnalysis = analysis;
-        stream = startStream(requestId, (frames, bufferedSeconds) => liveAnalysis?.onBufferedUpdate(frames, bufferedSeconds));
+        stream = startStream(
+          requestId,
+          (frames, bufferedSeconds) => liveAnalysis?.onBufferedUpdate(frames, bufferedSeconds),
+          (cause) => dropUnplayable(messageId, cause),
+        );
         const chunks: Uint8Array[] = [];
         const reader = response.body.getReader();
         let carry = new Uint8Array(0);
         let streaming = true;
         let lastSampleAt = downloadStartedAt;
+        let framed = false; // at least one whole ADTS frame arrived
         for (;;) {
           const { done, value } = await reader.read();
           if (done) break;
           chunks.push(value);
+          received += value.length;
           const nowWall = Date.now();
           if (firstByteAt === null) firstByteAt = nowWall;
           lastByteAt = nowWall;
@@ -1330,6 +1482,7 @@ window.fetch = async function (
           const { cut, frames } = wholeFrames(bytes);
           carry = bytes.slice(cut);
           if (cut > 0) {
+            framed = true;
             const whole = bytes.subarray(0, cut);
             streaming = stream.append(whole, frames);
             if (streaming) analysis?.feed(whole);
@@ -1349,9 +1502,25 @@ window.fetch = async function (
           // analysis is best-effort; never let it break the download
         }
         blob = new Blob(chunks as BlobPart[], { type: contentType });
+        emptyAudio = !framed && !holdsAudio(chunks, contentType);
       } else {
-        blob = await new Response(response.body).blob();
+        // (read piece by piece only to count the bytes for the console line)
+        const chunks: Uint8Array[] = [];
+        const reader = response.body.getReader();
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          chunks.push(value);
+          received += value.length;
+        }
+        blob = new Blob(chunks as BlobPart[]);
+        emptyAudio = !holdsAudio(chunks, contentType);
       }
+      // A 200 with no audio in it is a failure, not a clip (RT-99): cached, it
+      // would be replayed as silence on every later click. Rejecting instead
+      // makes ChatGPT ask again on the next click. A TypeError, as fetch
+      // itself raises for a response that never properly arrived.
+      if (emptyAudio) throw new TypeError('The read-aloud response held no audio.');
       if (debugEnabled() && analysis) {
         lookAhead.push({ at: 'end', seconds: analysis.framesFed() * analysis.frameSeconds() - (stream?.audio.currentTime ?? 0) });
       }
@@ -1362,7 +1531,7 @@ window.fetch = async function (
       } else if (requestId === latestRequestId) {
         // A newer read-aloud started, or the user closed the player, while we
         // downloaded: keep the clip for replay, but don't play it
-        playBlob(requestId, blob);
+        playBlob(requestId, blob, (cause) => dropUnplayable(messageId, cause));
       }
       debugLog('clip ready', { requestId, bytes: blob.size, type: contentType, streamed: !!stream });
       postToContentScript('SYNTHESIZE_REQUEST_COMPLETED', requestId, {
@@ -1380,11 +1549,21 @@ window.fetch = async function (
         analysis,
       });
     } catch (error) {
-      dropStream(stream);
+      const aborted = wasAborted(error);
       analysis?.stop('download interrupted');
-      postToContentScript('SYNTHESIZE_REQUEST_FAILED', requestId, {
-        error: `Audio download interrupted: ${String(error)}`,
-        aborted: isAbort(error),
+      // A broken connection is not a Stop: whatever already arrived keeps
+      // playing to its end, and only then does the player show the error
+      // (RT-96). The partial clip is never cached or offered for download. A
+      // real abort, or nothing playable yet, removes the element at once.
+      const buffered = !aborted && !!stream && stream.keepBuffered();
+      if (!buffered) dropStream(stream);
+      const offline = !aborted && !emptyAudio && isOffline();
+      failed('download', `Audio download interrupted: ${String(error)}`, {
+        status: response.status,
+        cause: emptyAudio ? 'empty' : offline ? 'offline' : errorName(error),
+        reason: aborted ? undefined : emptyAudio ? 'empty' : offline ? 'offline' : 'error',
+        aborted,
+        buffered,
       });
       throw error;
     }
