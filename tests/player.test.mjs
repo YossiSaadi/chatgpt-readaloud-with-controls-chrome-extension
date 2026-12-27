@@ -2347,17 +2347,192 @@ async function streamClip(app, requestId = 'ra-1', { duration } = {}) {
   return audio;
 }
 
-test('a download that fails while the clip streams closes quietly (Stop) or says so (network)', async (t) => {
+// What the element reports as buffered: one range, as a sequence-mode
+// MediaSource stream has
+const setBuffered = (audio, end, start = 0) =>
+  Object.defineProperty(audio, 'buffered', {
+    configurable: true,
+    get: () => ({ length: end > start ? 1 : 0, start: () => start, end: () => end }),
+  });
+// Wait for a condition (the player polls every 100 ms), with a hard cap so a
+// stuck test fails instead of hanging
+const until = async (cond, what, timeout = 3000) => {
+  const start = Date.now();
+  while (!cond()) {
+    if (Date.now() - start > timeout) assert.fail(`timed out waiting for: ${what}`);
+    await tick(10);
+  }
+};
+const fire = (app, audio, type) => audio.dispatchEvent(new app.window.Event(type));
+const cancels = (app) => app.posted.filter((m) => m.type === 'CANCEL_PLAYBACK').map((m) => m.requestId);
+// A clock the test can jump forward (the player's waits read Date.now)
+const jumpableClock = (app) => {
+  let ahead = 0;
+  app.window.Date.now = () => Date.now() + ahead;
+  return { advance: (ms) => { ahead += ms; } };
+};
+const CUT_SHORT = /rest of the audio/;
+
+test('a download that fails while the clip streams closes quietly (Stop), or says so at once when nothing is left to play', async (t) => {
   const app = await loadPlayer();
   t.after(app.close);
   await streamClip(app);
   await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { aborted: true });
   assert.ok(app.player().classList.contains('hidden'), 'Stop: closed');
+  assert.ok(!app.shown('.error-message'), 'Stop: no error');
 
+  // The interceptor removed the element (nothing was playable): the error shows now
   await streamClip(app, 'ra-2');
-  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-2', { error: 'Audio download interrupted' });
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-2', { error: 'Audio download interrupted', reason: 'error', buffered: false });
   assert.ok(app.shown('.error-message'), 'network: the error shows');
   assert.equal(await app.command('rewind'), 'no reply', 'no longer claims a clip');
+});
+
+test('RT-96: after a broken download the buffered audio plays out, then the error shows (no "ended", no Download)', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { buttons, clicked } = addReplies(app);
+  app.$('.continuous-button').click(); // Autoplay on: a finished clip would start the next reply
+  buttons[0].click();
+  const audio = await streamClip(app);
+  setBuffered(audio, 40);
+  audio.currentTime = 10;
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { reason: 'error', buffered: true });
+  await tick(250); // a few polls
+  assert.ok(!app.shown('.error-message'), 'no error while buffered audio remains');
+  assert.equal(audio.paused, false, 'still playing');
+  assert.ok(app.player().classList.contains('visible') && !app.player().classList.contains('disabled'));
+  assert.equal(await app.command('rewind'), true, 'controls still act on the clip');
+  assert.equal(app.$('.download-button').getAttribute('aria-disabled'), 'true', 'the partial clip is not offered for download');
+  assert.deepEqual(cancels(app), []);
+
+  audio.currentTime = 40; // played to the end of what arrived
+  await until(() => app.shown('.error-message'), 'the error after the buffer played out');
+  assert.match(app.$('.error-text').textContent, CUT_SHORT);
+  assert.deepEqual(cancels(app), ['ra-1'], 'the interceptor is told to remove the element');
+  assert.equal(await app.command('rewind'), 'no reply', 'no longer claims a clip');
+  await tick(1200); // past the ended chain's delays
+  assert.deepEqual(clicked, ['1'], 'Autoplay did not advance as if the reply had been read to its end');
+  assert.ok(app.shown('.error-message'), 'and the error is still up');
+});
+
+test('RT-96: even if the element reports "ended", a cut-short clip shows the error and Autoplay does not advance', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const { buttons, clicked } = addReplies(app);
+  app.$('.continuous-button').click();
+  buttons[0].click();
+  const audio = await streamClip(app);
+  setBuffered(audio, 40);
+  audio.currentTime = 10;
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { reason: 'error', buffered: true });
+  await end(app, audio);
+  assert.ok(app.shown('.error-message'));
+  assert.match(app.$('.error-text').textContent, CUT_SHORT);
+  await tick(1200);
+  assert.deepEqual(clicked, ['1'], 'the next reply was not started');
+});
+
+test('RT-96: paused audio stays paused with its buffer; the error waits until it has played out', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await streamClip(app);
+  setBuffered(audio, 40);
+  audio.currentTime = 10;
+  audio.pause();
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { reason: 'error', buffered: true });
+  await tick(300);
+  assert.ok(!app.shown('.error-message'), 'pausing with audio left is not an error');
+  assert.equal(audio.paused, true);
+  await app.command('play-pause');
+  assert.equal(audio.paused, false, 'it can be resumed');
+  audio.currentTime = 39.98;
+  await until(() => app.shown('.error-message'), 'the error once it ran out');
+});
+
+test('RT-96: a seek inside the buffer keeps playing; a playhead outside it shows the error', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await streamClip(app);
+  setBuffered(audio, 40);
+  audio.currentTime = 30;
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { reason: 'error', buffered: true });
+  await app.command('rewind'); // back to 20
+  await tick(250);
+  assert.equal(audio.currentTime, 20);
+  assert.ok(!app.shown('.error-message'));
+  await app.command('forward'); // 30
+  await app.command('forward'); // clamped inside the buffer (40 - 0.25)
+  await tick(250);
+  assert.ok(audio.currentTime < 40 && !app.shown('.error-message'), 'a skip lands inside what is buffered');
+  audio.currentTime = 55; // somewhere no audio will ever arrive
+  await until(() => app.shown('.error-message'), 'the error for a position with no audio');
+  assert.match(app.$('.error-text').textContent, CUT_SHORT);
+});
+
+test('RT-96: starved at the end of the buffer (the browser fires "waiting") shows the error without waiting for the poll', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await streamClip(app);
+  setBuffered(audio, 40);
+  audio.currentTime = 39.7; // the decoder stopped a little short of the buffered end
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { reason: 'offline', buffered: true });
+  assert.ok(!app.shown('.error-message'));
+  fire(app, audio, 'waiting');
+  assert.ok(app.shown('.error-message'), 'shown at once');
+  assert.match(app.$('.error-text').textContent, /offline/i, 'with the offline copy');
+});
+
+test('RT-96: Close, a new read-aloud and a media error all behave while the buffer plays out', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  // Close
+  let audio = await streamClip(app);
+  setBuffered(audio, 40);
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { reason: 'error', buffered: true });
+  app.$('.close-button').click();
+  assert.deepEqual(cancels(app), ['ra-1']);
+  assert.ok(app.player().classList.contains('hidden'));
+  await tick(250);
+  assert.ok(!app.shown('.error-message'), 'closing is not an error');
+
+  // A new read-aloud takes over: the old clip's pending error never shows
+  audio = await streamClip(app, 'ra-2');
+  setBuffered(audio, 40);
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-2', { reason: 'error', buffered: true });
+  const next = await streamClip(app, 'ra-3'); // nothing buffered yet on the new clip
+  await tick(300);
+  assert.ok(!app.shown('.error-message'), 'the new clip does not inherit the old failure');
+  assert.equal(await app.command('rewind'), true);
+
+  // A late FAILED for the replaced clip is ignored
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-2', { reason: 'error', buffered: true });
+  await tick(250);
+  assert.ok(!app.shown('.error-message'));
+
+  // A media error while playing out: there is no full clip to fall back to
+  setBuffered(next, 40);
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-3', { reason: 'error', buffered: true });
+  failWith(next);
+  await tick();
+  assert.ok(app.shown('.error-message'));
+  assert.match(app.$('.error-text').textContent, CUT_SHORT);
+});
+
+test('RT-96: a chat switch while the buffer plays out neither stops it nor shows the error early', async (t) => {
+  const app = await loadPlayer({ url: 'https://chatgpt.com/c/one' });
+  t.after(app.close);
+  const audio = await streamClip(app);
+  setBuffered(audio, 40);
+  audio.currentTime = 5;
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { reason: 'error', buffered: true });
+  app.window.history.pushState({}, '', '/c/two');
+  await tick(300);
+  assert.equal(audio.paused, false, 'audio keeps playing across the switch');
+  assert.ok(!app.shown('.error-message'));
+  assert.deepEqual(cancels(app), []);
+  audio.currentTime = 40;
+  await until(() => app.shown('.error-message'), 'the error after it played out');
 });
 
 test('closing a clip that is still streaming tells the interceptor to stop it', async (t) => {
@@ -2680,7 +2855,10 @@ test('RT-81: a media error on the bound clip surfaces the error', async (t) => {
   failWith(audio);
   await tick();
   assert.ok(app.shown('.error-message'), 'the error is surfaced');
-  assert.match(app.$('.error-text').textContent, /Read aloud again|load the audio/);
+  // ChatGPT holds only our silent copy of a clip that already downloaded, so
+  // "try again" would not help: the copy says what does (RT-99)
+  assert.match(app.$('.error-text').textContent, /Reload the page/);
+  assert.doesNotMatch(app.$('.error-text').textContent, /Try Read aloud again/);
 });
 
 test('RT-81: a media error during an auto-advance stops the chain (the next user clip is focused and counts)', async (t) => {
@@ -4353,4 +4531,284 @@ test('manifest: every shortcut has a localized name, and at most four suggest a 
       assert.ok(messages[description.replace(/^__MSG_|__$/g, '')]?.message, `${lang}: ${description}`);
     }
   }
+});
+
+// ---- Honest failures: buffering, a request that never answers, failure copy ----
+
+const tipText = (app) => app.$('.tip').textContent;
+const statusText = (app) => app.$('#chatgpt-ra-playback-status').textContent;
+const BUFFERING = /^Buffering/;
+const STOPPED_ARRIVING = /stopped arriving/;
+const STILL_WAITING = /Still waiting for ChatGPT/;
+
+test('RT-97: starved playback shows and announces "Buffering…" once, and clears it when playback resumes', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await streamClip(app);
+  setBuffered(audio, 12);
+  audio.currentTime = 12; // caught up with the download
+  const announced = [];
+  new app.window.MutationObserver(() => announced.push(statusText(app))).observe(app.$('#chatgpt-ra-playback-status'), {
+    childList: true, characterData: true, subtree: true,
+  });
+  fire(app, audio, 'waiting');
+  await until(() => BUFFERING.test(tipText(app)), 'the Buffering label');
+  assert.match(statusText(app), BUFFERING, 'announced in the polite status region');
+  assert.ok(app.shown('.loading-spinner'), 'with the spinner');
+  assert.ok(!app.player().classList.contains('mini'), 'unfolded, so it is seen');
+  assert.ok(!app.shown('.error-message'), 'buffering is not an error');
+  await tick(500); // several more polls, and repeated waiting events
+  fire(app, audio, 'waiting');
+  fire(app, audio, 'stalled');
+  await tick(300);
+  assert.equal(announced.filter((text) => BUFFERING.test(text)).length, 1, 'announced once, not on every poll');
+
+  setBuffered(audio, 20); // more audio arrived and playback resumed
+  fire(app, audio, 'playing');
+  await until(() => !BUFFERING.test(tipText(app)), 'the label to clear');
+  assert.doesNotMatch(statusText(app), BUFFERING);
+  assert.match(statusText(app), /playing/, 'the normal status is back');
+});
+
+test('RT-97: audio that played on for a moment before running dry still shows "Buffering…"; a playhead moving on afterwards clears it', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await streamClip(app);
+  setBuffered(audio, 12);
+  audio.currentTime = 11.5;
+  await tick(250); // polls see it playing at 11.5
+  audio.currentTime = 12; // it plays to the end of what arrived, then starves
+  fire(app, audio, 'waiting');
+  await until(() => BUFFERING.test(tipText(app)), 'the Buffering label');
+  setBuffered(audio, 12.6); // a little more arrived
+  audio.currentTime = 12.3; // and it is playing again, though no "playing" event was seen
+  await until(() => !BUFFERING.test(tipText(app)), 'the label to clear');
+});
+
+test('RT-97: no "Buffering…" while plenty is buffered, while paused, or for a blip', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await streamClip(app);
+  setBuffered(audio, 60);
+  audio.currentTime = 10; // 50 s ahead: a "waiting" here is a seek settling, not starvation
+  fire(app, audio, 'waiting');
+  await tick(600);
+  assert.doesNotMatch(tipText(app), BUFFERING, 'plenty buffered');
+
+  audio.currentTime = 60;
+  audio.pause();
+  fire(app, audio, 'waiting');
+  await tick(600);
+  assert.doesNotMatch(tipText(app), BUFFERING, 'paused');
+
+  audio.play();
+  fire(app, audio, 'waiting');
+  fire(app, audio, 'playing'); // resumed straight away
+  await tick(600);
+  assert.doesNotMatch(tipText(app), BUFFERING, 'a blip shows nothing');
+});
+
+test('RT-97: after 20 s starved with no audio arriving, it says the audio stopped arriving (once), and recovers if it resumes', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clock = jumpableClock(app);
+  const audio = await streamClip(app);
+  setBuffered(audio, 12);
+  audio.currentTime = 12;
+  fire(app, audio, 'waiting');
+  await until(() => BUFFERING.test(tipText(app)), 'the Buffering label');
+  clock.advance(15_000);
+  await tick(300);
+  assert.match(tipText(app), BUFFERING, 'still just buffering at 15 s');
+  clock.advance(6_000);
+  await until(() => STOPPED_ARRIVING.test(tipText(app)), 'the stopped-arriving message');
+  assert.match(statusText(app), STOPPED_ARRIVING, 'announced');
+  assert.ok(!app.shown('.error-message'), 'not an error: more audio may still come');
+  assert.ok(!app.player().classList.contains('disabled'), 'the clip stays usable');
+  await tick(400);
+  assert.match(tipText(app), STOPPED_ARRIVING, 'and the message stays up');
+  const lines = app.warnings.filter((w) => /audio stopped arriving/.test(w));
+  assert.equal(lines.length, 1, 'one console line');
+  assert.match(lines[0], /stage=playback cause=stalled after=\d+s/);
+
+  // A little audio arrives, not yet enough to play on: back to Buffering
+  setBuffered(audio, 12.3);
+  await until(() => BUFFERING.test(tipText(app)), 'Buffering again once audio arrives');
+  fire(app, audio, 'playing');
+  await until(() => !BUFFERING.test(tipText(app)), 'cleared on resume');
+});
+
+test('RT-97: the 20 s count restarts whenever more audio arrives', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clock = jumpableClock(app);
+  const audio = await streamClip(app);
+  setBuffered(audio, 12);
+  audio.currentTime = 12;
+  fire(app, audio, 'waiting');
+  await until(() => BUFFERING.test(tipText(app)), 'the Buffering label');
+  clock.advance(15_000);
+  await tick(250);
+  setBuffered(audio, 12.2); // a trickle: not enough to resume, but bytes are arriving
+  await tick(250);
+  clock.advance(15_000); // 30 s starved, but only 15 s since the last audio
+  await tick(300);
+  assert.match(tipText(app), BUFFERING);
+  assert.doesNotMatch(tipText(app), STOPPED_ARRIVING);
+});
+
+test('RT-98: a request with no answer says "Still waiting for ChatGPT" after 18 s; a late clip still plays', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clock = jumpableClock(app);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1', { fromClick: true });
+  clock.advance(10_000);
+  await tick(600);
+  assert.doesNotMatch(tipText(app), STILL_WAITING, 'not yet at 10 s');
+  clock.advance(9_000);
+  await until(() => STILL_WAITING.test(tipText(app)), 'the still-waiting message');
+  assert.match(statusText(app), STILL_WAITING, 'announced');
+  assert.ok(app.shown('.loading-spinner'));
+  assert.ok(!app.shown('.error-message'), 'waiting is not an error');
+  assert.deepEqual(cancels(app), [], "ChatGPT's request is left alone");
+
+  // The answer arrives late: it binds and plays like any clip
+  clock.advance(120_000);
+  await tick(600);
+  const audio = app.addAudio('ra-1');
+  await app.send('SYNTHESIZE_REQUEST_COMPLETED', 'ra-1');
+  assert.ok(!app.player().classList.contains('disabled'));
+  assert.equal(audio.paused, false);
+  assert.doesNotMatch(tipText(app), STILL_WAITING, 'the message is gone once it plays');
+  assert.equal(await app.command('rewind'), true);
+});
+
+test('RT-98: "Still waiting" is cleared by a failure, by Close, and by a newer read-aloud', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clock = jumpableClock(app);
+  const waiting = async (id) => {
+    await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', id, { fromClick: true });
+    clock.advance(19_000);
+    await until(() => STILL_WAITING.test(tipText(app)), 'the still-waiting message');
+  };
+  await waiting('ra-1');
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { reason: 'error' });
+  assert.ok(app.shown('.error-message'));
+  assert.doesNotMatch(statusText(app), STILL_WAITING);
+
+  await waiting('ra-2');
+  app.$('.close-button').click();
+  assert.deepEqual(cancels(app), ['ra-2']);
+  await tick(600);
+  assert.doesNotMatch(tipText(app), STILL_WAITING);
+
+  await waiting('ra-3');
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-4', { fromClick: true }); // a newer click
+  assert.doesNotMatch(tipText(app), STILL_WAITING, 'the new request starts its own count');
+  await tick(600);
+  assert.doesNotMatch(tipText(app), STILL_WAITING);
+});
+
+test('RT-98: after 60 s with no answer Autoplay is no longer blocked, and a new reply is read', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  await primeAutoplay(app, a);
+  const clock = jumpableClock(app);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-2', { fromClick: false }); // a clip is loading...
+  clock.advance(59_000);
+  await tick(600);
+  assert.equal(app.warnings.filter((w) => /no answer from ChatGPT/.test(w)).length, 0, 'not released before the limit');
+  clock.advance(2_000); // ...and has had no answer for over a minute
+  await until(() => app.warnings.some((w) => /no answer from ChatGPT/.test(w)), 'the release');
+  assert.match(app.warnings.find((w) => /no answer from ChatGPT/.test(w)), /stage=request cause=no-response after=6\ds/);
+  assert.match(tipText(app), STILL_WAITING, 'the player still says it is waiting');
+  assert.ok(!cancels(app).includes('ra-2'), "ChatGPT's request is left alone");
+  await generateReply(app, 'b', { clicks });
+  await tick(1300);
+  assert.deepEqual(clicks, ['read:a', 'read:b'], 'the new reply is read instead of queueing forever');
+  await tick(600);
+  assert.equal(app.warnings.filter((w) => /no answer from ChatGPT/.test(w)).length, 1, 'one console line');
+});
+
+test('RT-98: after 60 s with no answer the cross-tab auto-read lock is released', async (t) => {
+  let released = false;
+  const locks = {
+    request: (name, _opts, cb) => Promise.resolve().then(() => cb({ name })).then(() => { released = true; }),
+  };
+  const app = await loadPlayer({ storage: PREFS_ON, locks });
+  t.after(app.close);
+  const clicks = [];
+  const clock = jumpableClock(app);
+  await generateReply(app, 'b', { clicks });
+  await until(() => clicks.includes('read:b'), 'the auto-read click');
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1', { fromClick: true }); // the request went out, and hangs
+  await tick(400);
+  assert.equal(released, false, 'held while the clip loads');
+  clock.advance(61_000);
+  await until(() => released, 'the lock release');
+});
+
+test('RT-100: offline and HTTP 429 have their own copy; any other reason code gets the general one', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const copyFor = async (id, extra) => {
+    await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', id, { fromClick: true });
+    await app.send('SYNTHESIZE_REQUEST_FAILED', id, extra);
+    assert.ok(app.shown('.error-message'));
+    return app.$('.error-text').textContent;
+  };
+  const general = await copyFor('ra-1', { reason: 'error' });
+  assert.match(general, /Couldn't load the audio\. Try Read aloud again\./);
+  const offline = await copyFor('ra-2', { reason: 'offline' });
+  assert.match(offline, /offline/i);
+  const limited = await copyFor('ra-3', { reason: 'rate-limited' });
+  assert.match(limited, /limiting|too many/i);
+  assert.equal(new Set([general, offline, limited]).size, 3, 'three different sentences');
+  assert.equal(await copyFor('ra-4', { reason: 'empty' }), general, 'an empty clip can simply be tried again');
+  assert.equal(await copyFor('ra-5', {}), general, 'no reason: the general copy');
+});
+
+test('RT-100: nothing a page puts in a failure message reaches the player', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const hostile = '<img src=x onerror=alert(1)> conversation "Secret title"';
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1', { fromClick: true });
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { reason: hostile, error: hostile, buffered: hostile, statusCode: hostile });
+  assert.ok(app.shown('.error-message'));
+  assert.equal(app.$('.error-text').textContent, "Couldn't load the audio. Try Read aloud again.");
+  assert.doesNotMatch(app.player().innerHTML, /Secret|onerror/);
+  assert.equal(app.player().querySelectorAll('img').length, 0);
+  assert.ok(!app.warnings.some((w) => /Secret|onerror/.test(w)), 'nor the console');
+});
+
+test('RT-100: the new failure and waiting copy is translated and escaped like every other label', async (t) => {
+  const app = await loadPlayer({ getMessage: (key) => `«${key}» "<b>&'` });
+  t.after(app.close);
+  const clock = jumpableClock(app);
+  const seen = [];
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1', { fromClick: true });
+  clock.advance(19_000);
+  await until(() => tipText(app).includes('«pStillWaiting»'), 'pStillWaiting');
+  for (const [id, reason, key] of [['ra-1', 'offline', 'pOffline'], ['ra-2', 'rate-limited', 'pRateLimited']]) {
+    await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', id, { fromClick: true });
+    await app.send('SYNTHESIZE_REQUEST_FAILED', id, { reason });
+    seen.push([key, app.$('.error-text').textContent]);
+  }
+  let audio = await streamClip(app, 'ra-3');
+  setBuffered(audio, 5);
+  audio.currentTime = 5;
+  fire(app, audio, 'waiting');
+  await until(() => tipText(app).includes('«pBuffering»'), 'pBuffering');
+  clock.advance(21_000);
+  await until(() => tipText(app).includes('«pStalled»'), 'pStalled');
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-3', { reason: 'error', buffered: true });
+  seen.push(['pCutShort', app.$('.error-text').textContent]);
+  audio = await app.loadClip('ra-4');
+  failWith(audio);
+  seen.push(['pClipUnplayable', app.$('.error-text').textContent]);
+  for (const [key, text] of seen) assert.ok(text.includes(`«${key}»`), `${key}: got ${text}`);
+  assert.equal(app.player().querySelectorAll('b').length, 0, 'inserted as text');
 });
