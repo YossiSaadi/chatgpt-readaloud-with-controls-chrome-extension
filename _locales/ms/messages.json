@@ -225,6 +225,18 @@
     "message": "Klip ini tidak dapat dimainkan. Muat semula halaman untuk mendengarnya lagi.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "Salin butiran",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "Disalin",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "Disambung berhampiran tempat ia terhenti",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "Cuba lagi",
     "description": "Player UI. English: Try again"

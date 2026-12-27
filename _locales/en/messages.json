@@ -225,6 +225,18 @@
     "message": "This clip couldn't be played. Reload the page to hear it again.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "Copy details",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "Copied",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "Resumed near where it stopped",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "Try again",
     "description": "Player UI. English: Try again"

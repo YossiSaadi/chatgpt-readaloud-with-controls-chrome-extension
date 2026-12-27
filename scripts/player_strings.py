@@ -2462,6 +2462,71 @@ _SHORTCUTS = {
               "播放器取得焦點時跳轉 10 秒"),
 }
 
+# ---------------------------------------------------------------------------
+# Picking up where a failed read-aloud stopped, and the failure's details for
+# a report. Each tuple is:
+#   (Copy details [a small action in the error: copies one technical line],
+#    Copied [shown on that action for a moment],
+#    Resumed near where it stopped [status once playback continues there])
+# ---------------------------------------------------------------------------
+_RESUME = {
+    "en": ("Copy details", "Copied", "Resumed near where it stopped"),
+    "am": ("ዝርዝሮችን ቅዳ", "ተቀድቷል", "ከቆመበት አካባቢ ቀጥሏል"),
+    "ar": ("نسخ التفاصيل", "تم النسخ", "تمت المتابعة من قرب موضع التوقف"),
+    "bg": ("Копиране на подробностите", "Копирано", "Продължено близо до мястото на прекъсване"),
+    "bn": ("বিবরণ কপি করুন", "কপি হয়েছে", "যেখানে থেমেছিল তার কাছ থেকে আবার শুরু হয়েছে"),
+    "ca": ("Copia els detalls", "Copiat", "S'ha reprès a prop d'on es va aturar"),
+    "cs": ("Kopírovat podrobnosti", "Zkopírováno", "Pokračuje se poblíž místa, kde se přehrávání zastavilo"),
+    "da": ("Kopiér detaljer", "Kopieret", "Genoptaget tæt på, hvor det stoppede"),
+    "de": ("Details kopieren", "Kopiert", "Nahe der Stelle fortgesetzt, an der es abbrach"),
+    "el": ("Αντιγραφή λεπτομερειών", "Αντιγράφηκε", "Συνέχεια κοντά στο σημείο όπου σταμάτησε"),
+    "es": ("Copiar detalles", "Copiado", "Se reanudó cerca de donde se detuvo"),
+    "et": ("Kopeeri üksikasjad", "Kopeeritud", "Jätkati peatumiskoha lähedalt"),
+    "fa": ("کپی جزئیات", "کپی شد", "از نزدیکی جایی که متوقف شد ادامه یافت"),
+    "fi": ("Kopioi tiedot", "Kopioitu", "Jatkettiin läheltä kohtaa, johon toisto pysähtyi"),
+    "fil": ("Kopyahin ang mga detalye", "Nakopya", "Itinuloy malapit sa kung saan ito huminto"),
+    "fr": ("Copier les détails", "Copié", "Reprise près de l'endroit où la lecture s'est arrêtée"),
+    "gu": ("વિગતો કૉપિ કરો", "કૉપિ થયું", "જ્યાં અટક્યું હતું તેની નજીકથી ફરી શરૂ થયું"),
+    "he": ("העתקת הפרטים", "הועתק", "ההשמעה נמשכת מקרוב למקום שבו נעצרה"),
+    "hi": ("विवरण कॉपी करें", "कॉपी किया गया", "जहाँ रुका था उसके पास से फिर शुरू हुआ"),
+    "hr": ("Kopiraj pojedinosti", "Kopirano", "Nastavljeno blizu mjesta gdje je stalo"),
+    "hu": ("Részletek másolása", "Másolva", "Folytatás annak a közeléből, ahol megszakadt"),
+    "id": ("Salin detail", "Disalin", "Dilanjutkan dari dekat tempat terhentinya"),
+    "it": ("Copia dettagli", "Copiato", "Ripreso vicino al punto in cui si era interrotto"),
+    "ja": ("詳細をコピー", "コピーしました", "中断した位置の近くから再開しました"),
+    "kn": ("ವಿವರಗಳನ್ನು ನಕಲಿಸಿ", "ನಕಲಿಸಲಾಗಿದೆ", "ನಿಂತ ಸ್ಥಳದ ಹತ್ತಿರದಿಂದ ಮುಂದುವರಿಸಲಾಗಿದೆ"),
+    "ko": ("세부 정보 복사", "복사됨", "멈춘 지점 근처에서 다시 재생합니다"),
+    "lt": ("Kopijuoti išsamią informaciją", "Nukopijuota", "Tęsiama netoli vietos, kur sustojo"),
+    "lv": ("Kopēt informāciju", "Nokopēts", "Turpināts netālu no vietas, kur apstājās"),
+    "ml": ("വിശദാംശങ്ങൾ പകർത്തുക", "പകർത്തി", "നിർത്തിയ ഇടത്തിനടുത്തുനിന്ന് തുടർന്നു"),
+    "mr": ("तपशील कॉपी करा", "कॉपी केले", "जिथे थांबले होते त्याच्या जवळून पुन्हा सुरू झाले"),
+    "ms": ("Salin butiran", "Disalin", "Disambung berhampiran tempat ia terhenti"),
+    "nl": ("Details kopiëren", "Gekopieerd", "Hervat vlak bij waar het stopte"),
+    "no": ("Kopier detaljer", "Kopiert", "Gjenopptatt nær der det stoppet"),
+    "pl": ("Kopiuj szczegóły", "Skopiowano", "Wznowiono w pobliżu miejsca przerwania"),
+    "pt_BR": ("Copiar detalhes", "Copiado", "Retomado perto de onde parou"),
+    "pt_PT": ("Copiar detalhes", "Copiado", "Retomado perto de onde parou"),
+    "ro": ("Copiază detaliile", "Copiat", "Reluat aproape de locul unde s-a oprit"),
+    "ru": ("Скопировать сведения", "Скопировано", "Продолжено рядом с местом остановки"),
+    "sk": ("Kopírovať podrobnosti", "Skopírované", "Pokračuje sa blízko miesta, kde sa prehrávanie zastavilo"),
+    "sl": ("Kopiraj podrobnosti", "Kopirano", "Nadaljevano blizu mesta, kjer se je ustavilo"),
+    "sr": ("Копирај детаље", "Копирано", "Настављено близу места где је стало"),
+    "sv": ("Kopiera detaljer", "Kopierat", "Återupptogs nära där det stannade"),
+    "sw": ("Nakili maelezo", "Imenakiliwa", "Imeendelea karibu na pale iliposimama"),
+    "ta": ("விவரங்களை நகலெடு", "நகலெடுக்கப்பட்டது", "நின்ற இடத்திற்கு அருகிலிருந்து தொடர்கிறது"),
+    "te": ("వివరాలను కాపీ చేయి", "కాపీ అయింది", "ఆగిన చోటుకు దగ్గర నుండి కొనసాగింది"),
+    "th": ("คัดลอกรายละเอียด", "คัดลอกแล้ว", "เล่นต่อจากใกล้จุดที่หยุดไว้"),
+    "tr": ("Ayrıntıları kopyala", "Kopyalandı", "Durduğu yerin yakınından devam edildi"),
+    "uk": ("Скопіювати відомості", "Скопійовано", "Продовжено поблизу місця зупинки"),
+    "vi": ("Sao chép chi tiết", "Đã sao chép", "Đã tiếp tục gần chỗ bị dừng"),
+    "zh_CN": ("复制详情", "已复制", "已从中断位置附近继续播放"),
+    "zh_TW": ("複製詳細資料", "已複製", "已從中斷位置附近繼續播放"),
+}
+
+assert set(_RESUME) == set(PLAYER), sorted(set(_RESUME) ^ set(PLAYER))
+for _lang, _strings in PLAYER.items():
+    _strings["pCopyDetails"], _strings["pCopied"], _strings["pResumed"] = _RESUME[_lang]
+
 assert set(_SHORTCUTS) == set(PLAYER), sorted(set(_SHORTCUTS) ^ set(PLAYER))
 for _lang, _strings in PLAYER.items():
     (_strings["pTryAgain"], _strings["pShortcuts"], _strings["pShortcutNone"], _strings["pChangeShortcuts"],

@@ -225,6 +225,18 @@
     "message": "Не вдалося відтворити цей фрагмент. Перезавантажте сторінку, щоб прослухати його знову.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "Скопіювати відомості",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "Скопійовано",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "Продовжено поблизу місця зупинки",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "Спробувати ще раз",
     "description": "Player UI. English: Try again"

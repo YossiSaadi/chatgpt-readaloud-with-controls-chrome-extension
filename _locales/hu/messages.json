@@ -225,6 +225,18 @@
     "message": "Ezt a részletet nem sikerült lejátszani. Töltse be újra az oldalt, hogy újra meghallgathassa.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "Részletek másolása",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "Másolva",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "Folytatás annak a közeléből, ahol megszakadt",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "Újrapróbálkozás",
     "description": "Player UI. English: Try again"

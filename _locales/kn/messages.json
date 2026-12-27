@@ -225,6 +225,18 @@
     "message": "ಈ ಕ್ಲಿಪ್ ಅನ್ನು ಪ್ಲೇ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಮತ್ತೆ ಕೇಳಲು ಪುಟವನ್ನು ರೀಲೋಡ್ ಮಾಡಿ.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "ವಿವರಗಳನ್ನು ನಕಲಿಸಿ",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "ನಕಲಿಸಲಾಗಿದೆ",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "ನಿಂತ ಸ್ಥಳದ ಹತ್ತಿರದಿಂದ ಮುಂದುವರಿಸಲಾಗಿದೆ",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ",
     "description": "Player UI. English: Try again"

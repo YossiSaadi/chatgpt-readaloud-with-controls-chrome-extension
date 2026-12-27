@@ -225,6 +225,18 @@
     "message": "এই ক্লিপটি চালানো যায়নি। আবার শুনতে পৃষ্ঠাটি রিলোড করুন।",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "বিবরণ কপি করুন",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "কপি হয়েছে",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "যেখানে থেমেছিল তার কাছ থেকে আবার শুরু হয়েছে",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "আবার চেষ্টা করুন",
     "description": "Player UI. English: Try again"

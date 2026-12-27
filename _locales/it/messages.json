@@ -225,6 +225,18 @@
     "message": "Impossibile riprodurre questa clip. Ricarica la pagina per ascoltarla di nuovo.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "Copia dettagli",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "Copiato",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "Ripreso vicino al punto in cui si era interrotto",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "Riprova",
     "description": "Player UI. English: Try again"

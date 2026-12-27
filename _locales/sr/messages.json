@@ -225,6 +225,18 @@
     "message": "Репродукција овог исечка није успела. Поново учитајте страницу да бисте га поново чули.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "Копирај детаље",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "Копирано",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "Настављено близу места где је стало",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "Покушај поново",
     "description": "Player UI. English: Try again"

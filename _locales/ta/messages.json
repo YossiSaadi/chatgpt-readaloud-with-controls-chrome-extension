@@ -225,6 +225,18 @@
     "message": "இந்தக் கிளிப்பை இயக்க முடியவில்லை. மீண்டும் கேட்கப் பக்கத்தை மீண்டும் ஏற்றவும்.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "விவரங்களை நகலெடு",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "நகலெடுக்கப்பட்டது",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "நின்ற இடத்திற்கு அருகிலிருந்து தொடர்கிறது",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "மீண்டும் முயலவும்",
     "description": "Player UI. English: Try again"

@@ -225,6 +225,18 @@
     "message": "เล่นคลิปนี้ไม่ได้ โหลดหน้านี้ใหม่เพื่อฟังอีกครั้ง",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "คัดลอกรายละเอียด",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "คัดลอกแล้ว",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "เล่นต่อจากใกล้จุดที่หยุดไว้",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "ลองอีกครั้ง",
     "description": "Player UI. English: Try again"

@@ -225,6 +225,18 @@
     "message": "ഈ ക്ലിപ്പ് പ്ലേ ചെയ്യാനായില്ല. വീണ്ടും കേൾക്കാൻ പേജ് റീലോഡ് ചെയ്യുക.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "വിശദാംശങ്ങൾ പകർത്തുക",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "പകർത്തി",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "നിർത്തിയ ഇടത്തിനടുത്തുനിന്ന് തുടർന്നു",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "വീണ്ടും ശ്രമിക്കുക",
     "description": "Player UI. English: Try again"

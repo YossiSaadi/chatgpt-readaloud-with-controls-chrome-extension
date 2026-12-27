@@ -225,6 +225,18 @@
     "message": "לא ניתן לנגן את הקטע הזה. יש לטעון מחדש את הדף כדי לשמוע אותו שוב.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "העתקת הפרטים",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "הועתק",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "ההשמעה נמשכת מקרוב למקום שבו נעצרה",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "לנסות שוב",
     "description": "Player UI. English: Try again"

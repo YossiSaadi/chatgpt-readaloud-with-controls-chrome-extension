@@ -225,6 +225,18 @@
     "message": "Acest clip nu a putut fi redat. Reîncarcă pagina ca să-l asculți din nou.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "Copiază detaliile",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "Copiat",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "Reluat aproape de locul unde s-a oprit",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "Încearcă din nou",
     "description": "Player UI. English: Try again"

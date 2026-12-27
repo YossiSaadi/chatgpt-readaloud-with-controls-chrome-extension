@@ -225,6 +225,18 @@
     "message": "تعذّر تشغيل هذا المقطع. أعد تحميل الصفحة لسماعه مرة أخرى.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "نسخ التفاصيل",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "تم النسخ",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "تمت المتابعة من قرب موضع التوقف",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "إعادة المحاولة",
     "description": "Player UI. English: Try again"

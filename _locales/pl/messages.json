@@ -225,6 +225,18 @@
     "message": "Nie udało się odtworzyć tego fragmentu. Odśwież stronę, aby odsłuchać go ponownie.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "Kopiuj szczegóły",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "Skopiowano",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "Wznowiono w pobliżu miejsca przerwania",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "Spróbuj ponownie",
     "description": "Player UI. English: Try again"

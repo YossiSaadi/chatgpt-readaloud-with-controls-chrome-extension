@@ -56,12 +56,17 @@ test('contract: every message type the interceptor posts is handled by the playe
   assert.deepEqual(handled, posted, 'the player handles exactly what is posted');
   assert.deepEqual(typed, posted, "the player's message type lists them all");
 
-  // The other direction: one message, from the player to the interceptor
+  // The other direction: from the player to the interceptor
   const fromPlayer = all(player, /type: '([A-Z_]+)', requestId/g);
-  const listened = all(interceptor, /event\.data\.type !== '([A-Z_]+)'/g);
-  assert.deepEqual(fromPlayer, ['CANCEL_PLAYBACK']);
+  const listened = all(interceptor, /event\.data\.type [!=]== '([A-Z_]+)'/g);
+  assert.deepEqual(fromPlayer, ['CANCEL_PLAYBACK', 'RESUME_PLACE']);
   assert.deepEqual(listened, fromPlayer);
   assert.match(interceptor, /const \{ requestId \} = event\.data;/, 'and it reads the request id the player sends');
+  // The place to resume at: the request it belongs to, and the seconds (left
+  // out to forget it)
+  assert.match(player, /type: 'RESUME_PLACE', requestId, time \}/, 'a place is sent with its time');
+  assert.match(player, /type: 'RESUME_PLACE', requestId \}/, 'and taken back without one');
+  assert.match(interceptor, /const \{ requestId: failedId, time \} = event\.data;/, 'the interceptor reads both');
 });
 
 test('contract: the fields the player reads from a message are the fields the interceptor sends', () => {
@@ -86,17 +91,12 @@ test('contract: the fields the player reads from a message are the fields the in
     (field) => !['source', 'type', 'requestId'].includes(field),
   );
   assert.ok(read.length >= 8, `found only ${read.length} fields`);
-  // Read by the player but no longer sent: since very long clips play through
-  // one exact timeline (RT-101) a completed clip is never marked approximate
-  // in its message, only on the element's dataset. The player's read is
-  // always false. Listed here so that any other such field fails the test.
-  const noLongerSent = ['approximateTimeline'];
   assert.deepEqual(
     read.filter((field) => !sent.has(field)),
-    noLongerSent,
+    [],
     'the player reads a field the interceptor never sends',
   );
-  assert.deepEqual(sorted(declared), sorted([...sent, ...noLongerSent]), "the player's message type lists exactly the fields sent");
+  assert.deepEqual(sorted(declared), sorted(sent), "the player's message type lists exactly the fields sent");
   // Sent for the record only; the player decides by the fixed `reason` code
   // and never shows text from a message (RT-100)
   assert.deepEqual(sorted(sent).filter((field) => !read.includes(field)), ['statusCode']);
@@ -105,10 +105,10 @@ test('contract: the fields the player reads from a message are the fields the in
 test('contract: the audio element carries the same dataset keys on both sides', () => {
   const written = all(interceptor, /\baudio\.dataset\.(\w+) = /g);
   const readByPlayer = all(player, /\b(?:audio|audioPlayer\??|boundAudio)\.dataset\.(\w+)/g);
-  assert.deepEqual(written, ['approximate', 'downloadUrl', 'requestId', 'streaming']);
+  assert.deepEqual(written, ['approximate', 'downloadUrl', 'requestId', 'resumed', 'streaming']);
   assert.deepEqual(readByPlayer, written, 'the player reads exactly the keys the interceptor writes');
   // ...and the values it compares against are the ones written
-  for (const key of ['streaming', 'approximate']) {
+  for (const key of ['streaming', 'approximate', 'resumed']) {
     assert.ok(interceptor.includes(`audio.dataset.${key} = 'true';`), `${key} is written as 'true'`);
     assert.match(player, new RegExp(`dataset\\.${key} === 'true'`), `${key} is compared with 'true'`);
   }

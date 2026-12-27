@@ -225,6 +225,18 @@
     "message": "આ ક્લિપ ચલાવી શકાઈ નથી. ફરી સાંભળવા માટે પેજ ફરીથી લોડ કરો.",
     "description": "Player UI. English: This clip couldn't be played. Reload the page to hear it again."
   },
+  "pCopyDetails": {
+    "message": "વિગતો કૉપિ કરો",
+    "description": "Player UI. English: Copy details"
+  },
+  "pCopied": {
+    "message": "કૉપિ થયું",
+    "description": "Player UI. English: Copied"
+  },
+  "pResumed": {
+    "message": "જ્યાં અટક્યું હતું તેની નજીકથી ફરી શરૂ થયું",
+    "description": "Player UI. English: Resumed near where it stopped"
+  },
   "pTryAgain": {
     "message": "ફરી પ્રયાસ કરો",
     "description": "Player UI. English: Try again"
