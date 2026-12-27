@@ -41,7 +41,7 @@ There are no other permissions — no browsing-history access, no access to any 
 
 ### Keyboard shortcuts and media keys
 
-The extension includes a small background script. It starts briefly when the extension is installed or updated, and otherwise does work only when you press one of its keyboard shortcuts, or when the player asks which keys you've assigned so it can show them as tips in the player. It looks for your open chatgpt.com tabs and tells the one with the audio to rewind, play/pause or skip forward. To pick the right tab it uses only whether each tab is playing sound and when it was last used; it reads nothing from the pages, stores nothing, and sends nothing anywhere.
+The extension includes a small background script. It starts briefly when the extension is installed or updated, and otherwise does work only when you press one of its keyboard shortcuts, or when the player asks which keys you've assigned so it can show them in the player (as tips, in the buttons' tooltips and in its Shortcuts list), or when you press "Change shortcuts" there, which opens your browser's own shortcut settings page in a new tab. It looks for your open chatgpt.com tabs and tells the one with the audio to rewind, play/pause or skip forward. To pick the right tab it uses only whether each tab is playing sound and when it was last used; it reads nothing from the pages, stores nothing, and sends nothing anywhere.
 
 While a clip plays, your system's media controls (media keys, headset buttons, macOS Now Playing, the Windows media overlay) show the generic title "ChatGPT Read Aloud" — never your conversation's title or text.
 
