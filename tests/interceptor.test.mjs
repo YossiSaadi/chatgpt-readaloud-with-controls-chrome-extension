@@ -9,7 +9,7 @@ const code = ts.transpileModule(readFileSync(new URL('../src/interceptor.ts', im
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
 }).outputText;
 
-function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder, EncodedAudioChunk, clock = { now: 0 }, online = true, version, manualTimers = false } = {}) {
+function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder, EncodedAudioChunk, clock = { now: 0 }, online = true, version, manualTimers = false, playsResponses = true } = {}) {
   const messages = [];
   const elements = [];
   let lastElement = null; // the newest element, even once it is removed
@@ -58,9 +58,19 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder
   };
   const clickListeners = [];
   // Stands in for HTMLMediaElement so the interceptor can patch play()
+  // The fake play() can refuse, as a browser does when autoplay is blocked
+  // (RT-107): set autoplay.blocked.
+  const autoplay = { blocked: false };
   class TestMediaElement {
-    constructor() { this.id = ''; this.tagName = 'AUDIO'; this.srcObject = null; }
-    play() { titlesAtPlay.push(mediaSession.metadata?.title ?? null); return Promise.resolve(); }
+    constructor() { this.id = ''; this.tagName = 'AUDIO'; this.srcObject = null; this.src = ''; this.duration = NaN; this.listeners = {}; }
+    addEventListener(type, listener) { (this.listeners[type] ??= []).push(listener); }
+    dispatch(type) { (this.listeners[type] ?? []).splice(0).forEach((listener) => listener()); }
+    play() {
+      // (only our own element's playback is recorded, not ChatGPT's)
+      if (!(this instanceof TestMediaElement)) titlesAtPlay.push(mediaSession.metadata?.title ?? null);
+      if (autoplay.blocked) return Promise.reject(new DOMException('play() failed because the user didn\'t interact with the document first.', 'NotAllowedError'));
+      return Promise.resolve();
+    }
   }
   const warnings = [];
   const navigator = { mediaSession, onLine: online };
@@ -93,20 +103,39 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder
     const holder = { getAttribute: (name) => (name === 'data-chatgpt-selection-message-id' ? messageId : null) };
     const turn = { matches: () => false, querySelector: () => holder, parentElement: null };
     const bar = { matches: () => false, querySelector: () => null, parentElement: turn };
-    const button = { matches: () => false, querySelector: () => null, parentElement: bar, closest: () => button };
+    const button = { matches: () => false, querySelector: () => null, parentElement: bar, closest: (selector) => (selector.startsWith('#') ? null : button) };
+    clickListeners.forEach((listener) => listener({ target: button }));
+  };
+  // A click on a button of the extension's own player (Close, play, ...)
+  const clickInPlayer = () => {
+    const button = { matches: () => false, querySelector: () => null, parentElement: null, closest: () => button };
     clickListeners.forEach((listener) => listener({ target: button }));
   };
   // A click on a menu item rendered outside any message (a portalled menu)
   const clickMenuItem = () => {
     const item = { matches: (sel) => sel.includes('menuitem'), querySelector: () => null, parentElement: null };
-    item.closest = () => item;
+    item.closest = (selector) => (selector.startsWith('#') ? null : item);
     clickListeners.forEach((listener) => listener({ target: item }));
   };
   // A click on something that is neither a button nor a menu item
   const clickElsewhere = () => clickListeners.forEach((listener) => listener({ target: { closest: () => null } }));
+  // ChatGPT's own audio element. What it plays for a read-aloud is always our
+  // silent clip (from a response, or replayed from memory), held as a blob.
+  const chatGPTAudio = (props = {}) =>
+    Object.assign(new TestMediaElement(), { src: 'blob:https://chatgpt.com/silent', duration: SILENT_CLIP_SECONDS }, props);
   // ChatGPT starting its own playback (a replay from memory needs no request)
-  const chatGPTPlays = (props = {}) =>
-    TestMediaElement.prototype.play.call(Object.assign(new TestMediaElement(), props));
+  const chatGPTPlays = (props = {}) => chatGPTAudio(props).play();
+  // ChatGPT plays the audio response it is handed, as the header of
+  // src/interceptor.ts describes. playsResponses: false leaves that to the test.
+  if (playsResponses) {
+    const patched = window.fetch;
+    window.fetch = function (...args) {
+      return patched.apply(this, args).then((response) => {
+        if (response.ok && response.headers.get('content-type') === 'audio/aac') chatGPTPlays().catch(() => {});
+        return response;
+      });
+    };
+  }
   // The content script closing the player while a request is loading
   const cancel = (requestId) =>
     windowListeners.forEach((listener) =>
@@ -121,8 +150,11 @@ function loadInterceptor(fetch, { MediaSource, OfflineAudioContext, AudioDecoder
     messageNodes.push(node);
     return node;
   };
-  return { window, messages, blobs, elements, lastElement: () => lastElement, clickInMessage, clickMenuItem, clickElsewhere, chatGPTPlays, clock, cancel, titlesAtPlay, warnings, addMessageNode, navigator, runTimers };
+  return { window, messages, blobs, elements, lastElement: () => lastElement, clickInMessage, clickMenuItem, clickElsewhere, clickInPlayer, chatGPTPlays, chatGPTAudio, autoplay, clock, cancel, titlesAtPlay, warnings, addMessageNode, navigator, runTimers };
 }
+
+// How long Chrome says the silent clip is (5 frames of 1024 samples at 24 kHz)
+const SILENT_CLIP_SECONDS = (5 * 1024) / 24000;
 
 // The smallest thing that counts as audio: one whole ADTS frame (a 200 with
 // no frame in it is a failure, RT-99)
@@ -2663,4 +2695,297 @@ test('RT-89: a replay larger than 10 MB goes through MediaSource too, with an ex
   assert.equal(heldRuns(buffer).at(-1)[1], 1400);
   assert.deepEqual(buffer.misplaced(), []);
   assert.ok(source.ended);
+});
+
+// ---- RT-102: the silent clip we hand ChatGPT, and clicks on other replies ----
+
+// A is saved and B is downloading (ChatGPT's playback is left to each test)
+async function savedAndDownloading() {
+  const slow = slowAudio();
+  const responses = [audioResponse(), slow.response];
+  const app = loadInterceptor(async () => responses.shift(), { playsResponses: false });
+  await app.window.fetch(synthesizeUrl('a'));
+  await app.chatGPTPlays(); // ChatGPT plays A's silent clip
+  const b = app.window.fetch(synthesizeUrl('b'));
+  await setImmediate();
+  const deliver = async () => { slow.release(); await b; app.messages.length = 0; };
+  const replays = () => types(settled(app)).filter((type) => type === 'SYNTHESIZE_REQUEST_INTERCEPTED').length;
+  return { app, deliver, replays };
+}
+
+test('RT-102: ChatGPT playing the silent clip we just returned does not use up a click on another reply', async () => {
+  // Copy in A while B downloads; then B's silent clip is played
+  const { app, deliver, replays } = await savedAndDownloading();
+  app.clickInMessage('a');
+  await deliver();
+  await app.chatGPTPlays();
+  assert.equal(replays(), 0, 'A does not replace B');
+  assert.equal(app.elements[0].dataset.requestId, 'ra-2', 'B is still the clip');
+  // ...and the click does not linger: a second later, other audio starts nothing
+  app.clock.now += 1001;
+  await app.chatGPTPlays({ duration: 30 });
+  assert.equal(replays(), 0);
+});
+
+test('RT-102: a click after the download completed, but before ChatGPT plays its silent clip, does not replace it either', async () => {
+  const { app, deliver, replays } = await savedAndDownloading();
+  await deliver();
+  app.clock.now += 20;
+  app.clickInMessage('a');
+  app.clock.now += 20;
+  await app.chatGPTPlays();
+  assert.equal(replays(), 0);
+  assert.equal(app.elements[0].dataset.requestId, 'ra-2');
+});
+
+test('RT-102: a real Read aloud click on a saved reply still replays it, in every order around a completing download', async () => {
+  // click, download completes, ChatGPT plays twice (B's silent clip and A from memory, either first)
+  let s = await savedAndDownloading();
+  s.app.clickInMessage('a');
+  await s.deliver();
+  await s.app.chatGPTPlays();
+  await s.app.chatGPTPlays();
+  assert.equal(s.replays(), 1, 'click, then delivery');
+  assert.equal(s.app.elements[0].dataset.requestId, 'ra-3');
+
+  // download completes, click, then the two plays
+  s = await savedAndDownloading();
+  await s.deliver();
+  s.app.clickInMessage('a');
+  await s.app.chatGPTPlays();
+  await s.app.chatGPTPlays();
+  assert.equal(s.replays(), 1, 'delivery, then click');
+
+  // download completes, ChatGPT plays its silent clip, then the click and its replay
+  s = await savedAndDownloading();
+  await s.deliver();
+  await s.app.chatGPTPlays();
+  s.app.clickInMessage('b'); // the reply that just finished downloading
+  await s.app.chatGPTPlays();
+  assert.equal(s.replays(), 1, 'a click right after the download completed');
+  await s.app.chatGPTPlays();
+  assert.equal(s.replays(), 1, 'once per click');
+});
+
+test('RT-102: a silent clip ChatGPT never played is not waited for beyond a second', async () => {
+  const { app, deliver, replays } = await savedAndDownloading();
+  await deliver(); // ChatGPT never plays this one
+  app.clock.now += 1001;
+  app.clickInMessage('a');
+  await app.chatGPTPlays();
+  assert.equal(replays(), 1, 'the replay is not mistaken for the old response');
+});
+
+test('RT-102: a response ChatGPT cancelled (a chat switch) is not expected to be played', async () => {
+  const responses = [];
+  const app = loadInterceptor(async (url, init) => responses.shift() ?? abortableResponse(init?.signal), { playsResponses: false });
+  responses.push(audioResponse());
+  await app.window.fetch(synthesizeUrl('a'));
+  await app.chatGPTPlays();
+  app.window.location.pathname = '/c/one';
+  const caller = new AbortController();
+  const chatGPT = app.window.fetch(synthesizeUrl('b'), { signal: caller.signal });
+  await new Promise((r) => setTimeout(r, 8));
+  app.window.location.pathname = '/c/two';
+  caller.abort();
+  await assert.rejects(chatGPT);
+  await waitFor(() => types(app.messages).filter((type) => type === 'SYNTHESIZE_REQUEST_COMPLETED').length === 2);
+  app.messages.length = 0;
+  app.clickInMessage('a');
+  await app.chatGPTPlays();
+  assert.deepEqual(types(settled(app)), ['SYNTHESIZE_REQUEST_INTERCEPTED', 'SYNTHESIZE_REQUEST_COMPLETED'], 'replayed at once');
+});
+
+test('RT-102: video and live streams do not count as ChatGPT playing the silent clip', async () => {
+  const { app, deliver, replays } = await savedAndDownloading();
+  app.clickInMessage('a');
+  await deliver();
+  await app.chatGPTPlays({ tagName: 'VIDEO' }); // uses up the click, as before, but not the expected playback
+  app.clickInMessage('a');
+  await app.chatGPTPlays(); // B's silent clip
+  assert.equal(replays(), 0);
+  await app.chatGPTPlays(); // A from memory
+  assert.equal(replays(), 1);
+});
+
+// ---- RT-108: a replay from memory that is not recognised ----
+
+const UNRECOGNISED = /replayed a read-aloud from memory that was not recognised/;
+const canaryLines = (app) => app.warnings.filter((w) => UNRECOGNISED.test(w));
+
+// ChatGPT holds our silent clip for a reply we cannot match (no message id),
+// and the player has closed
+async function unmatchedSilentCopy(options) {
+  const app = loadInterceptor(async () => audioResponse(), options);
+  await app.window.fetch('/backend-api/synthesize?format=aac'); // no message id
+  app.cancel('ra-1'); // the clip ended and the player closed
+  app.messages.length = 0;
+  app.clock.now += 5000; // some time later
+  return app;
+}
+
+test('RT-108: ChatGPT replaying a silent copy we cannot match warns once and shows the reload message', async () => {
+  const app = await unmatchedSilentCopy();
+  app.clickInMessage('renamed'); // Read aloud, in a reply we hold nothing for
+  await app.chatGPTPlays();
+  assert.deepEqual(types(app.messages), ['REPLAY_UNAVAILABLE']);
+  assert.equal(canaryLines(app).length, 1);
+  // Again: the message again, the console line only once
+  app.messages.length = 0;
+  app.clickInMessage('renamed');
+  await app.chatGPTPlays();
+  assert.deepEqual(types(app.messages), ['REPLAY_UNAVAILABLE']);
+  assert.equal(canaryLines(app).length, 1);
+});
+
+test('RT-108: a play() that comes too late for the click is reported too, once its length is known', async () => {
+  const app = loadInterceptor(async () => audioResponse());
+  await app.window.fetch(synthesizeUrl('m1'));
+  app.cancel('ra-1');
+  app.messages.length = 0;
+  app.clock.now += 5000;
+  app.clickInMessage('m1');
+  app.clock.now += 1500; // a slow page: past the one-second window
+  const media = app.chatGPTAudio({ duration: NaN }); // metadata not loaded yet
+  await media.play();
+  assert.equal(app.messages.length, 0, 'not before the clip is known to be ours');
+  media.duration = SILENT_CLIP_SECONDS;
+  media.dispatch('loadedmetadata');
+  assert.deepEqual(types(app.messages), ['REPLAY_UNAVAILABLE']);
+  assert.equal(canaryLines(app).length, 1);
+});
+
+test('RT-108: the normal silent playback after a download is never reported, however late', async () => {
+  const app = loadInterceptor(async () => audioResponse(), { playsResponses: false });
+  app.clickInMessage('m1');
+  await app.window.fetch(synthesizeUrl('m1'));
+  app.cancel('ra-1'); // closed before ChatGPT got round to its silent clip
+  app.messages.length = 0;
+  app.clock.now += 5000; // far past the window in which it is expected
+  await app.chatGPTPlays();
+  assert.equal(app.messages.length, 0);
+  assert.equal(canaryLines(app).length, 0, 'no click since the response was handed over');
+
+  // A click between the response and its playback (Copy, right as the download
+  // completes) does not turn that expected playback into a report
+  const other = loadInterceptor(async () => audioResponse(), { playsResponses: false });
+  await other.window.fetch(synthesizeUrl('m1'));
+  other.cancel('ra-1');
+  other.messages.length = 0;
+  other.clock.now += 20;
+  other.clickInMessage('renamed');
+  other.clock.now += 20;
+  await other.chatGPTPlays();
+  assert.equal(other.messages.length, 0);
+  assert.equal(canaryLines(other).length, 0);
+});
+
+test('RT-108: never shown over a clip that is playing or loading (the console line only)', async () => {
+  // playing
+  let app = loadInterceptor(async () => audioResponse());
+  await app.window.fetch('/backend-api/synthesize?format=aac');
+  app.messages.length = 0;
+  app.clock.now += 5000;
+  app.clickInMessage('renamed');
+  await app.chatGPTPlays();
+  assert.equal(app.messages.length, 0);
+  assert.equal(canaryLines(app).length, 1);
+  assert.equal(app.elements.length, 1, 'the clip plays on');
+
+  // loading (nothing playable yet)
+  const slow = slowAudio();
+  const responses = [audioResponse(), slow.response];
+  app = loadInterceptor(async () => responses.shift());
+  await app.window.fetch('/backend-api/synthesize?format=aac');
+  app.cancel('ra-1');
+  const loading = app.window.fetch(synthesizeUrl('m2'));
+  await setImmediate();
+  app.messages.length = 0;
+  app.clock.now += 5000;
+  app.clickInMessage('renamed');
+  await app.chatGPTPlays();
+  assert.equal(app.messages.length, 0);
+  assert.equal(canaryLines(app).length, 1);
+  slow.release();
+  await loading;
+});
+
+test('RT-108: other audio on the page is never taken for a replay', async () => {
+  const app = await unmatchedSilentCopy();
+  const quiet = () => { assert.equal(app.messages.length, 0); assert.equal(canaryLines(app).length, 0); };
+  app.clickInMessage('renamed');
+  await app.chatGPTPlays({ duration: 0.5 }); // another length
+  quiet();
+  app.clickInMessage('renamed');
+  await app.chatGPTPlays({ src: 'https://cdn.example/blip.mp3' }); // not a clip made from a response
+  quiet();
+  app.clickInMessage('renamed');
+  await app.chatGPTPlays({ tagName: 'VIDEO' });
+  quiet();
+  app.clickInMessage('renamed');
+  await app.chatGPTPlays({ srcObject: {} });
+  quiet();
+  app.clickInPlayer(); // our own Close or play button is not a ChatGPT control
+  await app.chatGPTPlays();
+  quiet();
+  app.clickElsewhere();
+  await app.chatGPTPlays();
+  quiet();
+  app.clickInMessage('renamed');
+  app.clock.now += 10_001; // long after the click
+  await app.chatGPTPlays();
+  quiet();
+
+  // (each of those is reported once its one difference is taken away)
+  app.clickInMessage('renamed');
+  await app.chatGPTPlays();
+  assert.deepEqual(types(app.messages), ['REPLAY_UNAVAILABLE']);
+
+  // Before any silent clip was handed out, nothing the page plays can be ours
+  const fresh = loadInterceptor(async () => audioResponse());
+  fresh.clock.now += 5000;
+  fresh.clickInMessage('renamed');
+  await fresh.chatGPTPlays();
+  assert.equal(fresh.messages.length, 0);
+  assert.equal(fresh.warnings.length, 0);
+});
+
+test('RT-108: the length the canary looks for is the length of the silent clip', () => {
+  const source = readFileSync(new URL('../src/interceptor.ts', import.meta.url), 'utf8');
+  const bytes = Buffer.from(source.match(/SILENT_AAC_BASE64 =\s*'([^']+)'/)[1], 'base64');
+  let frames = 0;
+  let sampleRate = 0;
+  for (let at = 0; at + 7 <= bytes.length; frames++) {
+    assert.equal(bytes[at], 0xff);
+    sampleRate = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000][(bytes[at + 2] >> 2) & 15];
+    at += ((bytes[at + 3] & 3) << 11) | (bytes[at + 4] << 3) | (bytes[at + 5] >> 5);
+  }
+  const seconds = (frames * 1024) / sampleRate;
+  assert.ok(Math.abs(seconds - SILENT_CLIP_SECONDS) < 1e-9, `the test's own figure (${seconds})`);
+  const declared = Number(source.match(/const SILENT_SECONDS = ([\d.]+)/)[1]);
+  assert.ok(Math.abs(declared - seconds) < 0.001, `SILENT_SECONDS ${declared} vs ${seconds}`);
+});
+
+// ---- RT-107: a browser that refuses to start playback ----
+
+test('RT-107: when the browser blocks autoplay, the clip is still delivered for the player to start', async () => {
+  for (const mse of [undefined, fakeMediaSource()]) {
+    const app = loadInterceptor(async () => realAudio(), { ...mse });
+    app.autoplay.blocked = true;
+    const response = await app.window.fetch(synthesizeUrl('m1'));
+    await settle();
+    assert.equal(response.status, 200, 'ChatGPT still gets its silent clip');
+    assert.equal(app.elements.length, 1, 'the element stays, ready for the play button');
+    assert.match(app.elements[0].src, /^blob:/);
+    assert.ok(types(app.messages).includes('SYNTHESIZE_REQUEST_COMPLETED'));
+    assert.ok(!types(app.messages).includes('SYNTHESIZE_REQUEST_FAILED'), 'a blocked start is not a failure');
+    assert.equal(outcomeLines(app).length, 0);
+    // A replay from memory is refused the same way, and is delivered the same way
+    app.messages.length = 0;
+    app.clickInMessage('m1');
+    await app.chatGPTPlays().catch(() => {}); // ChatGPT's own play() is refused too
+    await settle();
+    assert.ok(types(app.messages).includes('SYNTHESIZE_REQUEST_COMPLETED'));
+    assert.equal(app.elements.length, 1);
+  }
 });

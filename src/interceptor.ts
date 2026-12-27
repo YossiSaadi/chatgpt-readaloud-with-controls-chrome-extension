@@ -28,6 +28,7 @@
 
 const SYNTHESIZE_PATH = '/backend-api/synthesize';
 const AUDIO_ELEMENT_ID = 'chatgpt-read-aloud-controls-audio';
+const PLAYER_ID = 'custom-chatgpt-audio-player'; // the player's own element (src/index.ts)
 const MESSAGE_SOURCE = 'chatgpt-read-aloud-controls';
 // A menu item click belongs to the message clicked this recently
 const MENU_CLICK_WINDOW_MS = 10_000;
@@ -123,6 +124,14 @@ const MESSAGE_ID_SEARCH_DEPTH = 4;
 // ChatGPT starts its replay ~10ms after the click; anything later is not a
 // response to that click
 const ARM_WINDOW_MS = 1000;
+// ChatGPT plays a response as soon as it has it; a play() later than this is
+// not taken for that response's playback (RT-102)
+const SILENT_PLAY_WINDOW_MS = 1000;
+// How long Chrome says the silent clip is (5 frames of 1024 samples at 24 kHz;
+// measured 0.2133 s through MediaSource and from a Blob), and how far off a
+// clip may be and still be taken for it (RT-108)
+const SILENT_SECONDS = 0.2133;
+const SILENT_SECONDS_TOLERANCE = 0.01;
 
 // Clips kept for replay and download, bounded by total size (a minute of
 // speech is roughly 0.5–1 MB). Least recently used goes first.
@@ -152,6 +161,18 @@ const evicted = new Set<string>();
 let armed: { messageId: string; at: number } | null = null;
 // The read-aloud the user wants to hear now; null after they closed the player
 let latestRequestId: string | null = null;
+// When each silent response was handed to ChatGPT that it has not played yet.
+// ChatGPT plays what it is handed, so the next page play() is that playback,
+// not a replay from memory (RT-102).
+const silentDue: number[] = [];
+// When a silent response was last handed to ChatGPT (null: never, so nothing
+// the page plays can be a copy of it), and when the user's last click was on
+// a button or menu item of the page (null: it was on something else). Together
+// they tell a replay from memory that we failed to recognise from everything
+// else the page plays (RT-108).
+let lastSilentAt: number | null = null;
+let lastControlClickAt: number | null = null;
+let warnedSilentReplay = false;
 
 let cachedBytes = 0;
 
@@ -1421,6 +1442,9 @@ document.addEventListener(
   'click',
   (event) => {
     armed = null;
+    const control = (event.target as Element | null)?.closest?.('button, [role="menuitem"]');
+    // (any other click, like arming, forgets the last one)
+    lastControlClickAt = control && !control.closest(`#${PLAYER_ID}`) ? Date.now() : null;
     const messageId = clickedMessageId(event.target as Element | null);
     if (messageId && (audioCache.has(messageId) || evicted.has(messageId))) armed = { messageId, at: Date.now() };
   },
@@ -1438,20 +1462,87 @@ function fromClick(messageId: string | null): boolean {
   );
 }
 
-// ChatGPT starting playback while armed means it is replaying its silent copy
-// from memory (a fresh read-aloud would have sent a request, which disarms).
-// When not armed this costs one null check per play() call.
-const nativePlay = HTMLMediaElement.prototype.play;
-HTMLMediaElement.prototype.play = function (this: HTMLMediaElement): Promise<void> {
-  if (armed && this.id !== AUDIO_ELEMENT_ID) {
+// A silent response was just handed to ChatGPT, which will now play it
+function expectSilentPlay(): void {
+  lastSilentAt = Date.now();
+  silentDue.push(lastSilentAt);
+}
+
+// Whether this play() is ChatGPT playing a silent response it was just handed
+// (and if so, that response is no longer waited for)
+function takeSilentPlay(now: number): boolean {
+  while (silentDue.length && now - silentDue[0] > SILENT_PLAY_WINDOW_MS) silentDue.shift();
+  return silentDue.shift() !== undefined;
+}
+
+// The page played audio that we did not answer. If it turns out to be a copy
+// of our silent clip, ChatGPT replayed a read-aloud from memory and we missed
+// it (it renamed its message-id attributes, or its play() came too late for
+// the click), so the user hears nothing: say so (RT-108). To never take other
+// audio for it, all of this must hold: we handed a silent clip out at least
+// once; a page button or menu item was clicked since the last one was handed
+// out, and recently; the clip is held as a blob (a copy of a response always
+// is, a sound effect loaded from a URL never is); and it lasts exactly as long
+// as ours.
+function watchForSilentReplay(media: HTMLMediaElement, now: number): void {
+  if (lastSilentAt === null || lastControlClickAt === null) return;
+  if (lastControlClickAt <= lastSilentAt || now - lastControlClickAt > MENU_CLICK_WINDOW_MS) return;
+  if (!(media.currentSrc || media.src || '').startsWith('blob:')) return;
+  let checked = false;
+  const check = (): void => {
+    if (checked || !Number.isFinite(media.duration)) return;
+    checked = true;
+    if (Math.abs(media.duration - SILENT_SECONDS) <= SILENT_SECONDS_TOLERANCE) reportUnrecognisedReplay();
+  };
+  check();
+  if (checked) return;
+  // Its length is not known yet: look once more when it is
+  media.addEventListener('loadedmetadata', check, { once: true, passive: true });
+  media.addEventListener('ended', check, { once: true, passive: true });
+}
+
+function reportUnrecognisedReplay(): void {
+  if (!warnedSilentReplay) {
+    warnedSilentReplay = true;
+    warn('ChatGPT replayed a read-aloud from memory that was not recognised, so only silence played (ChatGPT may have changed its page); reload the page to hear that reply');
+  }
+  // Never over a clip of ours that is playing or loading: the console line is
+  // enough there
+  if (document.getElementById(AUDIO_ELEMENT_ID) || inFlight.size > 0) return;
+  reportEvicted();
+}
+
+// The page (not our own element) started playback
+function pagePlays(media: HTMLMediaElement): void {
+  const now = Date.now();
+  // Skip video and live streams (voice mode uses srcObject)
+  const clip = media.tagName === 'AUDIO' && !media.srcObject;
+  // ChatGPT playing the silent clip we just returned: that is the response's
+  // own playback, so it must not use up a click on another reply and replace
+  // what is playing (RT-102). The click stays armed for a replay that follows.
+  if (clip && takeSilentPlay(now)) return;
+  let answered = false;
+  if (armed) {
     const { messageId, at } = armed;
     armed = null; // one-shot, and before replaying so nothing re-enters
+    if (clip && now - at <= ARM_WINDOW_MS) {
+      answered = true;
+      if (audioCache.has(messageId)) replayFromCache(messageId);
+      else reportEvicted();
+    }
+  }
+  if (clip && !answered) watchForSilentReplay(media, now);
+}
+
+// ChatGPT starting playback while armed means it is replaying its silent copy
+// from memory (a fresh read-aloud would have sent a request, which disarms).
+// Before the first click and the first read-aloud this costs three checks per
+// play() call.
+const nativePlay = HTMLMediaElement.prototype.play;
+HTMLMediaElement.prototype.play = function (this: HTMLMediaElement): Promise<void> {
+  if (this.id !== AUDIO_ELEMENT_ID && (armed || silentDue.length > 0 || lastSilentAt !== null)) {
     try {
-      // Skip video and live streams (voice mode uses srcObject)
-      if (this.tagName === 'AUDIO' && !this.srcObject && Date.now() - at <= ARM_WINDOW_MS) {
-        if (audioCache.has(messageId)) replayFromCache(messageId);
-        else reportEvicted();
-      }
+      pagePlays(this);
     } catch {
       // Never let our replay break ChatGPT's own playback
     }
@@ -1769,6 +1860,9 @@ window.fetch = async function (
       throw error;
     }
 
+    // ChatGPT plays this silent clip next, unless it has cancelled the request
+    // (then it never sees the response) (RT-102)
+    if (!callerSignal?.aborted) expectSilentPlay();
     return silentResponse();
   };
   const work = download();
