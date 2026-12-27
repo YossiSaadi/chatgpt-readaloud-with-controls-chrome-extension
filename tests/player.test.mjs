@@ -6657,6 +6657,10 @@ test('resume: from "The audio stopped arriving", Try again keeps the place altho
   reply.clicks.length = 0;
   app.$(NOTICE_RETRY).click();
   assert.deepEqual(places(app), [{ requestId: 'ra-1', time: 45 }], 'the place is taken as the button is pressed');
+  // ChatGPT's control reads Read aloud here, and pressing it sends the request
+  // at once: the place, which travels as a message, must get there first
+  assert.deepEqual(reply.clicks, [], 'not pressed in the same turn');
+  await until(() => reply.clicks.length === 1, 'the press, a step later');
   // ChatGPT's own Stop (a step of Try again) aborts the stalled request
   await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { aborted: true });
   assert.equal(places(app).length, 1, 'not forgotten by the automatic close');
@@ -6711,6 +6715,27 @@ test('resume: the player says that playback resumed, once it plays, and only for
   await tick(350);
   assert.notEqual(statusText(plain), RESUMED);
   assert.notEqual(tipText(plain), RESUMED);
+
+  // Marked, but the clip turned out shorter than the place while it waited:
+  // the interceptor took the mark back and plays it from its start
+  const short = await loadPlayer();
+  t.after(short.close);
+  await cutShortAt(short, addReplyWithId(short, 'm1'), 40);
+  await short.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-2', { fromClick: true, resumed: true });
+  const shorter = short.addAudio('ra-2');
+  shorter.dataset.streaming = 'true';
+  shorter.dataset.resumed = 'true';
+  shorter.currentTime = 35;
+  setBuffered(shorter, 10);
+  Object.defineProperty(shorter, 'readyState', { configurable: true, get: () => 1 });
+  await short.send('SYNTHESIZE_REQUEST_STREAMING', 'ra-2');
+  await until(() => BUFFERING.test(tipText(short)), 'Buffering while it waits');
+  delete shorter.dataset.resumed;
+  shorter.currentTime = 0;
+  fire(short, shorter, 'playing');
+  await tick(350);
+  assert.notEqual(statusText(short), RESUMED);
+  assert.notEqual(tipText(short), RESUMED);
 });
 
 test('Home and the backward keys work on the progress slider while a clip is still streaming in', async (t) => {

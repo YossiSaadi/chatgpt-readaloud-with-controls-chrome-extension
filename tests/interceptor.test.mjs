@@ -3251,6 +3251,30 @@ test('RT-119: an exception while setting up playback is not a failed download: C
   assert.equal(app.messages[0]?.type, 'SYNTHESIZE_REQUEST_INTERCEPTED');
 });
 
+test('RT-119/102: something of ours throwing after the download completed still answers ChatGPT, which is expected to play that answer', async () => {
+  const app = loadInterceptor(async () => streamedResponse([join(...adts(300, 200, 250))]), { ...fakeMediaSource(), playsResponses: false });
+  await app.window.fetch(synthesizeUrl('a'));
+  await app.chatGPTPlays(); // ChatGPT plays A's silent clip
+  // The very last step of B's download throws (here: telling the player)
+  const post = app.window.postMessage;
+  app.window.postMessage = (message, origin) => {
+    if (message.type === 'SYNTHESIZE_REQUEST_COMPLETED') throw new Error('broken on purpose');
+    return post(message, origin);
+  };
+  const response = await app.window.fetch(synthesizeUrl('b'));
+  app.window.postMessage = post;
+  await settle();
+  assert.equal(response.status, 200, 'ChatGPT gets its answer, not a network error');
+  assert.ok(!types(settled(app)).includes('SYNTHESIZE_REQUEST_FAILED'), 'and no failure is reported');
+  assert.deepEqual(outcomeLines(app), []);
+  assert.equal(app.elements[0].dataset.requestId, 'ra-2', 'B plays');
+  app.messages.length = 0;
+  app.clickInMessage('a'); // (Copy in A, say) just before ChatGPT plays B's silent clip
+  await app.chatGPTPlays();
+  assert.deepEqual(types(settled(app)), [], 'that playback is B\u2019s response, not a replay of A');
+  assert.equal(app.elements[0].dataset.requestId, 'ra-2', 'B is still the clip');
+});
+
 test('RT-119: an exception in the stream partway through hands over to the full clip on the same element', async () => {
   const mse = fakeMediaSource();
   let appends = 0;
