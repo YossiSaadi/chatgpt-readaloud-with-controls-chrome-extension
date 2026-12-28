@@ -937,6 +937,78 @@ const scenarios = [
     },
   },
   {
+    name: 'reply-nav-long',
+    title: 'Next / Previous reply reach replies ChatGPT took off the page, or whose buttons it has not drawn, skipping none',
+    async run(t) {
+      t.serve = (res) => whole(res, clip(20));
+      // Like ChatGPT (seen live 2026-12-28): turns far from the view leave the
+      // page, their place stays, and the buttons under a reply are drawn only
+      // when that spot is near the view.
+      await t.script(`{
+        document.querySelector('main').remove();
+        const box = document.createElement('div');
+        box.id = 'box';
+        box.style.cssText = 'position:fixed;inset:0;overflow-y:auto';
+        const turns = [['v1', 6000], ['v2', 60], ['v3', 5000], ['v4', 60], ['v5', 60]].map(([id, height]) => {
+          const turn = document.createElement('section');
+          turn.style.cssText = 'height:' + (height + 200) + 'px;overflow:hidden';
+          window.__gpt.clicks[id] = 0;
+          box.append(turn);
+          return { id, height, turn };
+        });
+        document.body.prepend(box);
+        const draw = () => {
+          const view = box.clientHeight;
+          for (const { id, height, turn } of turns) {
+            const r = turn.getBoundingClientRect();
+            const near = r.bottom > -300 && r.top < view + 300;
+            if (!near) { turn.replaceChildren(); continue; }
+            if (!turn.firstChild) {
+              turn.innerHTML = '<div style="height:100px">A question.</div><div><div data-chatgpt-selection-message-id="' + id + '" style="height:' + height + 'px"><p>The answer ' + id + '.</p></div><div class="bar" style="height:40px"></div></div>';
+            }
+            const bar = turn.querySelector('.bar');
+            const at = bar.getBoundingClientRect();
+            const drawn = at.bottom > -50 && at.top < view + 50;
+            if (drawn && !bar.firstChild) {
+              const button = document.createElement('button');
+              button.id = 'read-' + id;
+              button.setAttribute('aria-label', 'Read aloud');
+              button.textContent = 'Read aloud';
+              button.addEventListener('click', () => { window.__gpt.clicks[id]++; window.__gpt.read(id); });
+              bar.append(button);
+            } else if (!drawn) bar.replaceChildren();
+          }
+        };
+        box.addEventListener('scroll', () => setTimeout(draw, 150));
+        draw();
+        window.__toTop = () => { box.scrollTop = 0; };
+        box.scrollTop = 5700;
+      } true`);
+      await t.click('#read-v1');
+      const on = (n) => (x) => x.audio?.rid === `ra-${n}` && playing(x) && x.audio.pos > 0.2 && x.audio.duration !== null;
+      await t.until('reply 1 to play', on(1));
+      await t.script('window.__toTop(); true'); // reading its beginning: its own buttons are gone
+      await sleep(600);
+      const want = { v1: 1, v2: 0, v3: 0, v4: 0, v5: 0 };
+      let n = 1;
+      const press = async (button, id) => {
+        await t.click(`#${PLAYER_ID} .${button}`);
+        want[id]++;
+        n++;
+        const s = await t.until(`${button} to play ${id}`, on(n), 9);
+        for (const key of Object.keys(want)) t.check(s.gpt.clicks[key] === want[key], `${button} to ${id}: ${key} pressed ${want[key]} times (${s.gpt.clicks[key]})`);
+        return s;
+      };
+      await press('reply-next', 'v2');
+      await press('reply-next', 'v3');
+      await press('reply-next', 'v4');
+      await press('reply-previous', 'v3');
+      await press('reply-previous', 'v2');
+      const s = await press('reply-previous', 'v1');
+      commonChecks(t, s);
+    },
+  },
+  {
     name: 'reply-nav-loading',
     title: 'Next reply works while the current one is still loading',
     async run(t) {

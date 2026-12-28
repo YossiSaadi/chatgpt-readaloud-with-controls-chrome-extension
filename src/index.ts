@@ -253,6 +253,7 @@ const AUTOSCROLL_SELECTION_HOLD_MS = 2000;
 const RETURN_HOP_MS = 400; // wait per hop; ChatGPT took ~200 ms to put a reply back (2026-12-23)
 const RETURN_HOP_VIEWS = 0.8; // hop size, in screens
 const RETURN_MAX_HOPS = 13; // the place itself, then up to 6 hops either side
+const REPLY_SEARCH_MS = 8000; // Previous / Next: how long to look for a reply that is off the page
 const RETURN_SETTLE_MS = 3000; // reply on the page: how long to keep aiming at its sentence
 const RETURN_STEADY_MS = 400; // done once the sentence has stayed in place this long
 const REPLY_GONE_MS = 1000; // gone this long = removed, not a quick re-render
@@ -306,6 +307,7 @@ const PREVIEW_HIGHLIGHT = 'chatgpt-ra-preview';
 // ChatGPT remounts the node (RT-73).
 const MESSAGE_ID_ATTRS = ['data-chatgpt-selection-message-id', 'data-dil-message-id', 'data-message-id'] as const;
 const MESSAGE_ID_SELECTOR = MESSAGE_ID_ATTRS.map((attr) => `[${attr}]`).join(',');
+const USER_MESSAGE_SELECTOR = '[data-message-author-role="user"]';
 // How far up from a Read aloud button the message id is searched (must match
 // src/interceptor.ts)
 const MESSAGE_ID_SEARCH_DEPTH = 4;
@@ -1406,6 +1408,19 @@ class ChatGPTReadAloudController {
   private pauseWhenBound = false;
   // The clip was started by continuous listening, not by the user
   private autoAdvancing = false;
+  private replyEnd: -1 | 1 | null = null; // a search found no reply on this side of the current one
+  private replySearch: {
+    direction: -1 | 1;
+    scroller: Element;
+    origin: number; // where the page was, to go back to
+    place: number; // where the reply being read was last seen
+    past: boolean; // gone beyond the reply being read
+    hops: number;
+    stuck: number; // looks in a row that could not scroll further
+    nextAt: number;
+    deadline: number;
+    timer: number;
+  } | null = null;
   private replyPressedAt = 0; // Previous / Next pressed, and no request seen since
   private focusToken = 0;
   // Where keyboard focus sat before the player pulled it in, so closing or a
@@ -1844,6 +1859,7 @@ class ChatGPTReadAloudController {
           this.cancelRetry();
           this.retryGaveUp = false;
           this.replyPressedAt = 0;
+          this.replyEnd = null;
           this.missedAutoStarts = 0; // the label found a button that works (RT-114)
           if (!this.autoAdvancing) this.startedAfterFailure = false; // the user's own click
           // The interceptor starts this one at the place: keep the place, now
@@ -2553,22 +2569,41 @@ class ChatGPTReadAloudController {
     return true;
   }
 
-  // The reply before or after the one being read, in this chat, or null. The
-  // current reply is placed by its button or, once ChatGPT re-rendered it, by its
-  // message: its own button carries another label while it is read, so it cannot
-  // be found among the Read aloud buttons.
-  private neighbourReply(direction: -1 | 1): HTMLElement | null {
+  // What the page shows of the reply before or after the one being read.
+  // ChatGPT keeps only the turns near the view in the page, and draws the
+  // buttons under a reply only when that spot is near the view (seen
+  // 2026-12-28), so the neighbour's Read aloud is often not there to press.
+  // button: the nearest Read aloud on that side. buttonless: a reply nearer
+  // than that whose buttons are not drawn; the button is then not the
+  // neighbour's. from: the reply being read, if it is in the page; its own
+  // button carries another label while it is read, so it is found by message.
+  // past: the search has gone beyond the reply being read, so whatever is in
+  // the page counts as on that side.
+  private lookBeside(direction: -1 | 1, past = false): { from: Element | null; button: HTMLElement | null; buttonless: Element | null } | null {
     const source = this.currentSource;
     if (!source || source.ambiguous || source.page !== location.pathname) return null;
-    const from = source.button.isConnected ? source.button : source.messageId && findReplyById(source.messageId);
-    if (!from) return null;
-    const side = direction < 0 ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
     const id = source.messageId?.value;
-    const beyond = this.buttonsLabelled(source.label).filter(
-      (button) =>
-        from.compareDocumentPosition(button) & side && (!id || messageIdOf(replyForButton(button))?.value !== id),
+    const from = (source.messageId && findReplyById(source.messageId)) ?? (source.button.isConnected ? source.button : null);
+    const nothing = { from, button: null, buttonless: null };
+    if (!from && !past) return nothing;
+    const side = direction < 0 ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+    const beyond = (element: Element): boolean =>
+      (!from || !!(from.compareDocumentPosition(element) & side)) && !from?.contains(element);
+    const nearest = <T>(list: T[]): T | null => (direction < 0 ? list[list.length - 1] : list[0]) ?? null;
+    const buttons = this.buttonsLabelled(source.label).filter(
+      (button) => beyond(button) && (!id || messageIdOf(replyForButton(button))?.value !== id),
     );
-    return (direction < 0 ? beyond[beyond.length - 1] : beyond[0]) ?? null;
+    const button = nearest(buttons);
+    const drawn = new Set(buttons.map((b) => messageIdOf(replyForButton(b))?.value));
+    const buttonless = nearest(
+      [...document.querySelectorAll(MESSAGE_ID_SELECTOR)].filter((holder) => {
+        const value = messageIdOf(holder)?.value;
+        if (value === id || drawn.has(value) || !beyond(holder) || inHiddenPart(holder)) return false;
+        return !holder.closest(USER_MESSAGE_SELECTOR) && !holder.querySelector(USER_MESSAGE_SELECTOR);
+      }),
+    );
+    const nearer = buttonless && (!button || !!(buttonless.compareDocumentPosition(button) & side));
+    return { from, button, buttonless: nearer ? buttonless : null };
   }
 
   // Previous / Next reply, pressed by the user: press that reply's own Read
@@ -2578,28 +2613,127 @@ class ChatGPTReadAloudController {
   // click, or a menu still opening) is ignored: it would press the same reply.
   private goToReply(direction: -1 | 1): void {
     if (Date.now() - this.replyPressedAt < 1000) return;
-    const button = this.neighbourReply(direction);
+    if (this.replySearch?.direction === direction) return; // on its way
+    this.endReplySearch();
+    const beside = this.lookBeside(direction);
+    if (!beside) return this.updateReplyButtons();
+    if (beside.button && !beside.buttonless) return this.pressReply(beside.button);
+    this.startReplySearch(direction);
+  }
+
+  private pressReply(button: HTMLElement): void {
     const menuItemLabel = this.currentSource?.menuItemLabel;
-    if (!button) {
-      this.updateReplyButtons(); // it left the page since the buttons were drawn
-      return;
-    }
+    this.endReplySearch();
     this.cancelRetry();
     this.replyPressedAt = Date.now();
     const id = messageIdOf(replyForButton(button))?.value;
     if (id && this.queuedReplyId === id) this.queuedReplyId = null; // read now, not again later
-    const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const still = this.reducedMotion();
     button.scrollIntoView?.({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
     button.click();
     if (menuItemLabel) this.clickMenuItem(menuItemLabel);
   }
 
-  // Dim Previous / Next when there is no reply on that side. They stay
-  // focusable, and a press looks again, so a stale state never blocks one.
+  // The neighbour's Read aloud is not in the page: scroll to where it belongs
+  // so ChatGPT draws it, then press it. The clip plays on meanwhile. The user
+  // scrolling ends the search, and one that finds nothing (the first or last
+  // reply) puts the page back where it was.
+  private startReplySearch(direction: -1 | 1): void {
+    const from = this.lookBeside(direction)?.from;
+    const scroller = (from && this.scrollContainerFor(from)) ?? this.readingPlace?.scroller;
+    // A hidden page draws nothing, however far it is scrolled
+    if (!scroller?.isConnected || document.hidden) return this.updateReplyButtons();
+    this.returning = null;
+    this.replySearch = {
+      direction,
+      scroller,
+      origin: scroller.scrollTop,
+      place: this.readingPlace?.scroller === scroller ? this.readingPlace.top : scroller.scrollTop,
+      past: false,
+      hops: 0,
+      stuck: 0,
+      nextAt: 0,
+      deadline: Date.now() + REPLY_SEARCH_MS,
+      timer: window.setInterval(() => this.stepReplySearch(), 100),
+    };
+    this.stepReplySearch();
+  }
+
+  private endReplySearch(): void {
+    if (this.replySearch) clearInterval(this.replySearch.timer);
+    this.replySearch = null;
+  }
+
+  private stepReplySearch(): void {
+    const search = this.replySearch;
+    if (!search) return;
+    const { direction, scroller } = search;
+    const beside = this.lookBeside(direction, search.past);
+    if (!beside || !scroller.isConnected || document.hidden) return this.endReplySearch();
+    if (beside.button && !beside.buttonless) return this.pressReply(beside.button);
+    const now = Date.now();
+    if (now < search.nextAt) return;
+    if (now > search.deadline || search.stuck >= 3) {
+      this.endReplySearch();
+      this.jumpTo(scroller, search.origin);
+      this.replyEnd = direction; // nothing there: dim it for this clip
+      return this.updateReplyButtons();
+    }
+    search.nextAt = now + RETURN_HOP_MS;
+    const view = scroller.getBoundingClientRect();
+    const height = scroller.clientHeight;
+    let target: number;
+    if (beside.buttonless) {
+      // Its buttons are under it. Going there can take the reply being read
+      // off the page.
+      search.past = true;
+      target = scroller.scrollTop + beside.buttonless.getBoundingClientRect().bottom - (view.top + height * 0.6);
+    } else if (beside.from && !search.past) {
+      const rect = beside.from.getBoundingClientRect();
+      const edge = direction > 0 ? rect.bottom - height * 0.4 : rect.top - height * 0.6;
+      target = scroller.scrollTop + edge - view.top;
+    } else if (search.past) {
+      target = scroller.scrollTop + direction * height * RETURN_HOP_VIEWS;
+    } else {
+      // The reply being read is off the page too: look for it around the place
+      // it was last seen, as Back to reading does
+      const step = Math.ceil(search.hops / 2) * (search.hops % 2 ? -1 : 1);
+      search.hops++;
+      target = search.place + step * height * RETURN_HOP_VIEWS;
+      return this.jumpTo(scroller, target);
+    }
+    const before = scroller.scrollTop;
+    this.jumpTo(scroller, target);
+    if (Math.abs(scroller.scrollTop - before) >= 8) {
+      search.stuck = 0;
+      return;
+    }
+    // In place, and still not drawn: go on past the reply, a screen at a time
+    // (a long question can lie between), until the page ends
+    if (search.past || beside.buttonless) search.stuck++;
+    else search.past = true;
+  }
+
+  // Dim Previous / Next when there is no reply on that side: its edge is in
+  // view with nothing beyond it, or a search found none. They stay focusable,
+  // and a press looks again, so a stale state never blocks one.
   private updateReplyButtons(): void {
     for (const [selector, direction] of [['.reply-previous', -1], ['.reply-next', 1]] as const) {
-      this.playerUI?.querySelector(selector)?.setAttribute('aria-disabled', String(!this.neighbourReply(direction)));
+      this.playerUI?.querySelector(selector)?.setAttribute('aria-disabled', String(!this.mayHaveReply(direction)));
     }
+  }
+
+  private mayHaveReply(direction: -1 | 1): boolean {
+    const beside = this.lookBeside(direction);
+    if (!beside) return false;
+    if (beside.button || beside.buttonless) return true;
+    if (this.replyEnd === direction) return false;
+    const scroller = beside.from ? this.scrollContainerFor(beside.from) : this.readingPlace?.scroller;
+    if (!scroller?.isConnected) return false;
+    if (!beside.from) return true;
+    const rect = beside.from.getBoundingClientRect();
+    const view = scroller.getBoundingClientRect();
+    return direction > 0 ? rect.bottom > view.bottom : rect.top < view.top;
   }
 
   // Click ChatGPT's own Read aloud for a reply — the same programmatic click
@@ -4847,7 +4981,7 @@ class ChatGPTReadAloudController {
         // While returning to the sentence, ChatGPT restores messages and moves
         // the page; only a scrollbar drag here is the user (wheel, touch and
         // keys are caught above).
-        if (this.returning && !this.scrollPointerDown) return;
+        if ((this.returning || this.replySearch) && !this.scrollPointerDown) return;
         // Our own scroll animates toward a known target; ignore only the events
         // that land on that path. A position our animation doesn't explain (the
         // page jumped, or the user scrolled during our flight) is theirs, so
@@ -4906,6 +5040,7 @@ class ChatGPTReadAloudController {
   // and start the nudge suspension. The poll promotes it to an indefinite hold
   // if the sentence has gone off screen (owner 2026-12-07).
   private onUserScrollIntent(): void {
+    this.endReplySearch(); // the user took over the page
     if (!loadPrefs().followAlong) return;
     this.returning = null; // the user took over: stop searching
     // No map, or a streaming map with nothing highlighted yet (acquiring): a
@@ -5086,7 +5221,7 @@ class ChatGPTReadAloudController {
   private updateAutoScroll(): void {
     const map = this.seekMap;
     const audio = this.audioPlayer;
-    if (this.returning) return; // stepReturn owns the page until it is done
+    if (this.returning || this.replySearch) return; // stepReturn or the reply search owns the page until it is done
     if (this.replyRemoved()) {
       // Still a place to go back to, so keep offering it. Give a quick re-render
       // a moment first, and don't start offering it while paused.
@@ -7971,6 +8106,7 @@ class ChatGPTReadAloudController {
   }
 
   private resetToInitialState(): void {
+    this.endReplySearch();
     this.phraseStarts = []; // they belong to the clip being replaced
     this.pauses = [];
     this.provisionalPhraseStarts = [];
