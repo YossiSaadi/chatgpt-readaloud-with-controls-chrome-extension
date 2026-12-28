@@ -594,7 +594,8 @@ const savedSettings = (t, settings) =>
 
 // Like ChatGPT (seen live 2026-12-28): turns far from the view leave the page,
 // their place stays, and the buttons under a reply are drawn only when that
-// spot is near the view. turns: [id, height, never has a Read aloud button].
+// spot is near the view. turns: [id, height, 'none' (never has a Read aloud button) or 'always' (drawn
+// wherever it is, as ChatGPT does for the last reply)].
 const virtualPage = (turns) => `{
   document.querySelector('main').remove();
   const box = document.createElement('div');
@@ -619,8 +620,8 @@ const virtualPage = (turns) => `{
       }
       const bar = turn.querySelector('.bar');
       const at = bar.getBoundingClientRect();
-      const drawn = at.bottom > -50 && at.top < view + 50;
-      if (drawn && !without && !bar.firstChild) {
+      const drawn = without === 'always' || (at.bottom > -50 && at.top < view + 50);
+      if (drawn && without !== 'none' && !bar.firstChild) {
         const button = document.createElement('button');
         button.id = 'read-' + id;
         button.setAttribute('aria-label', 'Read aloud');
@@ -1024,13 +1025,36 @@ const scenarios = [
     async run(t) {
       t.serve = (res) => whole(res, clip(3));
       await t.script(`localStorage.setItem('chatgpt-read-aloud-controls:prefs', ${JSON.stringify(JSON.stringify({ speed: 1, volume: 1, muted: false, continuous: true, followAlong: true }))}); true`);
-      await t.script(virtualPage([['v1', 6000], ['v2', 60], ['v3', 5000], ['v4', 60, true], ['v5', 60]]));
+      await t.script(virtualPage([['v1', 6000], ['v2', 60], ['v3', 5000], ['v4', 60, 'none'], ['v5', 60]]));
       await t.click('#read-v1');
       await t.until('reply 1 to play', (x) => playing(x));
       await t.script('window.__toTop(); true');
       const s = await t.until('the last reply to end and the player to close', (x) => x.gpt.clicks.v5 === 1 && closed(x), 35);
       const want = { v1: 1, v2: 1, v3: 1, v4: 0, v5: 1 };
       for (const key of Object.keys(want)) t.check(s.gpt.clicks[key] === want[key], `${key} was read ${want[key]} times (${s.gpt.clicks[key]})`);
+      commonChecks(t, s);
+    },
+  },
+  {
+    name: 'autoplay-far',
+    title: "Autoplay's own long scroll is over before the next clip starts (later, it reads as the user scrolling and stops following)",
+    async run(t) {
+      t.serve = (res) => whole(res, clip(3));
+      await t.script(`localStorage.setItem('chatgpt-read-aloud-controls:prefs', ${JSON.stringify(JSON.stringify({ speed: 1, volume: 1, muted: false, continuous: true, followAlong: true }))}); true`);
+      await t.script(virtualPage([['v1', 60], ['v2', 5000, 'always']]));
+      await t.script('window.__toTop(); true');
+      await sleep(400);
+      await t.script(`window.__late = 0; window.__moved = 0;
+        document.getElementById('box').addEventListener('scroll', () => {
+          window.__moved++;
+          if (document.getElementById('${AUDIO_ID}')?.dataset.requestId === 'ra-2') window.__late++;
+        }); true`);
+      await t.click('#read-v1');
+      await t.until('reply 2 to play', (x) => x.gpt.clicks.v2 === 1 && playing(x) && x.audio.pos > 1.2, 12);
+      const s = await t.snap();
+      const { moved, late } = await t.script('({ moved: window.__moved, late: window.__late })');
+      t.check(moved > 0, 'the page went to reply 2');
+      t.check(late <= 1, `no glide once its clip started (${late} scroll events)`);
       commonChecks(t, s);
     },
   },

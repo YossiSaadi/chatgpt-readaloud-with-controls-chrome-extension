@@ -1423,6 +1423,7 @@ class ChatGPTReadAloudController {
     deadline: number;
     timer: number;
   } | null = null;
+  private jumpedUntil = 0; // scroll events until then are our own jump to a reply
   private replyPressedAt = 0; // Previous / Next pressed, and no request seen since
   private focusToken = 0;
   // Where keyboard focus sat before the player pulled it in, so closing or a
@@ -2662,6 +2663,16 @@ class ChatGPTReadAloudController {
     this.startReplySearch(direction);
   }
 
+  // Scroll to a reply's button before pressing it. Smoothly only when it is
+  // near: a long glide would still be moving when the clip starts, and then
+  // reads as the user scrolling, which puts Follow along on hold.
+  private bringIntoView(button: HTMLElement): void {
+    const { top, bottom } = button.getBoundingClientRect();
+    const near = top > -window.innerHeight / 4 && bottom < window.innerHeight * 1.25;
+    if (!near) this.jumpedUntil = Date.now() + 150; // its scroll event comes a frame later
+    button.scrollIntoView?.({ block: 'nearest', behavior: near && !this.reducedMotion() ? 'smooth' : 'instant' });
+  }
+
   private pressReply(button: HTMLElement): void {
     const menuItemLabel = this.currentSource?.menuItemLabel;
     this.endReplySearch();
@@ -2669,8 +2680,7 @@ class ChatGPTReadAloudController {
     this.replyPressedAt = Date.now();
     const id = messageIdOf(replyForButton(button))?.value;
     if (id && this.queuedReplyId === id) this.queuedReplyId = null; // read now, not again later
-    const still = this.reducedMotion();
-    button.scrollIntoView?.({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
+    this.bringIntoView(button);
     button.click();
     if (menuItemLabel) this.clickMenuItem(menuItemLabel);
   }
@@ -2810,10 +2820,7 @@ class ChatGPTReadAloudController {
   // handler's own timeout; the idle new-reply start arms armAdvanceTimeout().
   private startReadAloudOn(button: HTMLElement, menuItemLabel?: string, scroll = true): void {
     const priorEditable = this.activeEditable(); // usually the composer
-    if (scroll) {
-      const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      button.scrollIntoView?.({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
-    }
+    if (scroll) this.bringIntoView(button);
     this.autoAdvancing = true;
     button.click();
     // Clicking the button (or opening its menu, or the menu item) can move focus
@@ -5049,6 +5056,7 @@ class ChatGPTReadAloudController {
         // the page; only a scrollbar drag here is the user (wheel, touch and
         // keys are caught above).
         if ((this.returning || this.replySearch) && !this.scrollPointerDown) return;
+        if (Date.now() < this.jumpedUntil && !this.scrollPointerDown) return; // bringIntoView's own jump
         // Our own scroll animates toward a known target; ignore only the events
         // that land on that path. A position our animation doesn't explain (the
         // page jumped, or the user scrolled during our flight) is theirs, so
