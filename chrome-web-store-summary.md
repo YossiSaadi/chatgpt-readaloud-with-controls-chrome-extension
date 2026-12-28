@@ -4,6 +4,7 @@
 
 - Choose how far skip moves: 5, 10, 15 or 30 seconds, in the speed menu. It stays at 10 unless you change it.
 - New Previous reply and Next reply buttons.
+- Autoplay no longer stops before a long reply.
 - Optional shortcuts for both: set your own keys at chrome://extensions/shortcuts. All existing shortcuts work as before.
 - After updating, reload any open ChatGPT tabs.
 

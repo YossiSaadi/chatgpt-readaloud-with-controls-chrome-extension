@@ -409,8 +409,9 @@ That line holds only fixed words and numbers — the stage, the HTTP status, the
 ### v1.11.0 (Latest)
 
 - **Skip length**: choose 5, 10, 15 or 30 seconds in the speed menu. The buttons, shortcuts, arrow keys and media skip keys all use it, and it is remembered. It stays at 10 seconds unless you change it.
-- **Previous / Next reply**: two new buttons start the reply before or after the one being read. They press ChatGPT's own Read aloud button; the extension still sends nothing itself. They work while a reply is still loading, too.
+- **Previous / Next reply**: two new buttons start the reply before or after the one being read. They press ChatGPT's own Read aloud button; the extension still sends nothing itself. They work while a reply is still loading, too, and scroll to a reply that ChatGPT has taken off the page.
 - Optional shortcuts for Previous / Next reply, with no key set to begin with. Every existing shortcut and media key works as before.
+- Autoplay no longer stops before a long reply. ChatGPT now keeps only what is near the screen in the page, so the player scrolls to the next reply to find its Read aloud button. This needs the ChatGPT tab to be visible.
 - The total time shows –:–– instead of "Calculating…" while it is not known, so the buttons stay in place as each clip loads.
 - The player moves to its two-line layout a little earlier in narrow windows, to make room for the new buttons.
 

@@ -1415,6 +1415,8 @@ class ChatGPTReadAloudController {
     origin: number; // where the page was, to go back to
     place: number; // where the reply being read was last seen
     past: boolean; // gone beyond the reply being read
+    without: Set<string>; // replies seen to have no Read aloud button
+    done: ((button: HTMLElement | null) => void) | null; // Autoplay's search: what was found
     hops: number;
     stuck: number; // looks in a row that could not scroll further
     nextAt: number;
@@ -2536,6 +2538,23 @@ class ChatGPTReadAloudController {
     );
   }
 
+  // Autoplay, at a clip's end: when the next reply is not in the page, or its
+  // buttons are not drawn, look for it as Next reply does. Returns whether a
+  // search was started; done hears whether it started a reply. Not while the
+  // page is hidden (ChatGPT draws nothing then) or ChatGPT is writing (the new
+  // reply has its own way in, the queue).
+  private searchNextReply(audio: HTMLAudioElement, done: (started: boolean) => void): boolean {
+    if (!loadPrefs().continuous || document.hidden || this.chatGptGenerating()) return false;
+    const beside = this.lookBeside(1);
+    if (!beside || (beside.button && !beside.buttonless) || !this.mayHaveReply(1)) return false;
+    return this.startReplySearch(1, (button) => {
+      if (this.audioPlayer !== audio || !audio.ended) return; // played again meanwhile
+      const go = button !== null && loadPrefs().continuous;
+      if (go) this.advanceTo(button);
+      done(go);
+    });
+  }
+
   // Clicks the next reply after the one that started this clip (same label, next
   // in document order): the ended chain's "keep reading". Returns whether one
   // was clicked.
@@ -2544,19 +2563,28 @@ class ChatGPTReadAloudController {
     // Only in the conversation it started in: after a chat switch the audio
     // keeps playing, but Autoplay must not start replies of another chat
     if (!source || source.page !== location.pathname) return false;
+    // ChatGPT may have re-rendered the button: go by the reply's message, and
+    // only without one by position, which shifts when ChatGPT takes older
+    // replies off the page (RT-125)
+    const beside = source.messageId ? this.lookBeside(1) : null;
     const same = this.buttonsLabelled(source.label);
-    // ChatGPT may have re-rendered the button: find the reply again by its id,
-    // and only then fall back to its position, which shifts when ChatGPT takes
-    // older replies off the page (RT-125)
     const from = source.button.isConnected
       ? source.button
       : same.find((button) => source.messageId && messageIdOf(replyForButton(button))?.value === source.messageId.value);
-    const next = from
-      ? same.find((button) => from.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING)
-      : source.index >= 0
-        ? same[source.index + 1]
-        : undefined;
+    const next = beside?.from
+      ? beside.button
+      : from
+        ? same.find((button) => from.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING)
+        : source.index >= 0 && !source.messageId
+          ? same[source.index + 1]
+          : undefined;
     if (!next) return false;
+    this.advanceTo(next);
+    return true;
+  }
+
+  // Autoplay's click on the next reply
+  private advanceTo(next: HTMLElement): void {
     // The reply this chain advances to must not also be auto-started by the
     // new-reply watch. If it is the reply we had queued, the chain reached it in
     // page order (owner 2026-12-07), so drop the queue to avoid a second read.
@@ -2565,8 +2593,7 @@ class ChatGPTReadAloudController {
       this.seenReplies.add(nextId.value);
       if (this.queuedReplyId === nextId.value) this.queuedReplyId = null;
     }
-    this.startReadAloudOn(next, source.menuItemLabel); // scrolls it into view: the reply being read should be visible
-    return true;
+    this.startReadAloudOn(next, this.currentSource?.menuItemLabel); // scrolls it into view: the reply being read should be visible
   }
 
   // What the page shows of the reply before or after the one being read.
@@ -2577,15 +2604,20 @@ class ChatGPTReadAloudController {
   // than that whose buttons are not drawn; the button is then not the
   // neighbour's. from: the reply being read, if it is in the page; its own
   // button carries another label while it is read, so it is found by message.
-  // past: the search has gone beyond the reply being read, so whatever is in
-  // the page counts as on that side.
-  private lookBeside(direction: -1 | 1, past = false): { from: Element | null; button: HTMLElement | null; buttonless: Element | null } | null {
+  // A reply whose end is in view and still has no button simply has none.
+  // search: a search under way. It keeps its own list of those (without), as
+  // ChatGPT takes a moment to draw them; and once it has gone beyond the reply
+  // being read (past), whatever is in the page counts as on that side.
+  private lookBeside(
+    direction: -1 | 1,
+    search: { past: boolean; without: Set<string> } | null = null,
+  ): { from: Element | null; button: HTMLElement | null; buttonless: Element | null } | null {
     const source = this.currentSource;
     if (!source || source.ambiguous || source.page !== location.pathname) return null;
     const id = source.messageId?.value;
     const from = (source.messageId && findReplyById(source.messageId)) ?? (source.button.isConnected ? source.button : null);
     const nothing = { from, button: null, buttonless: null };
-    if (!from && !past) return nothing;
+    if (!from && !search?.past) return nothing;
     const side = direction < 0 ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
     const beyond = (element: Element): boolean =>
       (!from || !!(from.compareDocumentPosition(element) & side)) && !from?.contains(element);
@@ -2598,12 +2630,21 @@ class ChatGPTReadAloudController {
     const buttonless = nearest(
       [...document.querySelectorAll(MESSAGE_ID_SELECTOR)].filter((holder) => {
         const value = messageIdOf(holder)?.value;
-        if (value === id || drawn.has(value) || !beyond(holder) || inHiddenPart(holder)) return false;
+        if (!value || value === id || drawn.has(value) || !beyond(holder) || inHiddenPart(holder)) return false;
+        if (search ? search.without.has(value) : !this.endOutOfView(holder)) return false;
         return !holder.closest(USER_MESSAGE_SELECTOR) && !holder.querySelector(USER_MESSAGE_SELECTOR);
       }),
     );
     const nearer = buttonless && (!button || !!(buttonless.compareDocumentPosition(button) & side));
     return { from, button, buttonless: nearer ? buttonless : null };
+  }
+
+  private endOutOfView(element: Element): boolean {
+    const scroller = this.scrollContainerFor(element);
+    if (!scroller) return false;
+    const end = element.getBoundingClientRect().bottom;
+    const view = scroller.getBoundingClientRect();
+    return end > view.bottom || end < view.top;
   }
 
   // Previous / Next reply, pressed by the user: press that reply's own Read
@@ -2638,11 +2679,14 @@ class ChatGPTReadAloudController {
   // so ChatGPT draws it, then press it. The clip plays on meanwhile. The user
   // scrolling ends the search, and one that finds nothing (the first or last
   // reply) puts the page back where it was.
-  private startReplySearch(direction: -1 | 1): void {
+  private startReplySearch(direction: -1 | 1, done: ((button: HTMLElement | null) => void) | null = null): boolean {
     const from = this.lookBeside(direction)?.from;
     const scroller = (from && this.scrollContainerFor(from)) ?? this.readingPlace?.scroller;
     // A hidden page draws nothing, however far it is scrolled
-    if (!scroller?.isConnected || document.hidden) return this.updateReplyButtons();
+    if (!scroller?.isConnected || document.hidden) {
+      this.updateReplyButtons();
+      return false;
+    }
     this.returning = null;
     this.replySearch = {
       direction,
@@ -2650,6 +2694,8 @@ class ChatGPTReadAloudController {
       origin: scroller.scrollTop,
       place: this.readingPlace?.scroller === scroller ? this.readingPlace.top : scroller.scrollTop,
       past: false,
+      without: new Set(),
+      done,
       hops: 0,
       stuck: 0,
       nextAt: 0,
@@ -2657,8 +2703,19 @@ class ChatGPTReadAloudController {
       timer: window.setInterval(() => this.stepReplySearch(), 100),
     };
     this.stepReplySearch();
+    return true;
   }
 
+  // The search is over: button, or null when it found none or was given up
+  private finishReplySearch(button: HTMLElement | null): void {
+    const done = this.replySearch?.done;
+    this.endReplySearch();
+    if (done) done(button);
+    else if (button) this.pressReply(button);
+    this.updateReplyButtons();
+  }
+
+  // Drop it silently: another clip, Close, or another press took over
   private endReplySearch(): void {
     if (this.replySearch) clearInterval(this.replySearch.timer);
     this.replySearch = null;
@@ -2668,16 +2725,15 @@ class ChatGPTReadAloudController {
     const search = this.replySearch;
     if (!search) return;
     const { direction, scroller } = search;
-    const beside = this.lookBeside(direction, search.past);
-    if (!beside || !scroller.isConnected || document.hidden) return this.endReplySearch();
-    if (beside.button && !beside.buttonless) return this.pressReply(beside.button);
+    const beside = this.lookBeside(direction, search);
+    if (!beside || !scroller.isConnected || document.hidden) return this.finishReplySearch(null);
+    if (beside.button && !beside.buttonless) return this.finishReplySearch(beside.button);
     const now = Date.now();
     if (now < search.nextAt) return;
     if (now > search.deadline || search.stuck >= 3) {
-      this.endReplySearch();
       this.jumpTo(scroller, search.origin);
       this.replyEnd = direction; // nothing there: dim it for this clip
-      return this.updateReplyButtons();
+      return this.finishReplySearch(null);
     }
     search.nextAt = now + RETURN_HOP_MS;
     const view = scroller.getBoundingClientRect();
@@ -2710,8 +2766,15 @@ class ChatGPTReadAloudController {
     }
     // In place, and still not drawn: go on past the reply, a screen at a time
     // (a long question can lie between), until the page ends
-    if (search.past || beside.buttonless) search.stuck++;
-    else search.past = true;
+    if (!beside.buttonless && !search.past) {
+      search.past = true;
+      return;
+    }
+    search.stuck++;
+    if (!beside.buttonless || search.stuck < 2) return;
+    // Its end has been in view long enough: it has no Read aloud. Pass it.
+    search.without.add(messageIdOf(beside.buttonless)!.value);
+    search.stuck = 0;
   }
 
   // Dim Previous / Next when there is no reply on that side: its edge is in
@@ -4178,16 +4241,20 @@ class ChatGPTReadAloudController {
             if (stillEnded()) this.advanceFailed(boundAudio);
           }, ADVANCE_TIMEOUT_MS);
         };
-        if (this.continueAfterEnding(true)) return watchAdvance();
         // Auto-hide player when done — unless a newer read-aloud has started
         // in the meantime (stopAudio would revoke the new clip's blob)
-        setTimeout(() => {
-          if (!stillEnded()) return;
-          // A reply that finished generating during this last second was
-          // queued behind the ended clip: read it instead of closing (RT-103)
-          if (loadPrefs().continuous && this.startQueuedReply()) watchAdvance();
-          else this.stopAudio(true, true);
-        }, 1000);
+        const closeSoon = (): void => {
+          setTimeout(() => {
+            if (!stillEnded()) return;
+            // A reply that finished generating during this last second was
+            // queued behind the ended clip: read it instead of closing (RT-103)
+            if (loadPrefs().continuous && this.startQueuedReply()) watchAdvance();
+            else this.stopAudio(true, true);
+          }, 1000);
+        };
+        if (this.searchNextReply(boundAudio, (started) => (started ? watchAdvance() : closeSoon()))) return;
+        if (this.continueAfterEnding(true)) return watchAdvance();
+        closeSoon();
       },
       { passive: true },
     );
@@ -5040,7 +5107,7 @@ class ChatGPTReadAloudController {
   // and start the nudge suspension. The poll promotes it to an indefinite hold
   // if the sentence has gone off screen (owner 2026-12-07).
   private onUserScrollIntent(): void {
-    this.endReplySearch(); // the user took over the page
+    if (this.replySearch) this.finishReplySearch(null); // the user took over the page
     if (!loadPrefs().followAlong) return;
     this.returning = null; // the user took over: stop searching
     // No map, or a streaming map with nothing highlighted yet (acquiring): a
