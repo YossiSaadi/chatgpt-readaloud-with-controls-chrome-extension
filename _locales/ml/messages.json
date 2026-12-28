@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "ബാക്കി ഓഡിയോ ലോഡ് ആയില്ല.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "മുൻ മറുപടി",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "അടുത്ത മറുപടി",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "സ്കിപ്പ് ദൈർഘ്യം (സെക്കൻഡ്)",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

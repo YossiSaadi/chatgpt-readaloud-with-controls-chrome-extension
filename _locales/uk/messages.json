@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "Решта аудіо не завантажилася.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "Попередня відповідь",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "Наступна відповідь",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "Крок перемотування в секундах",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "بقیهٔ صدا بارگیری نشد.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "پاسخ قبلی",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "پاسخ بعدی",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "طول پرش به ثانیه",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "Resten av lyden ble ikke lastet inn.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "Forrige svar",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "Neste svar",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "Hopplengde i sekunder",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

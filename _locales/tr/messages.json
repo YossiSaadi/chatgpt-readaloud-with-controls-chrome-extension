@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "Sesin geri kalanı yüklenemedi.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "Önceki yanıt",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "Sonraki yanıt",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "Atlama süresi (saniye)",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "音訊的其餘部分未能載入。",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "上一則回覆",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "下一則回覆",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "跳轉秒數",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

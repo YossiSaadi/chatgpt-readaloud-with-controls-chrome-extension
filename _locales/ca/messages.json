@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "La resta de l'àudio no s'ha carregat.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "Resposta anterior",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "Resposta següent",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "Durada del salt en segons",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

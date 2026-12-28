@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "Ο υπόλοιπος ήχος δεν φορτώθηκε.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "Προηγούμενη απάντηση",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "Επόμενη απάντηση",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "Διάρκεια μεταπήδησης σε δευτερόλεπτα",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

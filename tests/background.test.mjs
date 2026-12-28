@@ -268,14 +268,15 @@ test('assigned keys: a failed lookup answers "unknown" (null), never "all unassi
 
 test('1.9.0 shortcuts are kept: each of the four commands reaches the player under its own name', async () => {
   const manifest = JSON.parse(readFileSync(new URL('manifest.json', root), 'utf8'));
-  assert.deepEqual(Object.keys(manifest.commands), ['rewind', 'play-pause', 'forward', 'back-to-reading']);
+  const kept = ['rewind', 'play-pause', 'forward', 'back-to-reading'];
+  assert.deepEqual(Object.keys(manifest.commands).slice(0, 4), kept);
   assert.deepEqual(
-    Object.values(manifest.commands).map((c) => c.suggested_key),
+    kept.map((name) => manifest.commands[name].suggested_key),
     ['J', 'K', 'L', 'H'].map((key) => ({ default: `Alt+Shift+${key}`, mac: `MacCtrl+Shift+${key}` })),
   );
   const worker = loadWorker([{ id: 1, audible: true }], () => true);
   for (const name of Object.keys(manifest.commands)) await worker.press(name);
-  assert.deepEqual(worker.sent.map((s) => s.message.command), ['rewind', 'play-pause', 'forward', 'back-to-reading']);
+  assert.deepEqual(worker.sent.map((s) => s.message.command), [...kept, 'previous-reply', 'next-reply']);
 });
 
 test('does nothing when no ChatGPT tab is open', async () => {

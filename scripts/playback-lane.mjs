@@ -916,6 +916,44 @@ const scenarios = [
     },
   },
   {
+    name: 'reply-nav',
+    title: 'Next / Previous reply start the neighbouring reply, and a 30 s skip length is used',
+    async run(t) {
+      t.serve = (res) => whole(res, clip(70));
+      const at = (id, n) => (x) => x.gpt.clicks[id] === n && x.audio?.rid === `ra-${n === 2 ? 3 : id.slice(1)}` && playing(x) && x.audio.pos > 0.2 && x.audio.duration !== null;
+      await t.click('#read-m1');
+      await t.until('reply 1 to play', at('m1', 1));
+      await t.click(`#${PLAYER_ID} .reply-next`);
+      let s = await t.until('reply 2 to play', at('m2', 1));
+      t.check(s.gpt.clicks.m1 === 1, 'reply 1 was not pressed again');
+      await t.click(`#${PLAYER_ID} .reply-previous`);
+      s = await t.until('reply 1 to play again', at('m1', 2));
+      const from = s.audio.pos;
+      await t.script(`document.querySelector('#${PLAYER_ID} .skip-option[data-skip="30"]').click(); true`);
+      await t.click(`#${PLAYER_ID} .skip-forward`);
+      s = await t.until('the 30 s skip to land', (x) => !!x.audio && x.audio.pos > from + 26, 5);
+      t.check(s.audio.pos < from + 30 + 3.2 + 1.5, `about 30 s on (from ${from.toFixed(1)} to ${s.audio.pos.toFixed(1)} s)`);
+      commonChecks(t, s);
+    },
+  },
+  {
+    name: 'reply-nav-loading',
+    title: 'Next reply works while the current one is still loading',
+    async run(t) {
+      let first = true;
+      t.serve = (res) => {
+        if (!first) return whole(res, clip(6));
+        first = false; // reply 1 never gets an answer
+      };
+      await t.click('#read-m1');
+      await t.until('the player to open, loading', (x) => !!x.ui?.open && x.ui.disabled);
+      await t.click(`#${PLAYER_ID} .reply-next`);
+      const s = await t.until('reply 2 to play', (x) => x.audio?.rid === 'ra-2' && playing(x) && x.audio.pos > 0.2);
+      t.check(s.gpt.clicks.m1 === 1 && s.gpt.clicks.m2 === 1, 'each reply was pressed once');
+      commonChecks(t, s);
+    },
+  },
+  {
     name: 'hidden',
     title: 'a hidden page keeps downloading and playing, and shortcuts still work',
     async run(t) {

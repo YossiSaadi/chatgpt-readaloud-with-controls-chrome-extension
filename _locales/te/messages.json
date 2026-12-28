@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "మిగిలిన ఆడియో లోడ్ కాలేదు.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "మునుపటి సమాధానం",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "తర్వాతి సమాధానం",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "స్కిప్ నిడివి (సెకన్లు)",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

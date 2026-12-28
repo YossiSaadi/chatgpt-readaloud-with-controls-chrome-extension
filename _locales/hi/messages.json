@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "बाकी ऑडियो लोड नहीं हुआ।",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "पिछला जवाब",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "अगला जवाब",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "स्किप की अवधि (सेकंड)",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

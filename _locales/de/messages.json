@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "Der Rest des Audios wurde nicht geladen.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "Vorherige Antwort",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "Nächste Antwort",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "Sprungweite in Sekunden",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "Atlikušais audio netika ielādēts.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "Iepriekšējā atbilde",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "Nākamā atbilde",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "Pārlēciena garums sekundēs",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

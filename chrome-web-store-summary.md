@@ -1,5 +1,12 @@
 # Chrome Web Store Summary
 
+## What's New in 1.11.0
+
+- Choose how far skip moves: 5, 10, 15 or 30 seconds, in the speed menu. It stays at 10 unless you change it.
+- New Previous reply and Next reply buttons.
+- Optional shortcuts for both: set your own keys at chrome://extensions/shortcuts. All existing shortcuts work as before.
+- After updating, reload any open ChatGPT tabs.
+
 ## What's New in 1.10.0
 
 - When the connection drops, the audio that already arrived keeps playing, and the player tells you what happened.
@@ -75,7 +82,8 @@ Add real playback controls to ChatGPT's Read Aloud.
 ChatGPT on the web only gives you Play and Stop for Read Aloud. This extension adds a floating player with the controls you'd expect from any audio app:
 
 - Play and pause without losing your place
-- Skip 10 seconds back or forward
+- Skip 5, 10, 15 or 30 seconds back or forward
+- Jump to the previous or next reply
 - Click-to-seek progress bar
 - Playback speed from 0.25x to 3x, remembered between clips
 - Volume and mute

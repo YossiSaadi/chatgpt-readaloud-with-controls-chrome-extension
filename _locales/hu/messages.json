@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "A hang hátralévő része nem töltődött be.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "Előző válasz",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "Következő válasz",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "Ugrás hossza másodpercben",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

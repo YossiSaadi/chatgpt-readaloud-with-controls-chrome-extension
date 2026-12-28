@@ -576,7 +576,7 @@ test('a keyboard change while no clip is bound never overwrites saved settings',
   volume.dispatchEvent(new app.window.Event('input', { bubbles: true }));
   app.$('.continuous-button').click(); // toggling saves only its own field
   const saved = JSON.parse(app.window.localStorage.getItem('chatgpt-read-aloud-controls:prefs'));
-  assert.deepEqual(saved, { speed: 2, volume: 0.4, muted: false, continuous: true, followAlong: true });
+  assert.deepEqual(saved, { speed: 2, volume: 0.4, muted: false, continuous: true, followAlong: true, skip: 10 });
 });
 
 test('continuous listening follows a change made in another tab', async (t) => {
@@ -5593,6 +5593,8 @@ test('Shortcuts entry: one small button lists the live keys, marks unassigned on
     ['Play / pause', 'Not set'],
     ['Forward 10 seconds', 'Alt', 'Shift', 'L'],
     ['Back to reading', 'Not set'],
+    ['Previous reply', 'Not set'],
+    ['Next reply', 'Not set'],
     ['Media keys work too', '⏮︎', '⏯︎', '⏭︎'],
     ['Skip 10 seconds while the player is focused', '←', '→'],
     ['+ click a sentence to play from there', 'Alt'],
@@ -5873,7 +5875,10 @@ test('1.9.0 shortcuts are kept: the four commands keep their names, default keys
   // Users' own key assignments are tied to these command names, so a rename
   // would silently unassign them. New keys may be added; these may not change.
   const manifest = JSON.parse(readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
-  assert.deepEqual(manifest.commands, {
+  const { 'previous-reply': previous, 'next-reply': next, ...kept } = manifest.commands;
+  // Added in 1.11.0, with no default key (Chrome allows four)
+  assert.deepEqual([previous, next], [{ description: '__MSG_pPrevReply__' }, { description: '__MSG_pNextReply__' }]);
+  assert.deepEqual(kept, {
     rewind: { suggested_key: { default: 'Alt+Shift+J', mac: 'MacCtrl+Shift+J' }, description: '__MSG_cmdRewind__' },
     'play-pause': { suggested_key: { default: 'Alt+Shift+K', mac: 'MacCtrl+Shift+K' }, description: '__MSG_cmdPlayPause__' },
     forward: { suggested_key: { default: 'Alt+Shift+L', mac: 'MacCtrl+Shift+L' }, description: '__MSG_cmdForward__' },
@@ -7176,7 +7181,8 @@ test('cut short: the total time is what arrived, and Download does not promise t
   const audio = await streamClip(app);
   setBuffered(audio, 40);
   audio.currentTime = 10;
-  assert.equal(app.$('.total-time').textContent, 'Calculating…');
+  assert.equal(app.$('.total-time').textContent, '–:––');
+  assert.equal(app.$('.total-time').title, 'Calculating…');
   assert.ok(visible(app, '.download-button'));
   await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { reason: 'error', buffered: true });
   assert.ok(!app.shown('.error-message'), 'still playing out');
@@ -7187,4 +7193,222 @@ test('cut short: the total time is what arrived, and Download does not promise t
   await app.loadClip('ra-2');
   assert.ok(visible(app, '.download-button'));
   assert.equal(app.$('.download-button').getAttribute('aria-label'), 'Download audio (.aac)');
+});
+
+// ---- 1.11.0: skip length ----
+
+const chooseSkip = (app, seconds) => app.$(`.skip-option[data-skip="${seconds}"]`).click();
+const savedPrefs = (app) => JSON.parse(app.window.localStorage.getItem('chatgpt-read-aloud-controls:prefs') || '{}');
+
+test('skip length: the choice drives the buttons, shortcuts, arrow keys and media skip keys, and is remembered', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await app.loadClip('ra-1', { duration: 300 });
+  await tick(20);
+  chooseSkip(app, 30);
+  assert.equal(savedPrefs(app).skip, 30);
+  const moves = [
+    [() => app.$('.skip-forward').click(), 130],
+    [() => app.$('.skip-backward').click(), 70],
+    [() => app.command('forward'), 130],
+    [() => app.command('rewind'), 70],
+    [() => app.key(app.$('.play-pause-button'), 'ArrowRight'), 130],
+    [() => app.mediaSession.handlers.seekbackward(), 70],
+    [() => app.mediaSession.handlers.nexttrack(), 130], // no sentences here: it skips
+  ];
+  for (const [move, expected] of moves) {
+    audio.currentTime = 100;
+    await move();
+    assert.equal(audio.currentTime, expected);
+  }
+  assert.equal(app.$('.skip-backward').title, 'Rewind 30 seconds (Alt+Shift+J)');
+  assert.equal(app.$('.skip-forward').getAttribute('aria-label'), 'Forward 30 seconds');
+  assert.equal(app.$('.skip-forward text').textContent, '30');
+  await openShortcuts(app);
+  assert.deepEqual(shortcutRows(app)[0], ['Rewind 30 seconds', 'Alt', 'Shift', 'J']);
+  assert.ok(shortcutRows(app).some(([name]) => name === 'Skip 30 seconds while the player is focused'));
+  // The next clip keeps it, and choosing a speed does not lose it
+  app.$('.speed-option[data-speed="2"]').click();
+  assert.equal(savedPrefs(app).skip, 30);
+});
+
+test('skip length: an unknown saved value means 10 seconds, and another tab\u2019s choice shows here', async (t) => {
+  const KEY = 'chatgpt-read-aloud-controls:prefs';
+  const app = await loadPlayer({ storage: { [KEY]: JSON.stringify({ skip: 7 }) } });
+  t.after(app.close);
+  const audio = await app.loadClip('ra-1', { duration: 300 });
+  audio.currentTime = 100;
+  await app.command('forward');
+  assert.equal(audio.currentTime, 110);
+  assert.equal(app.$('.skip-option[aria-checked="true"]').dataset.skip, '10');
+  app.window.localStorage.setItem(KEY, JSON.stringify({ skip: 15 }));
+  app.window.dispatchEvent(new app.window.StorageEvent('storage', { key: KEY }));
+  assert.equal(app.$('.skip-option[aria-checked="true"]').dataset.skip, '15');
+  assert.equal(app.$('.skip-backward').getAttribute('aria-label'), 'Rewind 15 seconds');
+});
+
+test('skip length: a 5-second skip only lands on a phrase that is close to it', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await app.loadClip('ra-1', { duration: 60 });
+  await app.send('PAUSES', 'ra-1', { pauses: [[32, 32.6], [45.5, 46.05]] });
+  chooseSkip(app, 5);
+  audio.currentTime = 30;
+  await app.command('forward'); // the pause at 32.6 is 2.4 s short of 35
+  assert.equal(audio.currentTime, 35);
+  audio.currentTime = 41;
+  await app.command('forward');
+  assert.ok(Math.abs(audio.currentTime - 46) < 0.01, `on the phrase: ${audio.currentTime}`);
+});
+
+test('skip length: arrow keys move the choice inside the menu, Escape closes only the menu', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const audio = await app.loadClip('ra-1', { duration: 300 });
+  audio.currentTime = 100;
+  app.$('.speed-button').click();
+  const chosen = () => app.$('.skip-option[aria-checked="true"]');
+  chosen().focus();
+  app.key(chosen(), 'ArrowRight');
+  assert.equal(savedPrefs(app).skip, 15);
+  assert.equal(app.window.document.activeElement, chosen());
+  assert.equal(chosen().tabIndex, 0);
+  assert.equal(audio.currentTime, 100, 'the arrow did not also skip');
+  assert.ok(app.$('.speed-selector').classList.contains('open'));
+  app.key(chosen(), 'Escape');
+  assert.ok(!app.$('.speed-selector').classList.contains('open'));
+  assert.ok(!app.player().classList.contains('hidden'));
+});
+
+test('skip length: every language names each length, with its own digits and form of "seconds"', async () => {
+  const root = new URL('../_locales/', import.meta.url);
+  const seen = {};
+  for (const lang of readdirSync(root)) {
+    const messages = JSON.parse(readFileSync(new URL(`${lang}/messages.json`, root), 'utf8'));
+    const app = await loadPlayer({ getMessage: (key) => messages[key]?.message ?? '' });
+    seen[lang] = {};
+    for (const seconds of [5, 15, 30]) {
+      chooseSkip(app, seconds);
+      const label = app.$('.skip-backward').getAttribute('aria-label');
+      const digits = lang === 'fa' ? String(seconds).replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[d]) : String(seconds);
+      assert.ok(label.includes(digits) && !/10|۱۰/.test(label), `${lang}: ${label}`);
+      seen[lang][seconds] = label;
+    }
+    app.close();
+  }
+  assert.equal(seen.ar[5], 'الرجوع 5 ثوانٍ');
+  assert.equal(seen.ar[15], 'الرجوع 15 ثانية');
+  assert.equal(seen.ro[30], 'Înapoi 30 de secunde');
+  assert.equal(seen.lt[5], 'Atgal 5 sekundes');
+  assert.equal(seen.lt[30], 'Atgal 30 sekundžių');
+});
+
+// ---- 1.11.0: previous / next reply ----
+
+const dimmed = (app) => ['.reply-previous', '.reply-next'].map((q) => app.$(q).getAttribute('aria-disabled') === 'true');
+
+test('previous / next reply: the buttons and shortcuts press the neighbouring reply\u2019s own Read aloud', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const [, b] = ['a', 'b', 'c'].map((id) => addReplyWithId(app, id, { clicks }));
+  b.trigger.click();
+  await app.loadClip('ra-1');
+  b.trigger.setAttribute('aria-label', 'Stop'); // ChatGPT relabels it while it reads
+  assert.deepEqual(dimmed(app), [false, false]);
+  app.$('.reply-next').click();
+  assert.deepEqual(clicks, ['read:b', 'read:c']);
+  b.trigger.setAttribute('aria-label', 'Read aloud');
+  await app.loadClip('ra-2');
+  assert.deepEqual(dimmed(app), [false, true], 'nothing after the last reply');
+  app.$('.reply-next').click();
+  assert.equal(clicks.length, 2);
+  assert.equal(await app.command('previous-reply'), true);
+  assert.deepEqual(clicks, ['read:b', 'read:c', 'read:b']);
+  await app.loadClip('ra-3');
+  assert.equal(await app.command('next-reply'), true);
+  assert.deepEqual(clicks.slice(3), ['read:c']);
+});
+
+test('previous / next reply: works when ChatGPT re-rendered the reply being read under another label', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const [a, b, c] = ['a', 'b', 'c'].map((id) => addReplyWithId(app, id, { clicks }));
+  b.trigger.click();
+  await app.loadClip('ra-1');
+  for (const { turn } of [a, b, c]) turn.remove();
+  for (const id of ['b', 'c', 'd']) addReplyWithId(app, id, { clicks, label: id === 'b' ? 'Stop' : 'Read aloud' });
+  await app.command('next-reply');
+  assert.deepEqual(clicks, ['read:b', 'read:c']);
+});
+
+test('previous / next reply: never a reply of another chat, hidden or switched to', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks });
+  const before = addReplyWithId(app, 'before', { clicks });
+  const after = addReplyWithId(app, 'after', { clicks });
+  hideInWrapper(app, [before.turn]);
+  hideInWrapper(app, [after.turn], { after: true });
+  a.trigger.click();
+  await app.loadClip('ra-1');
+  assert.deepEqual(dimmed(app), [true, true]);
+  await app.command('next-reply');
+  await app.command('previous-reply');
+  addReplyWithId(app, 'other', { clicks });
+  app.window.history.pushState({}, '', '/c/other');
+  await app.command('next-reply');
+  assert.deepEqual(clicks, ['read:a']);
+});
+
+test('previous / next reply: opens the More actions menu when Read aloud lives there, once', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const a = addReplyWithId(app, 'a', { clicks, menu: true });
+  addReplyWithId(app, 'b', { clicks, menu: true });
+  a.trigger.click();
+  app.window.document.querySelector('[role="menuitem"]').click();
+  await app.loadClip('ra-1');
+  app.$('.reply-next').click();
+  await tick(2000);
+  assert.deepEqual(clicks, ['more:a', 'read:a', 'more:b', 'read:b']);
+});
+
+test('previous / next reply: a press leaves the message box focused, and Autoplay goes on from the new reply', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const [a] = ['a', 'b', 'c', 'd'].map((id) => addReplyWithId(app, id, { clicks }));
+  a.trigger.click();
+  await app.loadClip('ra-1');
+  app.$('.continuous-button').click();
+  app.$('.reply-next').click();
+  const box = app.window.document.getElementById('composer');
+  box.focus();
+  const audio = await app.loadClip('ra-2');
+  await tick(300);
+  assert.equal(app.window.document.activeElement, box);
+  await end(app, audio);
+  await tick(200);
+  assert.deepEqual(clicks, ['read:a', 'read:b', 'read:c']);
+});
+
+test('previous / next reply: works while a reply is loading, and a double press starts one reply', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const [a] = ['a', 'b', 'c'].map((id) => addReplyWithId(app, id, { clicks }));
+  a.trigger.click();
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1', { fromClick: true });
+  assert.ok(app.player().classList.contains('disabled'), 'still loading');
+  assert.deepEqual(dimmed(app), [true, false]);
+  app.$('.reply-next').click();
+  app.$('.reply-next').click(); // no request for b yet: ignored
+  assert.deepEqual(clicks, ['read:a', 'read:b']);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-2', { fromClick: true });
+  assert.equal(await app.command('next-reply'), true);
+  assert.deepEqual(clicks, ['read:a', 'read:b', 'read:c']);
 });

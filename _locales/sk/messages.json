@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "Zvyšok zvuku sa nenačítal.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "Predchádzajúca odpoveď",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "Ďalšia odpoveď",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "Dĺžka preskočenia v sekundách",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

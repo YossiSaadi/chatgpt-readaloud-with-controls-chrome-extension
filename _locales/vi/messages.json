@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "Phần âm thanh còn lại chưa tải được.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "Câu trả lời trước",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "Câu trả lời tiếp theo",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "Độ dài tua tính bằng giây",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

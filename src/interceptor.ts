@@ -378,7 +378,7 @@ const MAX_UNFRAMED_BYTES = 64 * 1024;
 // as a few seconds of played audio have been freed. (A replay hands over the
 // whole clip at once.)
 const STREAM_PIECE_BYTES = 64 * 1024;
-// How much audio is kept behind the playhead, so several 10-second rewinds
+// How much audio is kept behind the playhead, so a few rewinds
 // stay instant: played audio this close is not freed, and a run placed by
 // time starts this long before its target. And the least worth freeing in one
 // go. Both shrink for a SourceBuffer that holds very little.

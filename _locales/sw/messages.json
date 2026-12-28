@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "Sehemu iliyobaki ya sauti haikupakia.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "Jibu lililotangulia",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "Jibu linalofuata",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "Urefu wa kuruka kwa sekunde",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

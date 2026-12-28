@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "Restul conținutului audio nu s-a încărcat.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "Răspunsul anterior",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "Răspunsul următor",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "Durata saltului în secunde",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

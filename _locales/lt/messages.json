@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "Likusi garso dalis neįkelta.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "Ankstesnis atsakymas",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "Kitas atsakymas",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "Peršokimo trukmė sekundėmis",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }
