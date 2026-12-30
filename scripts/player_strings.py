@@ -2543,3 +2543,64 @@ for _lang, _strings in PLAYER.items():
     _strings["pOfflineShort"] = _offline
     _strings["pRateLimitedShort"] = _limited
     _strings["pCutShortShort"] = _cut_short
+
+# Previous / Next reply and the skip length (1.11.0). Each tuple is:
+# (pPrevReply, pNextReply, pSkipLength). The skip texts themselves (cmdRewind,
+# cmdForward, pArrowKeys) stay written for 10 seconds; the player swaps the number.
+_REPLIES = {
+    "am": ("ቀዳሚ ምላሽ", "ቀጣይ ምላሽ", "የመዝለያ ርዝመት በሰከንድ"),
+    "ar": ("الرد السابق", "الرد التالي", "مدة التخطي بالثواني"),
+    "bg": ("Предишен отговор", "Следващ отговор", "Стъпка на превъртане в секунди"),
+    "bn": ("আগের উত্তর", "পরবর্তী উত্তর", "স্কিপের দৈর্ঘ্য (সেকেন্ড)"),
+    "ca": ("Resposta anterior", "Resposta següent", "Durada del salt en segons"),
+    "cs": ("Předchozí odpověď", "Další odpověď", "Délka přeskočení v sekundách"),
+    "da": ("Forrige svar", "Næste svar", "Springlængde i sekunder"),
+    "de": ("Vorherige Antwort", "Nächste Antwort", "Sprungweite in Sekunden"),
+    "el": ("Προηγούμενη απάντηση", "Επόμενη απάντηση", "Διάρκεια μεταπήδησης σε δευτερόλεπτα"),
+    "en": ("Previous reply", "Next reply", "Skip length in seconds"),
+    "es": ("Respuesta anterior", "Respuesta siguiente", "Duración del salto en segundos"),
+    "et": ("Eelmine vastus", "Järgmine vastus", "Hüppe pikkus sekundites"),
+    "fa": ("پاسخ قبلی", "پاسخ بعدی", "طول پرش به ثانیه"),
+    "fi": ("Edellinen vastaus", "Seuraava vastaus", "Hypyn pituus sekunteina"),
+    "fil": ("Nakaraang sagot", "Susunod na sagot", "Haba ng paglaktaw sa segundo"),
+    "fr": ("Réponse précédente", "Réponse suivante", "Durée du saut en secondes"),
+    "gu": ("પાછલો જવાબ", "આગળનો જવાબ", "સ્કિપની લંબાઈ (સેકન્ડ)"),
+    "he": ("התשובה הקודמת", "התשובה הבאה", "אורך הדילוג בשניות"),
+    "hi": ("पिछला जवाब", "अगला जवाब", "स्किप की अवधि (सेकंड)"),
+    "hr": ("Prethodni odgovor", "Sljedeći odgovor", "Duljina preskoka u sekundama"),
+    "hu": ("Előző válasz", "Következő válasz", "Ugrás hossza másodpercben"),
+    "id": ("Balasan sebelumnya", "Balasan berikutnya", "Panjang lompatan dalam detik"),
+    "it": ("Risposta precedente", "Risposta successiva", "Durata del salto in secondi"),
+    "ja": ("前の回答", "次の回答", "スキップする秒数"),
+    "kn": ("ಹಿಂದಿನ ಉತ್ತರ", "ಮುಂದಿನ ಉತ್ತರ", "ಸ್ಕಿಪ್ ಅವಧಿ (ಸೆಕೆಂಡ್)"),
+    "ko": ("이전 답변", "다음 답변", "건너뛰기 간격(초)"),
+    "lt": ("Ankstesnis atsakymas", "Kitas atsakymas", "Peršokimo trukmė sekundėmis"),
+    "lv": ("Iepriekšējā atbilde", "Nākamā atbilde", "Pārlēciena garums sekundēs"),
+    "ml": ("മുൻ മറുപടി", "അടുത്ത മറുപടി", "സ്കിപ്പ് ദൈർഘ്യം (സെക്കൻഡ്)"),
+    "mr": ("मागील उत्तर", "पुढील उत्तर", "स्किप कालावधी (सेकंद)"),
+    "ms": ("Balasan sebelumnya", "Balasan seterusnya", "Tempoh langkau dalam saat"),
+    "nl": ("Vorig antwoord", "Volgend antwoord", "Spronglengte in seconden"),
+    "no": ("Forrige svar", "Neste svar", "Hopplengde i sekunder"),
+    "pl": ("Poprzednia odpowiedź", "Następna odpowiedź", "Długość przeskoku w sekundach"),
+    "pt_BR": ("Resposta anterior", "Próxima resposta", "Duração do salto em segundos"),
+    "pt_PT": ("Resposta anterior", "Resposta seguinte", "Duração do salto em segundos"),
+    "ro": ("Răspunsul anterior", "Răspunsul următor", "Durata saltului în secunde"),
+    "ru": ("Предыдущий ответ", "Следующий ответ", "Шаг перемотки в секундах"),
+    "sk": ("Predchádzajúca odpoveď", "Ďalšia odpoveď", "Dĺžka preskočenia v sekundách"),
+    "sl": ("Prejšnji odgovor", "Naslednji odgovor", "Dolžina preskoka v sekundah"),
+    "sr": ("Претходни одговор", "Следећи одговор", "Дужина прескока у секундама"),
+    "sv": ("Föregående svar", "Nästa svar", "Hopplängd i sekunder"),
+    "sw": ("Jibu lililotangulia", "Jibu linalofuata", "Urefu wa kuruka kwa sekunde"),
+    "ta": ("முந்தைய பதில்", "அடுத்த பதில்", "ஸ்கிப் நீளம் (வினாடிகள்)"),
+    "te": ("మునుపటి సమాధానం", "తర్వాతి సమాధానం", "స్కిప్ నిడివి (సెకన్లు)"),
+    "th": ("คำตอบก่อนหน้า", "คำตอบถัดไป", "ระยะการข้ามเป็นวินาที"),
+    "tr": ("Önceki yanıt", "Sonraki yanıt", "Atlama süresi (saniye)"),
+    "uk": ("Попередня відповідь", "Наступна відповідь", "Крок перемотування в секундах"),
+    "vi": ("Câu trả lời trước", "Câu trả lời tiếp theo", "Độ dài tua tính bằng giây"),
+    "zh_CN": ("上一条回复", "下一条回复", "跳转秒数"),
+    "zh_TW": ("上一則回覆", "下一則回覆", "跳轉秒數"),
+}
+
+assert set(_REPLIES) == set(PLAYER), sorted(set(_REPLIES) ^ set(PLAYER))
+for _lang, _strings in PLAYER.items():
+    _strings["pPrevReply"], _strings["pNextReply"], _strings["pSkipLength"] = _REPLIES[_lang]

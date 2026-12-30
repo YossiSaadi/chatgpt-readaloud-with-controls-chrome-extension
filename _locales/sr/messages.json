@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "Остатак аудио снимка није учитан.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "Претходни одговор",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "Следећи одговор",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "Дужина прескока у секундама",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "Остальная часть аудио не загрузилась.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "Предыдущий ответ",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "Следующий ответ",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "Шаг перемотки в секундах",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

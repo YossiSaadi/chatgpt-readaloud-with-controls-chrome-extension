@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "Loppuosa äänestä ei latautunut.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "Edellinen vastaus",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "Seuraava vastaus",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "Hypyn pituus sekunteina",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

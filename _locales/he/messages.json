@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "שאר האודיו לא נטען.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "התשובה הקודמת",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "התשובה הבאה",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "אורך הדילוג בשניות",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

@@ -18,7 +18,8 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 ### ⏯️ **Comprehensive Playback Controls**
 
 - **Play/Pause**: Large, prominent button with visual state changes
-- **Skip Controls**: -10/+10 second buttons for precise navigation
+- **Skip Controls**: skip back and forward by 5, 10, 15 or 30 seconds
+- **Previous / Next Reply**: jump to the reply before or after the one being read
 - **Follow along**: the sentence being read is highlighted and the page scrolls to keep it in view — now even while the clip is still downloading (scroll yourself to pause following; a "Back to reading" chip jumps back). Alt+click (Option+click on Mac) a sentence to play from there, or step by sentence with ⏮/⏭ and Shift+←/→. Off for replies with code, tables, math, or mostly numbers and links; a toggle turns it off
 - **Speed Control**: 0.25x–3x, opened by hover, click, tap or keyboard; remembered for the next clip
 - **Progress Bar**: Click-to-seek with real-time position updates
@@ -91,7 +92,8 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 #### **Main Controls**
 
 - **Play/Pause Button**: Round button with a progress ring while it plays
-- **Skip Backward / Forward (10)**: About 10 seconds, landing at the start of a phrase
+- **Skip Backward / Forward**: About 10 seconds, landing at the start of a phrase. Choose 5, 10, 15 or 30 seconds under the speeds in the speed menu; the shortcuts, arrow keys and media skip keys follow it
+- **Previous / Next Reply**: Starts the reply before or after the one being read, by pressing ChatGPT's own Read aloud on it. Dimmed when there is none on that side of the page
 - **Seek by text (Follow along)**: Alt+click (Option+click on Mac) a sentence in the reply being read to play from there; hold Alt/Option to preview which sentence a click would play; the sentence being read is highlighted and the page scrolls to keep it in view (scroll yourself to pause following — a "Back to reading" chip brings you back). The Follow along toggle (on by default) turns it off. Available once the clip has loaded, and not for replies with code, tables, math, or mostly numbers and links
 - **Mini player**: Left alone for 1.5 seconds the player folds to play, time, Autoplay and close; hover it (or Tab into it) to unfold
 
@@ -125,6 +127,8 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 - **Work from any app**: open `chrome://extensions/shortcuts` (Edge: `edge://extensions/shortcuts`) and set a shortcut's scope to **Global**. A Global shortcut is taken from every other app, so pick a combination you don't use elsewhere. Global shortcuts aren't available on ChromeOS
 - **Change keys** on the same page. If a default key is already used by another extension, Chrome leaves it unassigned — pick your own there
 - **See your keys in the player**: each button's tooltip shows the key assigned to it, and **Shortcuts** in the player lists them all (an unassigned one says "Not set"), with a **Change shortcuts** button that opens that settings page
+- **Previous / Next reply**: shortcuts without a default key (Chrome allows an extension only four). Set your own at `chrome://extensions/shortcuts`
+- **Skip length**: Rewind and Forward move by the length you chose (10 seconds unless you change it). The browser's own shortcuts page always says 10
 - **Arrow keys**: while focus is inside the player, <kbd>←</kbd> and <kbd>→</kbd> skip 10 seconds back and forward. On the progress slider the arrows keep their own steps
 - **Media keys**: ⏯ plays/pauses; ⏮/⏭ step to the previous/next sentence when Follow along is available for the reply, otherwise skip ±10 seconds (Shift+←/→ on the progress slider do the same) — on keyboards, headsets, macOS Now Playing and the Windows media overlay
 - After updating, reload any ChatGPT tab that was already open. Until you do, shortcuts don't reach that tab, and the player says "Reload this page to use shortcuts"
@@ -145,7 +149,7 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 #### **Controls While Loading**
 
 - Playback starts as soon as the first audio arrives; play/pause, skip and speed work right away
-- The total time reads "Calculating…" until the whole clip has arrived, and you can seek within what has loaded so far
+- The total time shows –:–– until the whole clip has arrived, and you can seek within what has loaded so far
 - Download becomes available when the clip is complete
 
 #### **State Reset**
@@ -200,7 +204,7 @@ in its `playback` job, beside the main checks.
   that never recovers; a 429; Try again after a failure (it presses the page's own Read
   aloud once, and one new request follows); an empty 200; replay from memory; Close while
   downloading; a newer read-aloud replacing an older one; the play button after the browser
-  blocked autoplay; the ±10 s buttons; and a hidden tab that keeps downloading, playing and
+  blocked autoplay; the ±10 s buttons; Previous / Next reply, also while loading, and a 30 s skip; and a hidden tab that keeps downloading, playing and
   taking the play/pause and rewind shortcuts; resuming after a drop (a little before where
   it stopped, one new request, nothing played from the beginning), a new clip shorter than
   that point, and a second failure; Copy details; saved settings before the first sound; a
@@ -402,7 +406,16 @@ That line holds only fixed words and numbers — the stage, the HTTP status, the
 
 ## 📝 **Changelog**
 
-### v1.10.0 (Latest)
+### v1.11.0 (Latest)
+
+- **Skip length**: choose 5, 10, 15 or 30 seconds in the speed menu. The buttons, shortcuts, arrow keys and media skip keys all use it, and it is remembered. It stays at 10 seconds unless you change it.
+- **Previous / Next reply**: two new buttons start the reply before or after the one being read. They press ChatGPT's own Read aloud button; the extension still sends nothing itself. They work while a reply is still loading, too, and scroll to a reply that ChatGPT has taken off the page.
+- Optional shortcuts for Previous / Next reply, with no key set to begin with. Every existing shortcut and media key works as before.
+- Autoplay no longer stops before a long reply. ChatGPT now keeps only what is near the screen in the page, so the player scrolls to the next reply to find its Read aloud button. This needs the ChatGPT tab to be visible.
+- The total time shows –:–– instead of "Calculating…" while it is not known, so the buttons stay in place as each clip loads.
+- The player moves to its two-line layout a little earlier in narrow windows, to make room for the new buttons.
+
+### v1.10.0
 
 - A download that breaks partway no longer cuts the sound off: what already arrived plays to its end, then the player says the rest didn't load.
 - The player says "Buffering…" when playback runs out of audio, says so when the audio has stopped arriving, and says "Still waiting for ChatGPT…" when a request has had no answer for a while. A request with no answer for a minute no longer holds up Autoplay.

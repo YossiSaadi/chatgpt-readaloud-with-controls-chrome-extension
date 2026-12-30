@@ -1,6 +1,6 @@
 # Privacy Policy for ChatGPT Read Aloud with Controls
 
-Last updated: 2026-12-27 (v1.10.0)
+Last updated: 2026-12-28 (v1.11.0)
 
 ## Overview
 
@@ -20,7 +20,7 @@ This extension:
 - Stores five small pieces of non-personal data in chatgpt.com's site storage (`localStorage`) in your browser, none of which ever leaves your browser:
   - the audio player's on-screen position (numeric values only), so the player stays where you placed it (`chatgpt-read-aloud-controls:geometry`)
   - a count of how many clips you've played and whether you've answered the "rate this extension" prompt, so the prompt appears once and never again after you rate or dismiss it (`chatgpt-read-aloud-controls:rating`)
-  - your chosen playback speed, volume, mute, Autoplay and Follow along settings, so the next clip plays the way you left it (`chatgpt-read-aloud-controls:prefs`)
+  - your chosen playback speed, volume, mute, skip length, Autoplay and Follow along settings, so the next clip plays the way you left it (`chatgpt-read-aloud-controls:prefs`)
   - whether the one-time Follow along tip has been shown, so it appears only once (`chatgpt-read-aloud-controls:coach`)
   - only while Autoplay is on: the wording of ChatGPT's own Read aloud button (and its menu item) as you last clicked it — interface text such as "Read aloud", never your conversation — so Autoplay can find that button on a brand-new reply, in whatever language ChatGPT is in. It is removed when you turn Autoplay off (`chatgpt-read-aloud-controls:readaloud`)
 

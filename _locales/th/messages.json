@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "เสียงส่วนที่เหลือโหลดไม่สำเร็จ",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "คำตอบก่อนหน้า",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "คำตอบถัดไป",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "ระยะการข้ามเป็นวินาที",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

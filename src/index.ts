@@ -253,6 +253,7 @@ const AUTOSCROLL_SELECTION_HOLD_MS = 2000;
 const RETURN_HOP_MS = 400; // wait per hop; ChatGPT took ~200 ms to put a reply back (2026-12-23)
 const RETURN_HOP_VIEWS = 0.8; // hop size, in screens
 const RETURN_MAX_HOPS = 13; // the place itself, then up to 6 hops either side
+const REPLY_SEARCH_MS = 8000; // Previous / Next: how long to look for a reply that is off the page
 const RETURN_SETTLE_MS = 3000; // reply on the page: how long to keep aiming at its sentence
 const RETURN_STEADY_MS = 400; // done once the sentence has stayed in place this long
 const REPLY_GONE_MS = 1000; // gone this long = removed, not a quick re-render
@@ -274,9 +275,9 @@ function phraseStartsFrom(pauses: number[][]): number[] {
 
 // The phrase start nearest to target (within the window and allowed by ok),
 // or the target itself when there is none
-function snapToPhrase(starts: number[], target: number, ok: (t: number) => boolean): number {
+function snapToPhrase(starts: number[], target: number, ok: (t: number) => boolean, window = SNAP_WINDOW_S): number {
   let best = target;
-  let bestDistance = SNAP_WINDOW_S;
+  let bestDistance = window;
   for (const start of starts) {
     const distance = Math.abs(start - target);
     if (distance <= bestDistance && ok(start)) {
@@ -306,6 +307,7 @@ const PREVIEW_HIGHLIGHT = 'chatgpt-ra-preview';
 // ChatGPT remounts the node (RT-73).
 const MESSAGE_ID_ATTRS = ['data-chatgpt-selection-message-id', 'data-dil-message-id', 'data-message-id'] as const;
 const MESSAGE_ID_SELECTOR = MESSAGE_ID_ATTRS.map((attr) => `[${attr}]`).join(',');
+const USER_MESSAGE_SELECTOR = '[data-message-author-role="user"]';
 // How far up from a Read aloud button the message id is searched (must match
 // src/interceptor.ts)
 const MESSAGE_ID_SEARCH_DEPTH = 4;
@@ -1156,6 +1158,10 @@ type ClickSource = {
 
 const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3];
 
+// How far the skip buttons, shortcuts, ←/→ and media skip keys move, in seconds
+const SKIP_LENGTHS = [5, 10, 15, 30];
+const DEFAULT_SKIP = 10;
+
 // Remembered speed and volume (per browser, via localStorage)
 const PREFS_STORAGE_KEY = 'chatgpt-read-aloud-controls:prefs';
 interface PlayerPrefs {
@@ -1164,9 +1170,10 @@ interface PlayerPrefs {
   muted: boolean;
   continuous: boolean; // play the next reply when a clip ends
   followAlong: boolean; // highlight the sentence being read; Alt+click to seek
+  skip: number; // one of SKIP_LENGTHS
 }
 function loadPrefs(): PlayerPrefs {
-  const prefs: PlayerPrefs = { speed: 1, volume: 1, muted: false, continuous: false, followAlong: true };
+  const prefs: PlayerPrefs = { speed: 1, volume: 1, muted: false, continuous: false, followAlong: true, skip: DEFAULT_SKIP };
   try {
     const saved = JSON.parse(localStorage.getItem(PREFS_STORAGE_KEY) || '{}') as Partial<PlayerPrefs>;
     if (SPEEDS.includes(saved.speed as number)) prefs.speed = saved.speed as number;
@@ -1174,6 +1181,7 @@ function loadPrefs(): PlayerPrefs {
     if (typeof saved.muted === 'boolean') prefs.muted = saved.muted;
     if (typeof saved.continuous === 'boolean') prefs.continuous = saved.continuous;
     if (typeof saved.followAlong === 'boolean') prefs.followAlong = saved.followAlong;
+    if (SKIP_LENGTHS.includes(saved.skip as number)) prefs.skip = saved.skip as number;
   } catch {
     // unavailable or corrupt: defaults
   }
@@ -1288,6 +1296,25 @@ function esc(text: string): string {
   return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
+// The skip texts are translated for 10 seconds. For another length the number is
+// swapped, in the digits the translation uses. 5, 10, 15 and 30 take the same
+// form of "seconds" in every language here but these three.
+const SECONDS_FORMS: Record<string, { when: (n: number) => boolean; from: string; to: string }> = {
+  ar: { when: (n) => n > 10, from: 'ثوانٍ', to: 'ثانية' },
+  lt: { when: (n) => n < 10, from: 'sekundžių', to: 'sekundes' },
+  ro: { when: (n) => n >= 20, from: 'secunde', to: 'de secunde' },
+};
+function forSkipLength(text: string, seconds = loadPrefs().skip): string {
+  if (seconds === DEFAULT_SKIP) return text;
+  const form = SECONDS_FORMS[t('langTag', 'en')];
+  const noun = form?.when(seconds) ? text.replace(form.from, form.to) : text;
+  return noun
+    .replace('10', String(seconds))
+    .replace('۱۰', String(seconds).replace(/\d/g, (digit) => '۰۱۲۳۴۵۶۷۸۹'[Number(digit)]));
+}
+
+const NO_TIME = '–:––'; // the total time while it is not known
+
 const TIP_INTERVAL_MS = 6000;
 const TIP_FADE_MS = 250;
 
@@ -1296,13 +1323,18 @@ const TIP_FADE_MS = 250;
 // unassigned key is never advertised wrongly.
 // `control` is the player control each command acts like: its tooltip and
 // accessible description carry the key (RT-106).
-const SHORTCUT_TIPS = [
-  { command: 'rewind', key: 'cmdRewind', fallback: 'Rewind 10 seconds', control: '.skip-backward' },
+const SHORTCUT_TIPS: { command: string; key: string; fallback: string; control: string; seek?: boolean; skip?: boolean }[] = [
+  { command: 'rewind', key: 'cmdRewind', fallback: 'Rewind 10 seconds', control: '.skip-backward', skip: true },
   { command: 'play-pause', key: 'cmdPlayPause', fallback: 'Play / pause', control: '.play-pause-button' },
-  { command: 'forward', key: 'cmdForward', fallback: 'Forward 10 seconds', control: '.skip-forward' },
+  { command: 'forward', key: 'cmdForward', fallback: 'Forward 10 seconds', control: '.skip-forward', skip: true },
   // Only when there is a sentence to return to, like the sentence-click tip
   { command: 'back-to-reading', key: 'pBackToReading', fallback: 'Back to reading', seek: true, control: '.back-to-reading' },
+  // No default key: Chrome allows four, and all four are taken
+  { command: 'previous-reply', key: 'pPrevReply', fallback: 'Previous reply', control: '.reply-previous' },
+  { command: 'next-reply', key: 'pNextReply', fallback: 'Next reply', control: '.reply-next' },
 ];
+const shortcutName = (tip: (typeof SHORTCUT_TIPS)[number]): string =>
+  tip.skip ? forSkipLength(t(tip.key, tip.fallback)) : t(tip.key, tip.fallback);
 const MEDIA_KEYS = ['⏮\uFE0E', '⏯\uFE0E', '⏭\uFE0E'];
 const ARROW_KEYS = ['←', '→'];
 const MAC_KEY_NAMES: Record<string, string> = { '⌃': 'Ctrl', '⇧': 'Shift', '⌥': 'Option', '⌘': 'Cmd' };
@@ -1342,7 +1374,7 @@ function loadingTips(shortcuts: Record<string, string>, lost = false): LoadingTi
     ? [{ keys: [], label: t('pReloadForShortcuts', 'Reload this page to use shortcuts') }]
     : SHORTCUT_TIPS.filter((tip) => shortcuts[tip.command]).map((tip) => ({
         keys: shortcutKeys(shortcuts[tip.command]),
-        label: t(tip.key, tip.fallback),
+        label: shortcutName(tip),
         seek: tip.seek,
       }));
   tips.push({ keys: MEDIA_KEYS, label: t('pMediaKeys', 'Media keys work too') });
@@ -1376,6 +1408,23 @@ class ChatGPTReadAloudController {
   private pauseWhenBound = false;
   // The clip was started by continuous listening, not by the user
   private autoAdvancing = false;
+  private replyEnd: -1 | 1 | null = null; // a search found no reply on this side of the current one
+  private replySearch: {
+    direction: -1 | 1;
+    scroller: Element;
+    origin: number; // where the page was, to go back to
+    place: number; // where the reply being read was last seen
+    past: boolean; // gone beyond the reply being read
+    without: Set<string>; // replies seen to have no Read aloud button
+    done: ((button: HTMLElement | null) => void) | null; // Autoplay's search: what was found
+    hops: number;
+    stuck: number; // looks in a row that could not scroll further
+    nextAt: number;
+    deadline: number;
+    timer: number;
+  } | null = null;
+  private jumpedUntil = 0; // scroll events until then are our own jump to a reply
+  private replyPressedAt = 0; // Previous / Next pressed, and no request seen since
   private focusToken = 0;
   // Where keyboard focus sat before the player pulled it in, so closing or a
   // clip ending can hand it back (RT-82)
@@ -1701,6 +1750,8 @@ class ChatGPTReadAloudController {
         // older clip in another tab
         if (this.pendingRequestId) {
           if (message?.command === 'play-pause') this.pauseWhenBound = !this.pauseWhenBound;
+          else if (message?.command === 'previous-reply') this.goToReply(-1);
+          else if (message?.command === 'next-reply') this.goToReply(1);
           reply(true);
         }
         return;
@@ -1719,6 +1770,12 @@ class ChatGPTReadAloudController {
           // Same as clicking the chip, whether or not it is on screen
           this.resumeReading();
           break;
+        case 'previous-reply':
+          this.goToReply(-1);
+          break;
+        case 'next-reply':
+          this.goToReply(1);
+          break;
         default:
           return;
       }
@@ -1730,7 +1787,7 @@ class ChatGPTReadAloudController {
   // Playing, the Windows media overlay). Operating systems only pass
   // play/pause and previous/next track to the browser — there is no "rewind"
   // key. Previous/next step by sentence when a seek map exists, otherwise skip
-  // 10 seconds; the seek (scrub) actions always skip 10 seconds. Play/pause is
+  // (by the chosen length); the seek (scrub) actions always skip. Play/pause is
   // left to the browser, and the player UI follows via its state polling.
   private bindMediaSession(): void {
     if (!('mediaSession' in navigator)) return;
@@ -1804,6 +1861,8 @@ class ChatGPTReadAloudController {
           // not: Try again must not press anything more
           this.cancelRetry();
           this.retryGaveUp = false;
+          this.replyPressedAt = 0;
+          this.replyEnd = null;
           this.missedAutoStarts = 0; // the label found a button that works (RT-114)
           if (!this.autoAdvancing) this.startedAfterFailure = false; // the user's own click
           // The interceptor starts this one at the place: keep the place, now
@@ -2118,11 +2177,11 @@ class ChatGPTReadAloudController {
     const assigned = this.shortcuts;
     if (assigned) {
       for (const tip of SHORTCUT_TIPS) {
-        rows.push(row(t(tip.key, tip.fallback), assigned[tip.command] ? shortcutKeys(assigned[tip.command]) : null));
+        rows.push(row(shortcutName(tip), assigned[tip.command] ? shortcutKeys(assigned[tip.command]) : null));
       }
     }
     rows.push(row(t('pMediaKeys', 'Media keys work too'), MEDIA_KEYS));
-    rows.push(row(t('pArrowKeys', 'Skip 10 seconds while the player is focused'), ARROW_KEYS));
+    rows.push(row(forSkipLength(t('pArrowKeys', 'Skip 10 seconds while the player is focused')), ARROW_KEYS));
     if (loadPrefs().followAlong) {
       rows.push(row(t('pSeekTip', '+ click a sentence to play from there'), [isMacPlatform() ? 'Option' : 'Alt'], true));
     }
@@ -2287,6 +2346,39 @@ class ChatGPTReadAloudController {
     this.playerUI?.querySelector('.continuous-button')?.setAttribute('aria-pressed', String(prefs.continuous));
     this.playerUI?.querySelector('.follow-button')?.setAttribute('aria-pressed', String(prefs.followAlong));
     this.refreshFollowButton();
+    this.syncSkipLength(prefs.skip);
+  }
+
+  // Everything that names the skip length: the number on the two buttons, their
+  // labels and tooltips, the choice in the speed menu, the tips and the list
+  private syncSkipLength(seconds: number): void {
+    const ui = this.playerUI;
+    if (!ui || ui.dataset.skip === String(seconds)) return;
+    ui.dataset.skip = String(seconds);
+    for (const tip of SHORTCUT_TIPS) {
+      if (!tip.skip) continue;
+      const button = ui.querySelector(tip.control);
+      const label = shortcutName(tip);
+      button?.setAttribute('aria-label', label);
+      button?.setAttribute('title', label);
+      const number = button?.querySelector('text');
+      if (number) number.textContent = String(seconds);
+    }
+    for (const option of ui.querySelectorAll<HTMLElement>('.skip-option')) {
+      const chosen = option.dataset.skip === String(seconds);
+      option.setAttribute('aria-checked', String(chosen));
+      option.tabIndex = chosen ? 0 : -1;
+    }
+    this.showShortcuts();
+    if (this.tips && this.tipIndex > 0) {
+      this.tipIndex--; // the tip on show may name the old length: write it again
+      this.renderTip();
+    }
+  }
+
+  private setSkipLength(seconds: number): void {
+    this.rememberPrefs({ skip: seconds });
+    this.syncSkipLength(seconds);
   }
 
   // Which Follow-along state the button should show now (RT-84). aria-pressed
@@ -2447,6 +2539,23 @@ class ChatGPTReadAloudController {
     );
   }
 
+  // Autoplay, at a clip's end: when the next reply is not in the page, or its
+  // buttons are not drawn, look for it as Next reply does. Returns whether a
+  // search was started; done hears whether it started a reply. Not while the
+  // page is hidden (ChatGPT draws nothing then) or ChatGPT is writing (the new
+  // reply has its own way in, the queue).
+  private searchNextReply(audio: HTMLAudioElement, done: (started: boolean) => void): boolean {
+    if (!loadPrefs().continuous || document.hidden || this.chatGptGenerating()) return false;
+    const beside = this.lookBeside(1);
+    if (!beside || (beside.button && !beside.buttonless) || !this.mayHaveReply(1)) return false;
+    return this.startReplySearch(1, (button) => {
+      if (this.audioPlayer !== audio || !audio.ended) return; // played again meanwhile
+      const go = button !== null && loadPrefs().continuous;
+      if (go) this.advanceTo(button);
+      done(go);
+    });
+  }
+
   // Clicks the next reply after the one that started this clip (same label, next
   // in document order): the ended chain's "keep reading". Returns whether one
   // was clicked.
@@ -2455,19 +2564,28 @@ class ChatGPTReadAloudController {
     // Only in the conversation it started in: after a chat switch the audio
     // keeps playing, but Autoplay must not start replies of another chat
     if (!source || source.page !== location.pathname) return false;
+    // ChatGPT may have re-rendered the button: go by the reply's message, and
+    // only without one by position, which shifts when ChatGPT takes older
+    // replies off the page (RT-125)
+    const beside = source.messageId ? this.lookBeside(1) : null;
     const same = this.buttonsLabelled(source.label);
-    // ChatGPT may have re-rendered the button: find the reply again by its id,
-    // and only then fall back to its position, which shifts when ChatGPT takes
-    // older replies off the page (RT-125)
     const from = source.button.isConnected
       ? source.button
       : same.find((button) => source.messageId && messageIdOf(replyForButton(button))?.value === source.messageId.value);
-    const next = from
-      ? same.find((button) => from.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING)
-      : source.index >= 0
-        ? same[source.index + 1]
-        : undefined;
+    const next = beside?.from
+      ? beside.button
+      : from
+        ? same.find((button) => from.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING)
+        : source.index >= 0 && !source.messageId
+          ? same[source.index + 1]
+          : undefined;
     if (!next) return false;
+    this.advanceTo(next);
+    return true;
+  }
+
+  // Autoplay's click on the next reply
+  private advanceTo(next: HTMLElement): void {
     // The reply this chain advances to must not also be auto-started by the
     // new-reply watch. If it is the reply we had queued, the chain reached it in
     // page order (owner 2026-12-07), so drop the queue to avoid a second read.
@@ -2476,8 +2594,219 @@ class ChatGPTReadAloudController {
       this.seenReplies.add(nextId.value);
       if (this.queuedReplyId === nextId.value) this.queuedReplyId = null;
     }
-    this.startReadAloudOn(next, source.menuItemLabel); // scrolls it into view: the reply being read should be visible
+    this.startReadAloudOn(next, this.currentSource?.menuItemLabel); // scrolls it into view: the reply being read should be visible
+  }
+
+  // What the page shows of the reply before or after the one being read.
+  // ChatGPT keeps only the turns near the view in the page, and draws the
+  // buttons under a reply only when that spot is near the view (seen
+  // 2026-12-28), so the neighbour's Read aloud is often not there to press.
+  // button: the nearest Read aloud on that side. buttonless: a reply nearer
+  // than that whose buttons are not drawn; the button is then not the
+  // neighbour's. from: the reply being read, if it is in the page; its own
+  // button carries another label while it is read, so it is found by message.
+  // A reply whose end is in view and still has no button simply has none.
+  // search: a search under way. It keeps its own list of those (without), as
+  // ChatGPT takes a moment to draw them; and once it has gone beyond the reply
+  // being read (past), whatever is in the page counts as on that side.
+  private lookBeside(
+    direction: -1 | 1,
+    search: { past: boolean; without: Set<string> } | null = null,
+  ): { from: Element | null; button: HTMLElement | null; buttonless: Element | null } | null {
+    const source = this.currentSource;
+    if (!source || source.ambiguous || source.page !== location.pathname) return null;
+    const id = source.messageId?.value;
+    const from = (source.messageId && findReplyById(source.messageId)) ?? (source.button.isConnected ? source.button : null);
+    const nothing = { from, button: null, buttonless: null };
+    if (!from && !search?.past) return nothing;
+    const side = direction < 0 ? Node.DOCUMENT_POSITION_PRECEDING : Node.DOCUMENT_POSITION_FOLLOWING;
+    const beyond = (element: Element): boolean =>
+      (!from || !!(from.compareDocumentPosition(element) & side)) && !from?.contains(element);
+    const nearest = <T>(list: T[]): T | null => (direction < 0 ? list[list.length - 1] : list[0]) ?? null;
+    const buttons = this.buttonsLabelled(source.label).filter(
+      (button) => beyond(button) && (!id || messageIdOf(replyForButton(button))?.value !== id),
+    );
+    const button = nearest(buttons);
+    const drawn = new Set(buttons.map((b) => messageIdOf(replyForButton(b))?.value));
+    const buttonless = nearest(
+      [...document.querySelectorAll(MESSAGE_ID_SELECTOR)].filter((holder) => {
+        const value = messageIdOf(holder)?.value;
+        if (!value || value === id || drawn.has(value) || !beyond(holder) || inHiddenPart(holder)) return false;
+        if (search ? search.without.has(value) : !this.endOutOfView(holder)) return false;
+        return !holder.closest(USER_MESSAGE_SELECTOR) && !holder.querySelector(USER_MESSAGE_SELECTOR);
+      }),
+    );
+    const nearer = buttonless && (!button || !!(buttonless.compareDocumentPosition(button) & side));
+    return { from, button, buttonless: nearer ? buttonless : null };
+  }
+
+  private endOutOfView(element: Element): boolean {
+    const scroller = this.scrollContainerFor(element);
+    if (!scroller) return false;
+    const end = element.getBoundingClientRect().bottom;
+    const view = scroller.getBoundingClientRect();
+    return end > view.bottom || end < view.top;
+  }
+
+  // Previous / Next reply, pressed by the user: press that reply's own Read
+  // aloud, as the user would. Not an Autoplay start, so it plays at once
+  // whatever other tabs do, and Autoplay goes on from there.
+  // A second press before ChatGPT has asked for the first one's audio (a double
+  // click, or a menu still opening) is ignored: it would press the same reply.
+  private goToReply(direction: -1 | 1): void {
+    if (Date.now() - this.replyPressedAt < 1000) return;
+    if (this.replySearch?.direction === direction) return; // on its way
+    this.endReplySearch();
+    const beside = this.lookBeside(direction);
+    if (!beside) return this.updateReplyButtons();
+    if (beside.button && !beside.buttonless) return this.pressReply(beside.button);
+    this.startReplySearch(direction);
+  }
+
+  // Scroll to a reply's button before pressing it. Smoothly only when it is
+  // near: a long glide would still be moving when the clip starts, and then
+  // reads as the user scrolling, which puts Follow along on hold.
+  private bringIntoView(button: HTMLElement): void {
+    const { top, bottom } = button.getBoundingClientRect();
+    const near = top > -window.innerHeight / 4 && bottom < window.innerHeight * 1.25;
+    if (!near) this.jumpedUntil = Date.now() + 150; // its scroll event comes a frame later
+    button.scrollIntoView?.({ block: 'nearest', behavior: near && !this.reducedMotion() ? 'smooth' : 'instant' });
+  }
+
+  private pressReply(button: HTMLElement): void {
+    const menuItemLabel = this.currentSource?.menuItemLabel;
+    this.endReplySearch();
+    this.cancelRetry();
+    this.replyPressedAt = Date.now();
+    const id = messageIdOf(replyForButton(button))?.value;
+    if (id && this.queuedReplyId === id) this.queuedReplyId = null; // read now, not again later
+    this.bringIntoView(button);
+    button.click();
+    if (menuItemLabel) this.clickMenuItem(menuItemLabel);
+  }
+
+  // The neighbour's Read aloud is not in the page: scroll to where it belongs
+  // so ChatGPT draws it, then press it. The clip plays on meanwhile. The user
+  // scrolling ends the search, and one that finds nothing (the first or last
+  // reply) puts the page back where it was.
+  private startReplySearch(direction: -1 | 1, done: ((button: HTMLElement | null) => void) | null = null): boolean {
+    const from = this.lookBeside(direction)?.from;
+    const scroller = (from && this.scrollContainerFor(from)) ?? this.readingPlace?.scroller;
+    // A hidden page draws nothing, however far it is scrolled
+    if (!scroller?.isConnected || document.hidden) {
+      this.updateReplyButtons();
+      return false;
+    }
+    this.returning = null;
+    this.replySearch = {
+      direction,
+      scroller,
+      origin: scroller.scrollTop,
+      place: this.readingPlace?.scroller === scroller ? this.readingPlace.top : scroller.scrollTop,
+      past: false,
+      without: new Set(),
+      done,
+      hops: 0,
+      stuck: 0,
+      nextAt: 0,
+      deadline: Date.now() + REPLY_SEARCH_MS,
+      timer: window.setInterval(() => this.stepReplySearch(), 100),
+    };
+    this.stepReplySearch();
     return true;
+  }
+
+  // The search is over: button, or null when it found none or was given up
+  private finishReplySearch(button: HTMLElement | null): void {
+    const done = this.replySearch?.done;
+    this.endReplySearch();
+    if (done) done(button);
+    else if (button) this.pressReply(button);
+    this.updateReplyButtons();
+  }
+
+  // Drop it silently: another clip, Close, or another press took over
+  private endReplySearch(): void {
+    if (this.replySearch) clearInterval(this.replySearch.timer);
+    this.replySearch = null;
+  }
+
+  private stepReplySearch(): void {
+    const search = this.replySearch;
+    if (!search) return;
+    const { direction, scroller } = search;
+    const beside = this.lookBeside(direction, search);
+    if (!beside || !scroller.isConnected || document.hidden) return this.finishReplySearch(null);
+    if (beside.button && !beside.buttonless) return this.finishReplySearch(beside.button);
+    const now = Date.now();
+    if (now < search.nextAt) return;
+    if (now > search.deadline || search.stuck >= 3) {
+      this.jumpTo(scroller, search.origin);
+      this.replyEnd = direction; // nothing there: dim it for this clip
+      return this.finishReplySearch(null);
+    }
+    search.nextAt = now + RETURN_HOP_MS;
+    const view = scroller.getBoundingClientRect();
+    const height = scroller.clientHeight;
+    let target: number;
+    if (beside.buttonless) {
+      // Its buttons are under it. Going there can take the reply being read
+      // off the page.
+      search.past = true;
+      target = scroller.scrollTop + beside.buttonless.getBoundingClientRect().bottom - (view.top + height * 0.6);
+    } else if (beside.from && !search.past) {
+      const rect = beside.from.getBoundingClientRect();
+      const edge = direction > 0 ? rect.bottom - height * 0.4 : rect.top - height * 0.6;
+      target = scroller.scrollTop + edge - view.top;
+    } else if (search.past) {
+      target = scroller.scrollTop + direction * height * RETURN_HOP_VIEWS;
+    } else {
+      // The reply being read is off the page too: look for it around the place
+      // it was last seen, as Back to reading does
+      const step = Math.ceil(search.hops / 2) * (search.hops % 2 ? -1 : 1);
+      search.hops++;
+      target = search.place + step * height * RETURN_HOP_VIEWS;
+      return this.jumpTo(scroller, target);
+    }
+    const before = scroller.scrollTop;
+    this.jumpTo(scroller, target);
+    if (Math.abs(scroller.scrollTop - before) >= 8) {
+      search.stuck = 0;
+      return;
+    }
+    // In place, and still not drawn: go on past the reply, a screen at a time
+    // (a long question can lie between), until the page ends
+    if (!beside.buttonless && !search.past) {
+      search.past = true;
+      return;
+    }
+    search.stuck++;
+    if (!beside.buttonless || search.stuck < 2) return;
+    // Its end has been in view long enough: it has no Read aloud. Pass it.
+    search.without.add(messageIdOf(beside.buttonless)!.value);
+    search.stuck = 0;
+  }
+
+  // Dim Previous / Next when there is no reply on that side: its edge is in
+  // view with nothing beyond it, or a search found none. They stay focusable,
+  // and a press looks again, so a stale state never blocks one.
+  private updateReplyButtons(): void {
+    for (const [selector, direction] of [['.reply-previous', -1], ['.reply-next', 1]] as const) {
+      this.playerUI?.querySelector(selector)?.setAttribute('aria-disabled', String(!this.mayHaveReply(direction)));
+    }
+  }
+
+  private mayHaveReply(direction: -1 | 1): boolean {
+    const beside = this.lookBeside(direction);
+    if (!beside) return false;
+    if (beside.button || beside.buttonless) return true;
+    if (this.replyEnd === direction) return false;
+    const scroller = beside.from ? this.scrollContainerFor(beside.from) : this.readingPlace?.scroller;
+    if (!scroller?.isConnected) return false;
+    if (!beside.from) return true;
+    const rect = beside.from.getBoundingClientRect();
+    const view = scroller.getBoundingClientRect();
+    return direction > 0 ? rect.bottom > view.bottom : rect.top < view.top;
   }
 
   // Click ChatGPT's own Read aloud for a reply — the same programmatic click
@@ -2491,10 +2820,7 @@ class ChatGPTReadAloudController {
   // handler's own timeout; the idle new-reply start arms armAdvanceTimeout().
   private startReadAloudOn(button: HTMLElement, menuItemLabel?: string, scroll = true): void {
     const priorEditable = this.activeEditable(); // usually the composer
-    if (scroll) {
-      const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-      button.scrollIntoView?.({ block: 'nearest', behavior: still ? 'auto' : 'smooth' });
-    }
+    if (scroll) this.bringIntoView(button);
     this.autoAdvancing = true;
     button.click();
     // Clicking the button (or opening its menu, or the menu item) can move focus
@@ -3778,6 +4104,7 @@ class ChatGPTReadAloudController {
     this.updateDownloadButton();
     if (!this.autoAdvancing) this.recordPlayForRating();
     this.bindMediaSession();
+    this.updateReplyButtons();
 
     // Enable our custom player (it should already be visible from the immediate show)
     if (this.playerUI?.classList.contains('disabled')) {
@@ -3921,16 +4248,20 @@ class ChatGPTReadAloudController {
             if (stillEnded()) this.advanceFailed(boundAudio);
           }, ADVANCE_TIMEOUT_MS);
         };
-        if (this.continueAfterEnding(true)) return watchAdvance();
         // Auto-hide player when done — unless a newer read-aloud has started
         // in the meantime (stopAudio would revoke the new clip's blob)
-        setTimeout(() => {
-          if (!stillEnded()) return;
-          // A reply that finished generating during this last second was
-          // queued behind the ended clip: read it instead of closing (RT-103)
-          if (loadPrefs().continuous && this.startQueuedReply()) watchAdvance();
-          else this.stopAudio(true, true);
-        }, 1000);
+        const closeSoon = (): void => {
+          setTimeout(() => {
+            if (!stillEnded()) return;
+            // A reply that finished generating during this last second was
+            // queued behind the ended clip: read it instead of closing (RT-103)
+            if (loadPrefs().continuous && this.startQueuedReply()) watchAdvance();
+            else this.stopAudio(true, true);
+          }, 1000);
+        };
+        if (this.searchNextReply(boundAudio, (started) => (started ? watchAdvance() : closeSoon()))) return;
+        if (this.continueAfterEnding(true)) return watchAdvance();
+        closeSoon();
       },
       { passive: true },
     );
@@ -4724,7 +5055,8 @@ class ChatGPTReadAloudController {
         // While returning to the sentence, ChatGPT restores messages and moves
         // the page; only a scrollbar drag here is the user (wheel, touch and
         // keys are caught above).
-        if (this.returning && !this.scrollPointerDown) return;
+        if ((this.returning || this.replySearch) && !this.scrollPointerDown) return;
+        if (Date.now() < this.jumpedUntil && !this.scrollPointerDown) return; // bringIntoView's own jump
         // Our own scroll animates toward a known target; ignore only the events
         // that land on that path. A position our animation doesn't explain (the
         // page jumped, or the user scrolled during our flight) is theirs, so
@@ -4783,6 +5115,7 @@ class ChatGPTReadAloudController {
   // and start the nudge suspension. The poll promotes it to an indefinite hold
   // if the sentence has gone off screen (owner 2026-12-07).
   private onUserScrollIntent(): void {
+    if (this.replySearch) this.finishReplySearch(null); // the user took over the page
     if (!loadPrefs().followAlong) return;
     this.returning = null; // the user took over: stop searching
     // No map, or a streaming map with nothing highlighted yet (acquiring): a
@@ -4963,7 +5296,7 @@ class ChatGPTReadAloudController {
   private updateAutoScroll(): void {
     const map = this.seekMap;
     const audio = this.audioPlayer;
-    if (this.returning) return; // stepReturn owns the page until it is done
+    if (this.returning || this.replySearch) return; // stepReturn or the reply search owns the page until it is done
     if (this.replyRemoved()) {
       // Still a place to go back to, so keep offering it. Give a quick re-render
       // a moment first, and don't start offering it while paused.
@@ -5292,6 +5625,9 @@ class ChatGPTReadAloudController {
     const downloadPending = esc(t('pDownloadPending', 'Download will be available once the audio finishes loading'));
     const rewind = esc(t('cmdRewind', 'Rewind 10 seconds'));
     const forward = esc(t('cmdForward', 'Forward 10 seconds'));
+    const previousReply = esc(t('pPrevReply', 'Previous reply'));
+    const nextReply = esc(t('pNextReply', 'Next reply'));
+    const skipLength = esc(t('pSkipLength', 'Skip length in seconds'));
     const progress = esc(t('pProgress', 'Audio progress'));
     const continuousLabel = esc(t('pContinuous', 'Read the next reply when one ends, and new replies as they arrive'));
     // The accessible name starts with the visible label (WCAG 2.5.3)
@@ -5342,8 +5678,10 @@ class ChatGPTReadAloudController {
               </span>
             </button>
             <div class="main-controls collapsible" role="group" aria-label="${esc(t('pControls', 'Playback controls'))}">
+              <button class="reply-button reply-previous" type="button" aria-disabled="true" aria-label="${previousReply}" title="${previousReply}"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6 6h2v12H6zM9.5 12 18 6v12z"/></svg></button>
               <button class="skip-button skip-backward" aria-label="${rewind}" title="${rewind}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5"/><path d="M4.5 4v4h4"/><text x="12.2" y="15.3" font-size="6.6" text-anchor="middle" fill="currentColor" stroke="none" font-weight="700">10</text></svg></button>
               <button class="skip-button skip-forward" aria-label="${forward}" title="${forward}"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.4-5.5"/><path d="M19.5 4v4h-4"/><text x="11.8" y="15.3" font-size="6.6" text-anchor="middle" fill="currentColor" stroke="none" font-weight="700">10</text></svg></button>
+              <button class="reply-button reply-next" type="button" aria-disabled="true" aria-label="${nextReply}" title="${nextReply}"><svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M16 6h2v12h-2zM6 6l8.5 6L6 18z"/></svg></button>
             </div>
             <section class="progress-container" role="group" aria-label="${progress}">
               <time class="current-time" aria-label="${esc(t('pCurrentTime', 'Current time'))}">0:00</time>
@@ -5354,7 +5692,7 @@ class ChatGPTReadAloudController {
                 <div class="progress-handle"></div>
               </div>
             </div>
-              <time class="total-time" aria-label="${esc(t('pDuration', 'Total duration'))}">${esc(t('pCalculating', 'Calculating…'))}</time>
+              <time class="total-time" aria-label="${esc(t('pDuration', 'Total duration'))}" title="${esc(t('pCalculating', 'Calculating…'))}">${NO_TIME}</time>
               <div id="chatgpt-ra-playback-status" class="sr-only" aria-live="polite"></div>
             </section>
             <div class="speed-selector collapsible" role="group" aria-label="${esc(t('pSpeed', 'Playback speed'))}">
@@ -5364,7 +5702,8 @@ class ChatGPTReadAloudController {
                     <path d="M7 10l5 5 5-5z"/>
                   </svg>
                 </button>
-                <ul class="speed-dropdown" role="listbox" aria-label="${esc(t('pSpeed', 'Playback speed'))}">
+                <div class="speed-dropdown">
+                <ul class="speed-list" role="listbox" aria-label="${esc(t('pSpeed', 'Playback speed'))}">
                   ${SPEEDS.map(
                     (speed) => `
                   <li class="speed-option${speed === 1 ? ' selected' : ''}" role="option" data-speed="${speed}" aria-selected="${speed === 1}" tabindex="-1">
@@ -5375,6 +5714,13 @@ class ChatGPTReadAloudController {
                   </li>`,
                   ).join('')}
                 </ul>
+                <div class="skip-length">
+                  <span class="skip-length-label" aria-hidden="true">${skipLength}</span>
+                  <div class="skip-options" role="radiogroup" aria-label="${skipLength}">${SKIP_LENGTHS.map(
+                    (seconds) => `<button class="skip-option" type="button" role="radio" aria-checked="false" tabindex="-1" data-skip="${seconds}">${seconds}</button>`,
+                  ).join('')}</div>
+                </div>
+                </div>
               </div>
             <button class="continuous-button" type="button" aria-pressed="false" aria-label="${autoplayName}" title="${continuousLabel}">
               <svg class="continuous-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M4 12h10M4 17h6"/><path d="m15.5 14 5 3-5 3z" fill="currentColor"/></svg>
@@ -5585,6 +5931,15 @@ class ChatGPTReadAloudController {
         opacity: 1;
         cursor: pointer;
         pointer-events: auto;
+      }
+
+      /* Stepping through the replies need not wait for each one to load */
+      #custom-chatgpt-audio-player.disabled .reply-button {
+        pointer-events: auto;
+      }
+      #custom-chatgpt-audio-player.disabled .reply-button:not([aria-disabled='true']) {
+        opacity: 1;
+        cursor: pointer;
       }
 
       /* Try again: beside a failure sentence, or beside "The audio stopped
@@ -5800,6 +6155,9 @@ class ChatGPTReadAloudController {
         #custom-chatgpt-audio-player .shortcuts-list li {
           min-height: 32px;
         }
+        #custom-chatgpt-audio-player .skip-option {
+          min-height: 36px;
+        }
       }
 
       /* Hoverable while loading so its "available soon" hint shows */
@@ -5939,7 +6297,7 @@ class ChatGPTReadAloudController {
         border-radius: 8px;
         box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
         backdrop-filter: blur(16px) saturate(160%);
-        min-width: 80px;
+        min-width: 164px; /* four skip lengths side by side */
         opacity: 0;
         visibility: hidden;
         transform: translateY(-10px);
@@ -5993,8 +6351,66 @@ class ChatGPTReadAloudController {
         border-radius: 8px 8px 0 0;
       }
 
-      #custom-chatgpt-audio-player .speed-option:last-child {
+      #custom-chatgpt-audio-player .speed-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+      }
+      /* Stays in view when a short window makes the speeds scroll */
+      #custom-chatgpt-audio-player .skip-length {
+        position: sticky;
+        bottom: 0;
+        padding: 8px;
+        border-top: 1px solid rgba(255, 255, 255, 0.2);
+        background: rgb(32, 33, 35);
         border-radius: 0 0 8px 8px;
+      }
+      #custom-chatgpt-audio-player .skip-length-label {
+        display: block;
+        margin-bottom: 6px;
+        font-size: 11px;
+        color: #c5c5d2;
+        white-space: normal;
+      }
+      #custom-chatgpt-audio-player .skip-options {
+        display: flex;
+        gap: 4px;
+      }
+      #custom-chatgpt-audio-player .skip-option {
+        flex: 1;
+        min-width: 32px;
+        min-height: 28px;
+        padding: 4px;
+        border-radius: 6px;
+        background: rgba(255, 255, 255, 0.08);
+        color: #fff;
+        font-size: 12px;
+        cursor: pointer;
+      }
+      #custom-chatgpt-audio-player .skip-option:hover {
+        background: rgba(255, 255, 255, 0.2);
+      }
+      #custom-chatgpt-audio-player .skip-option[aria-checked='true'] {
+        background: #10a37f;
+        font-weight: 600;
+      }
+      #custom-chatgpt-audio-player .reply-button {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 6px 4px;
+        border-radius: 8px;
+        color: #fff;
+        cursor: pointer;
+        transition: background-color 0.2s;
+      }
+      #custom-chatgpt-audio-player .reply-button:hover {
+        background: rgba(255, 255, 255, 0.2);
+      }
+      #custom-chatgpt-audio-player .reply-button[aria-disabled='true'] {
+        opacity: 0.4;
+        cursor: default;
+        background: transparent;
       }
 
       #custom-chatgpt-audio-player .check-icon {
@@ -6635,7 +7051,7 @@ class ChatGPTReadAloudController {
          with a long time ("1:23:45") and speed ("1.25x") the one-row pill is
          ~535px, so Close is off-screen between ~481–548px without the wrap
          (RT-63). */
-      @media (max-width: 720px) {
+      @media (max-width: 880px) {
         /* Autoplay keeps its button (and accessible name) but drops to the
            icon; the bar narrows — both shrink the pill's natural width so it
            fits without clipping down to the wrap breakpoint */
@@ -6651,7 +7067,7 @@ class ChatGPTReadAloudController {
         }
       }
 
-      @media (max-width: 600px) {
+      @media (max-width: 680px) {
         #custom-chatgpt-audio-player .player-row {
           flex-wrap: wrap;
           justify-content: center;
@@ -6670,6 +7086,22 @@ class ChatGPTReadAloudController {
         /* A wrapped row must not inherit the horizontal margin as a top gap */
         #custom-chatgpt-audio-player .player-row > .progress-container {
           margin-inline-start: 0;
+        }
+      }
+
+      /* Phones: closer together, so every button still fits on one line */
+      @media (max-width: 420px) {
+        #custom-chatgpt-audio-player .player-row > * + * {
+          margin-inline-start: 0;
+        }
+        #custom-chatgpt-audio-player .continuous-button {
+          padding: 0 6px;
+        }
+        #custom-chatgpt-audio-player .speed-button {
+          padding: 0 3px;
+        }
+        #custom-chatgpt-audio-player .reply-button {
+          padding: 6px 3px;
         }
       }
 
@@ -6782,7 +7214,7 @@ class ChatGPTReadAloudController {
         outline: none;
       }
       /* Below 600px the progress row is order 1 too: keep the chip under it */
-      @media (max-width: 600px) {
+      @media (max-width: 680px) {
         #custom-chatgpt-audio-player .back-to-reading {
           order: 2;
         }
@@ -6866,6 +7298,7 @@ class ChatGPTReadAloudController {
            still read as a filled control the OS would otherwise flatten */
         #custom-chatgpt-audio-player .continuous-button[aria-pressed='true'],
         #custom-chatgpt-audio-player .follow-button[aria-pressed='true'],
+        #custom-chatgpt-audio-player .skip-option[aria-checked='true'],
         #custom-chatgpt-audio-player .back-to-reading-pill {
           forced-color-adjust: none;
           background: SelectedItem;
@@ -7146,6 +7579,10 @@ class ChatGPTReadAloudController {
       this.skipForward();
     });
 
+    // Previous / Next reply
+    this.playerUI.querySelector('.reply-previous')?.addEventListener('click', () => this.goToReply(-1));
+    this.playerUI.querySelector('.reply-next')?.addEventListener('click', () => this.goToReply(1));
+
     // Progress bar
     const progressTrack = this.playerUI.querySelector('.progress-track');
     progressTrack?.addEventListener('click', (e) => {
@@ -7245,7 +7682,8 @@ class ChatGPTReadAloudController {
   }
 
   // Speed menu: opens on hover (mouse) and on click/tap or keyboard. Arrow
-  // keys move between speeds, Enter/Space picks, Escape or Tab closes.
+  // keys move between speeds, Enter/Space picks, Escape closes. Tab goes on to
+  // the skip length under the speeds, and then closes.
   private setupSpeedMenu(): void {
     const selector = this.playerUI?.querySelector('.speed-selector') as HTMLElement | null;
     const button = selector?.querySelector('.speed-button') as HTMLButtonElement | null;
@@ -7312,10 +7750,25 @@ class ChatGPTReadAloudController {
       } else if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
         pick(list[index]);
-      } else if (e.key === 'Tab') {
+      } else if (e.key === 'Tab' && e.shiftKey) {
         setOpen(false);
-      }
+      } // Tab goes on to the skip length below the speeds
     });
+
+    // Skip length: a radio group. The menu stays open, so the choice is seen.
+    const lengths = [...selector.querySelectorAll<HTMLElement>('.skip-option')];
+    for (const [index, option] of lengths.entries()) {
+      option.addEventListener('click', () => this.setSkipLength(Number(option.dataset.skip)));
+      option.addEventListener('keydown', (e) => {
+        const rtl = this.playerUI?.dir === 'rtl' ? -1 : 1;
+        const moves: Record<string, number> = { ArrowRight: rtl, ArrowLeft: -rtl, ArrowDown: 1, ArrowUp: -1 };
+        if (!(e.key in moves)) return;
+        e.preventDefault();
+        const next = lengths[(index + moves[e.key] + lengths.length) % lengths.length];
+        this.setSkipLength(Number(next.dataset.skip));
+        next.focus();
+      });
+    }
     // Close when the pointer or focus goes elsewhere
     document.addEventListener('pointerdown', (e) => {
       if (!selector.contains(e.target as Node)) setOpen(false);
@@ -7556,6 +8009,7 @@ class ChatGPTReadAloudController {
 
   // Full size, and stay so while the user is on it
   private expand(): void {
+    this.updateReplyButtons();
     if (this.collapseTimer !== null) clearTimeout(this.collapseTimer);
     this.collapseTimer = null;
     this.unfold();
@@ -7727,6 +8181,7 @@ class ChatGPTReadAloudController {
   }
 
   private resetToInitialState(): void {
+    this.endReplySearch();
     this.phraseStarts = []; // they belong to the clip being replaced
     this.pauses = [];
     this.provisionalPhraseStarts = [];
@@ -7786,9 +8241,8 @@ class ChatGPTReadAloudController {
 
       // Reset time display
       const currentTimeElement = this.playerUI.querySelector('.current-time');
-      const totalTimeElement = this.playerUI.querySelector('.total-time');
       if (currentTimeElement) currentTimeElement.textContent = '0:00';
-      if (totalTimeElement) totalTimeElement.textContent = t('pCalculating', 'Calculating…');
+      this.showTotalTime(0);
 
       // Reset progress bar
       const progressFill = this.playerUI.querySelector('.progress-fill') as HTMLElement;
@@ -8017,7 +8471,6 @@ class ChatGPTReadAloudController {
     if (!this.playerUI) return;
 
     const currentTimeElement = this.playerUI.querySelector('.current-time');
-    const totalTimeElement = this.playerUI.querySelector('.total-time');
 
     const currentTime = this.currentState.currentTime;
     const duration = this.currentState.duration;
@@ -8027,13 +8480,19 @@ class ChatGPTReadAloudController {
       currentTimeElement.textContent = this.formatTime(displayTime);
     }
 
-    if (totalTimeElement) {
-      if (isFinite(duration) && duration > 0) {
-        totalTimeElement.textContent = this.formatTime(duration);
-      } else {
-        totalTimeElement.textContent = t('pCalculating', 'Calculating…');
-      }
-    }
+    this.showTotalTime(duration);
+  }
+
+  // The total time, or a placeholder as wide as one while it is not known: the
+  // pill is centred, so a wide word here would slide every button sideways as
+  // each clip loads, out from under a pointer pressing Next again and again.
+  private showTotalTime(duration: number): void {
+    const element = this.playerUI?.querySelector('.total-time');
+    if (!element) return;
+    const known = isFinite(duration) && duration > 0;
+    element.textContent = known ? this.formatTime(duration) : NO_TIME;
+    if (known) element.removeAttribute('title');
+    else element.setAttribute('title', t('pCalculating', 'Calculating…'));
   }
 
   private updatePlayPauseButton(): void {
@@ -8214,20 +8673,28 @@ class ChatGPTReadAloudController {
     debugLog('[ChatGPT Read Aloud Controller]: Stepped to sentence start at:', target);
   }
 
+  // How far from the target a skip may land to start on a phrase. A short skip
+  // gets less, so 5 seconds never turns into 2 or 8.
+  private snapWindow(seconds: number): number {
+    return Math.min(SNAP_WINDOW_S, seconds * 0.3);
+  }
+
   private skipBackward(): void {
     if (!this.audioPlayer) return;
+    const length = loadPrefs().skip;
 
     const now = this.audioPlayer.currentTime;
-    // No phrase snapping on an approximate timeline: the move is exactly 10 s.
+    // No phrase snapping on an approximate timeline: the move is exact.
     // Before the final PAUSES, snap to the provisional pauses from streaming.
     const starts = this.approximate() ? [] : this.pausesKnown ? this.phraseStarts : this.provisionalPhraseStarts;
-    const newTime = Math.max(0, snapToPhrase(starts, now - 10, (t) => t < now - 2));
+    const newTime = Math.max(0, snapToPhrase(starts, now - length, (t) => t < now - 2, this.snapWindow(length)));
     this.audioPlayer.currentTime = newTime;
-    debugLog('[ChatGPT Read Aloud Controller]: Skipped backward 10 seconds to:', newTime);
+    debugLog('[ChatGPT Read Aloud Controller]: Skipped backward to:', newTime);
   }
 
   private skipForward(): void {
     if (!this.audioPlayer) return;
+    const length = loadPrefs().skip;
 
     const audio = this.audioPlayer;
     const now = audio.currentTime;
@@ -8242,12 +8709,12 @@ class ChatGPTReadAloudController {
       maxTime = end - 0.25;
       if (!(maxTime > now + 1)) return; // nothing useful buffered ahead yet
     }
-    // No phrase snapping on an approximate timeline: the move is exactly 10 s.
+    // No phrase snapping on an approximate timeline: the move is exact.
     // Before the final PAUSES, snap to the provisional pauses from streaming.
     const starts = this.approximate() ? [] : this.pausesKnown ? this.phraseStarts : this.provisionalPhraseStarts;
-    const newTime = Math.min(maxTime, snapToPhrase(starts, now + 10, (t) => t > now + 2));
+    const newTime = Math.min(maxTime, snapToPhrase(starts, now + length, (t) => t > now + 2, this.snapWindow(length)));
     audio.currentTime = newTime;
-    debugLog('[ChatGPT Read Aloud Controller]: Skipped forward 10 seconds to:', newTime);
+    debugLog('[ChatGPT Read Aloud Controller]: Skipped forward to:', newTime);
   }
 
   private toggleMute(): void {

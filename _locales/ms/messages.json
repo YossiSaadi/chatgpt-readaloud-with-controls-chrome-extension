@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "Baki audio tidak dimuatkan.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "Balasan sebelumnya",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "Balasan seterusnya",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "Tempoh langkau dalam saat",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

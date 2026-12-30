@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "Ülejäänud heli ei laaditud.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "Eelmine vastus",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "Järgmine vastus",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "Hüppe pikkus sekundites",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

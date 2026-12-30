@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "மீதமுள்ள ஆடியோ ஏற்றப்படவில்லை.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "முந்தைய பதில்",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "அடுத்த பதில்",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "ஸ்கிப் நீளம் (வினாடிகள்)",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

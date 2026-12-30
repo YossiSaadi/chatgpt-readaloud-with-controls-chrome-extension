@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "Hindi na-load ang natitirang audio.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "Nakaraang sagot",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "Susunod na sagot",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "Haba ng paglaktaw sa segundo",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

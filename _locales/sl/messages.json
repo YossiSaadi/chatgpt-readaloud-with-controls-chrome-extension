@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "Preostali zvok se ni naložil.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "Prejšnji odgovor",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "Naslednji odgovor",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "Dolžina preskoka v sekundah",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

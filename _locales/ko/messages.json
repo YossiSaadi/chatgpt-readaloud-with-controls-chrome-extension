@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "나머지 오디오를 불러오지 못했습니다.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "이전 답변",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "다음 답변",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "건너뛰기 간격(초)",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

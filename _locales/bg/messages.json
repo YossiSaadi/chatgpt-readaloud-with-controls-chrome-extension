@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "Останалата част от аудиото не се зареди.",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "Предишен отговор",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "Следващ отговор",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "Стъпка на превъртане в секунди",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

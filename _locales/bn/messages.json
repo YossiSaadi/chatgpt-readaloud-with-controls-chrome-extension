@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "অডিওর বাকি অংশ লোড হয়নি।",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "আগের উত্তর",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "পরবর্তী উত্তর",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "স্কিপের দৈর্ঘ্য (সেকেন্ড)",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }

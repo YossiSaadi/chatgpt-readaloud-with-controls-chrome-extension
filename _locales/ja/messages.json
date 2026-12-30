@@ -284,5 +284,17 @@
   "pCutShortShort": {
     "message": "音声の残りを読み込めませんでした。",
     "description": "Player UI. English: The rest of the audio didn't load."
+  },
+  "pPrevReply": {
+    "message": "前の回答",
+    "description": "Player UI. English: Previous reply"
+  },
+  "pNextReply": {
+    "message": "次の回答",
+    "description": "Player UI. English: Next reply"
+  },
+  "pSkipLength": {
+    "message": "スキップする秒数",
+    "description": "Player UI. English: Skip length in seconds"
   }
 }
