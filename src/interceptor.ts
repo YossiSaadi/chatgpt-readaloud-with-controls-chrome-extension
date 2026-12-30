@@ -2012,7 +2012,7 @@ window.fetch = async function (
           chunks.push(value);
           received += value.length;
         }
-        blob = new Blob(chunks as BlobPart[]);
+        blob = new Blob(chunks as BlobPart[], { type: contentType }); // typed, or its replay loses exact times (RT-136)
         emptyAudio = !holdsAudio(chunks, contentType);
       }
       // A 200 with no audio in it is a failure, not a clip (RT-99): cached, it

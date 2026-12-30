@@ -1,11 +1,20 @@
 # Chrome Web Store Summary
 
+## What's New in 1.12.0
+
+- When a reply fails to load, its message and Try again stay on screen. With Autoplay on, a new reply now waits instead of taking over.
+- The play/pause shortcut works as Try again after a failure, so you can carry on without looking at the screen.
+- Try again also works in long replies, where it was often missing.
+- Pausing one ChatGPT tab no longer makes another tab start reading.
+- Autoplay in a background tab no longer risks skipping a long reply: it waits, and carries on when you return to the tab.
+- After updating, reload any open ChatGPT tabs.
+
 ## What's New in 1.11.0
 
 - Choose how far skip moves: 5, 10, 15 or 30 seconds, in the speed menu. It stays at 10 unless you change it.
 - New Previous reply and Next reply buttons.
 - Autoplay no longer stops before a long reply.
-- Optional shortcuts for both: set your own keys at chrome://extensions/shortcuts. All existing shortcuts work as before.
+- Optional shortcuts for Previous and Next reply: set your own keys at chrome://extensions/shortcuts. All existing shortcuts work as before.
 - After updating, reload any open ChatGPT tabs.
 
 ## What's New in 1.10.0

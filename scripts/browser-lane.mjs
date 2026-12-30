@@ -266,14 +266,19 @@ function assess({ name, rate, framesIn, pace, out }) {
   const lastTo = partials.reduce((max, p) => Math.max(max, p.to ?? 0), 0);
   const coverage = stats?.durationSeconds ? lastTo / stats.durationSeconds : null;
   if (stats && !(coverage >= 0.9)) problems.push(`coverage ${coverage} < 0.9 (frames lost)`);
-  if (stats && stats.recallOnEnds !== 1) problems.push(`recall on pause ends ${stats.recallOnEnds} != 1`);
-  if (stats && stats.precisionOnEnds !== 1) problems.push(`precision on pause ends ${stats.precisionOnEnds} != 1`);
   // Paced run: several partials must be posted before the clip finishes.
   if (pace && !(out.partialsBeforeCompleted >= 2)) {
     problems.push(`only ${out.partialsBeforeCompleted} partial(s) before COMPLETED (want >= 2)`);
   }
 
-  // Streaming ↔ whole-clip: every final pause end has a partial end within 30 ms.
+  // Streaming ↔ whole-clip: every final pause end has a partial end within 30 ms,
+  // and the other way round. Over everything posted, like the coverage above: the
+  // stats line's own ratios are null when the whole-clip decode of a very fast
+  // download ends before the analysis has posted anything (CI, 2026-12-30).
+  if (finalEnds.length === 0) problems.push('the final PAUSES holds no pauses');
+  for (const pe of partialEnds) {
+    if (!finalEnds.some((fe) => Math.abs(pe - fe) <= WITHIN)) problems.push(`partial pause end ${pe.toFixed(3)} not matched by a final one within 30 ms`);
+  }
   for (const fe of finalEnds) {
     if (!partialEnds.some((pe) => Math.abs(pe - fe) <= WITHIN)) problems.push(`final pause end ${fe.toFixed(3)} not matched by a partial within 30 ms`);
   }

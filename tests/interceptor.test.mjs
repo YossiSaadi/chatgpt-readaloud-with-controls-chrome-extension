@@ -3448,3 +3448,20 @@ test('a failure tells the player its stage, status, cause, seconds and bytes, as
   assert.deepEqual({ ...app.messages.at(-1).details }, { stage: 'request', cause: 'offline', seconds: 0, bytes: 0 });
   assert.ok(!JSON.stringify(app.messages.at(-1).details).includes('secret'));
 });
+
+test('RT-136: a clip closed while it was still loading is saved with its type, so its replay keeps exact times', async () => {
+  const mse = fakeMediaSource();
+  let answer;
+  const app = loadInterceptor(() => new Promise((resolve) => (answer = resolve)), mse);
+  const done = app.window.fetch(synthesizeUrl('m1'));
+  await settle();
+  app.cancel(app.messages[0].requestId); // closed before ChatGPT answered
+  answer(streamedResponse(adts(300, 200, 250, 280, 260)));
+  await done;
+  await settle();
+  const before = mse.sources.length;
+  app.clickInMessage('m1');
+  await app.chatGPTPlays();
+  await settle();
+  assert.equal(mse.sources.length, before + 1, 'the replay goes through MediaSource, not a plain Blob');
+});
