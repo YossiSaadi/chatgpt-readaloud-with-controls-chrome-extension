@@ -307,7 +307,8 @@ const PREVIEW_HIGHLIGHT = 'chatgpt-ra-preview';
 // ChatGPT remounts the node (RT-73).
 const MESSAGE_ID_ATTRS = ['data-chatgpt-selection-message-id', 'data-dil-message-id', 'data-message-id'] as const;
 const MESSAGE_ID_SELECTOR = MESSAGE_ID_ATTRS.map((attr) => `[${attr}]`).join(',');
-const USER_MESSAGE_SELECTOR = '[data-message-author-role="user"]';
+// (the second is ChatGPT's layout as seen live 2026-12-30)
+const USER_MESSAGE_SELECTOR = '[data-message-author-role="user"], [data-user-message-bubble]';
 // How far up from a Read aloud button the message id is searched (must match
 // src/interceptor.ts)
 const MESSAGE_ID_SEARCH_DEPTH = 4;
@@ -1558,6 +1559,10 @@ class ChatGPTReadAloudController {
   // Stop, a chat switch, or Autoplay off (clearQueue).
   // Oldest first, with when each finished
   private queuedReplies: { id: string; at: number }[] = [];
+  // Autoplay waiting for the page to be shown (waitForPage), and whether another
+  // tab said meanwhile that it was left paused
+  private pageTimer: number | null = null;
+  private pauseHeard = false;
   // Set after an auto-start click; fires if no synthesize request follows, so a
   // click that did nothing can't wedge the chain (autoAdvancing stuck).
   private advanceTimer: number | null = null;
@@ -1758,7 +1763,7 @@ class ChatGPTReadAloudController {
           else if (message?.command === 'previous-reply') this.goToReply(-1);
           else if (message?.command === 'next-reply') this.goToReply(1);
           reply(true);
-        } else if (message?.command === 'play-pause' && this.currentState.hasError && this.retryOffered()) {
+        } else if (message?.command === 'play-pause' && this.heldByFailure()) {
           // A failure is on show with nothing to play: the only way on for
           // someone listening with the screen off (RT-126)
           this.tryAgain();
@@ -2577,6 +2582,10 @@ class ChatGPTReadAloudController {
     if (!loadPrefs().continuous) return false;
     const beside = this.lookBeside(1);
     if (!beside || (beside.button && !beside.buttonless)) return false;
+    // One reply can be several messages (thinking, tools), with the button under
+    // the last: an undrawn message with no prompt before the button is a part of
+    // that same reply, so pressing it skips nothing
+    if (beside.button && beside.buttonless && !this.promptBetween(beside.buttonless, beside.button)) return false;
     if (this.chatGptGenerating()) {
       const last = [...document.querySelectorAll(MESSAGE_ID_SELECTOR)].filter((element) => !inHiddenPart(element)).pop();
       return !!beside.buttonless && beside.buttonless !== last;
@@ -2584,39 +2593,74 @@ class ChatGPTReadAloudController {
     return document.hidden && this.mayHaveReply(1);
   }
 
+  private promptBetween(before: Element, after: Element): boolean {
+    return [...document.querySelectorAll(USER_MESSAGE_SELECTOR)].some(
+      (prompt) =>
+        !!(before.compareDocumentPosition(prompt) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+        !!(after.compareDocumentPosition(prompt) & Node.DOCUMENT_POSITION_PRECEDING),
+    );
+  }
+
   // Autoplay goes on (goOn) once the next reply can be looked for, unless the
   // clip was closed or played again meanwhile. Other tabs may read until then,
-  // and this one does not start over them.
+  // and this one does not start over them: it takes the lock first. When it was
+  // another tab's clip being paused that freed the lock, it closes instead (a
+  // pause must not make another tab speak, RT-132).
   private waitForPage(stillEnded: () => boolean, goOn: () => void): void {
     this.freeAutoReadLock();
+    this.openTabsChannel();
+    this.stopWaitingForPage();
+    this.pauseHeard = false;
+    let otherPlayed = false;
     let asking = false;
     const timer = window.setInterval(() => {
       if (asking) return;
-      if (!stillEnded()) return clearInterval(timer);
+      if (!stillEnded()) return this.stopWaitingForPage();
       if (this.nextReplyOutOfReach()) return;
       asking = true;
-      void this.otherTabPlays().then((plays) => {
+      void this.takeAutoReadLock().then((free) => {
         asking = false;
-        if (plays) return;
-        clearInterval(timer);
-        if (stillEnded()) goOn();
+        if (this.pageTimer !== timer) return this.freeAutoReadLock();
+        if (!free) {
+          if (!otherPlayed) this.pauseHeard = false; // only a pause since then counts
+          otherPlayed = true;
+          return;
+        }
+        this.stopWaitingForPage();
+        if (!stillEnded()) return;
+        if (otherPlayed && this.pauseHeard) this.stopAudio(true, true);
+        else goOn();
       });
     }, 1000);
+    this.pageTimer = timer;
   }
 
-  private async otherTabPlays(): Promise<boolean> {
+  private stopWaitingForPage(): void {
+    if (this.pageTimer !== null) clearInterval(this.pageTimer);
+    this.pageTimer = null;
+  }
+
+  // Hold the lock for the clip about to start. False when another tab has it.
+  private takeAutoReadLock(): Promise<boolean> {
     const locks = (navigator as unknown as { locks?: AutoReadLockManager }).locks;
-    if (!locks?.request) return false;
-    let free = true;
-    try {
-      await locks.request(AUTOREAD_LOCK, { ifAvailable: true }, (lock) => {
-        free = !!lock;
-        return undefined;
-      });
-    } catch {
-      return false; // lock errors: behave as if no lock API
-    }
-    return !free;
+    if (!locks?.request || this.releaseAutoReadLock) return Promise.resolve(true);
+    return new Promise((answer) => {
+      let held = false;
+      locks
+        .request(AUTOREAD_LOCK, { ifAvailable: true }, (lock) => {
+          answer(!!lock);
+          if (!lock) return undefined;
+          held = true;
+          this.autoReadPausedSince = 0;
+          return new Promise<void>((resolve) => {
+            this.releaseAutoReadLock = resolve;
+          });
+        })
+        .then(() => {
+          if (held) this.tellTabsFree();
+        })
+        .catch(() => answer(true)); // lock errors: behave as if no lock API
+    });
   }
 
   // Clicks the next reply after the one that started this clip (same label, next
@@ -3513,8 +3557,9 @@ class ChatGPTReadAloudController {
     try {
       this.tabsChannel = new BroadcastChannel(TABS_CHANNEL);
       this.tabsChannel.addEventListener('message', (event) => {
-        if (this.otherTabTimer === null) return;
         const pausedAt = event.data?.pausedAt;
+        if (typeof pausedAt === 'number') this.pauseHeard = true;
+        if (this.otherTabTimer === null) return;
         if (typeof pausedAt === 'number') this.queuedReplies = this.queuedReplies.filter(({ at }) => at > pausedAt);
         this.startQueuedWhenFree();
       });
@@ -8278,7 +8323,11 @@ class ChatGPTReadAloudController {
     // The user closing the player also calls off a Try again. An automatic
     // close does not: pressing ChatGPT's own Stop is a step of Try again, and
     // it closes the player on its way to starting the reply again.
-    if (!auto) this.cancelRetry();
+    if (!auto) {
+      const look = this.retry?.look;
+      if (look?.scroller.isConnected) this.jumpTo(look.scroller, look.origin); // it had scrolled the page
+      this.cancelRetry();
+    }
     // Closed (or ended, or stopped by ChatGPT's own Stop): nothing to resume.
     // Not while Try again is at work: it keeps the place across its Stop.
     if (!this.retry) this.forgetResumePlace();

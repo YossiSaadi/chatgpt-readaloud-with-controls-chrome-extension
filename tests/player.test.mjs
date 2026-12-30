@@ -7573,3 +7573,90 @@ test('RT-135: a clip that plays again takes the error off the player', async (t)
   await tick(6000);
   assert.ok(!isHidden(app));
 });
+
+test('the play/pause shortcut never presses Try again for an error that does not offer it', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const a = addReplyWithId(app, 'a');
+  a.trigger.click();
+  await app.loadClip('ra-1');
+  app.$('.close-button').click();
+  a.clicks.length = 0;
+  await app.send('REPLAY_UNAVAILABLE', 'ra-2'); // a click on another reply, whose clip was dropped
+  assert.ok(app.shown('.error-message'));
+  assert.equal(await app.command('play-pause'), 'no reply');
+  await tick(300);
+  assert.deepEqual(a.clicks, []);
+});
+
+// Reply a, read to its end while the page is hidden, in a scroller whose view
+// (600 px) its end is below: ChatGPT has not drawn what follows
+async function endedWhileHidden(app, clicks, { before } = {}) {
+  const doc = app.window.document;
+  const box = doc.createElement('div');
+  box.style.overflowY = 'auto';
+  for (const [name, value] of [['scrollHeight', 5000], ['clientHeight', 600]]) Object.defineProperty(box, name, { value });
+  box.getBoundingClientRect = () => ({ top: 0, bottom: 600, height: 600 });
+  const place = (reply, bottom) => {
+    box.append(reply.turn);
+    for (const el of [reply.turn, ...reply.turn.querySelectorAll('*')]) el.getBoundingClientRect = () => ({ top: bottom - 100, bottom, height: 100 });
+    return reply;
+  };
+  app.player().before(box);
+  const { reply, audio } = await userListens(app, clicks, 'a');
+  place(reply, 700);
+  before?.({ box, place });
+  let hidden = true;
+  Object.defineProperty(doc, 'hidden', { configurable: true, get: () => hidden });
+  await end(app, audio);
+  return { box, place, show: () => { hidden = false; } };
+}
+const userPrompt = (app) => {
+  const prompt = app.window.document.createElement('div');
+  prompt.setAttribute('data-message-author-role', 'user');
+  return prompt;
+};
+
+test('Autoplay in a hidden page waits for a reply that is not drawn, and goes on when the page is back', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const { place, show } = await endedWhileHidden(app, clicks);
+  await tick(10_000);
+  assert.ok(!isHidden(app), 'it has not closed');
+  assert.deepEqual(clicks, ['read:a']);
+  show();
+  place(addReplyWithId(app, 'b', { clicks }), 900);
+  await tick(1100);
+  assert.deepEqual(clicks, ['read:a', 'read:b']);
+});
+
+test('RT-132: a pause elsewhere does not start a tab that was waiting for its page to be shown', async (t) => {
+  const { first, second } = await twoTabs(t);
+  const c2 = [];
+  const { place, show } = await endedWhileHidden(second, c2);
+  const { audio } = await userListens(first, []);
+  show();
+  place(addReplyWithId(second, 'b', { clicks: c2 }), 900);
+  await tick(5000);
+  assert.deepEqual(c2, ['read:a'], 'the first tab is playing');
+  audio.pause();
+  await tick(40_000);
+  assert.deepEqual(c2, ['read:a']);
+  assert.ok(isHidden(second), 'it gives up');
+});
+
+test('Autoplay in a hidden page goes straight on when the undrawn message is only a part of the next reply', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  await endedWhileHidden(app, clicks, {
+    before: ({ box, place }) => {
+      box.append(userPrompt(app));
+      place(addReplyWithId(app, 'b-thinking', { withButton: false }), 900);
+      place(addReplyWithId(app, 'b', { clicks }), 1000);
+    },
+  });
+  await tick(1500);
+  assert.deepEqual(clicks, ['read:a', 'read:b']);
+});

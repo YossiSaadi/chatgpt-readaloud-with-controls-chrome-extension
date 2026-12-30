@@ -616,7 +616,7 @@ const virtualPage = (turns) => `{
       const near = r.bottom > -300 && r.top < view + 300;
       if (!near) { turn.replaceChildren(); continue; }
       if (!turn.firstChild) {
-        turn.innerHTML = '<div style="height:100px">A question.</div><div><div data-chatgpt-selection-message-id="' + id + '" style="height:' + height + 'px"><p>The answer ' + id + '.</p></div><div class="bar" style="height:40px"></div></div>';
+        turn.innerHTML = '<div data-user-message-bubble="true" style="height:100px">A question.</div><div><div data-chatgpt-selection-message-id="' + id + '" style="height:' + height + 'px"><p>The answer ' + id + '.</p></div><div class="bar" style="height:40px"></div></div>';
       }
       const bar = turn.querySelector('.bar');
       const at = bar.getBoundingClientRect();
