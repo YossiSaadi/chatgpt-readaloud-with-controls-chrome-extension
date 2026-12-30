@@ -616,7 +616,7 @@ const virtualPage = (turns) => `{
       const near = r.bottom > -300 && r.top < view + 300;
       if (!near) { turn.replaceChildren(); continue; }
       if (!turn.firstChild) {
-        turn.innerHTML = '<div style="height:100px">A question.</div><div><div data-chatgpt-selection-message-id="' + id + '" style="height:' + height + 'px"><p>The answer ' + id + '.</p></div><div class="bar" style="height:40px"></div></div>';
+        turn.innerHTML = '<div data-user-message-bubble="true" style="height:100px">A question.</div><div><div data-chatgpt-selection-message-id="' + id + '" style="height:' + height + 'px"><p>The answer ' + id + '.</p></div><div class="bar" style="height:40px"></div></div>';
       }
       const bar = turn.querySelector('.bar');
       const at = bar.getBoundingClientRect();
@@ -1056,6 +1056,59 @@ const scenarios = [
       t.check(moved > 0, 'the page went to reply 2');
       t.check(late <= 1, `no glide once its clip started (${late} scroll events)`);
       commonChecks(t, s);
+    },
+  },
+  {
+    name: 'retry-far',
+    title: "Try again finds the reply's own Read aloud when ChatGPT has taken it off the page",
+    async run(t) {
+      // The first download breaks at 4 s; the second is whole
+      let first = true;
+      t.serve = (res) => {
+        if (!first) return whole(res, clip(8));
+        first = false;
+        res.writeHead(200, { 'content-type': 'audio/aac' });
+        res.write(clip(4));
+      };
+      await t.script(virtualPage([['v1', 6000], ['v2', 60], ['v3', 5000]]));
+      await t.click('#read-v1');
+      await t.until('about 4 s to arrive', (x) => playing(x) && x.audio.end > 3.5);
+      await t.script('window.__toTop(); true'); // reading from its beginning: the button is far below
+      await sleep(400);
+      t.responses[0].destroy();
+      await t.until('the error, with Try again', (x) => !x.audio && !!x.ui.error && x.ui.retry, 12);
+      t.check(!(await t.script("!!document.getElementById('read-v1')")), 'its Read aloud is not in the page');
+      await t.click(`#${PLAYER_ID} .error-message .retry-button`);
+      const s = await t.until('the reply to play again', (x) => x.audio?.rid === 'ra-2' && playing(x) && x.audio.pos > 0.2, 8);
+      t.check(s.gpt.clicks.v1 === 2 && s.gpt.clicks.v2 === 0, `only that reply was pressed (${JSON.stringify(s.gpt.clicks)})`);
+    },
+  },
+  {
+    name: 'autoplay-hidden',
+    title: 'Autoplay in a hidden page never skips a reply whose button is not drawn: it waits, and goes on when the page is back',
+    async run(t) {
+      t.serve = (res) => whole(res, clip(3));
+      await t.script(`localStorage.setItem('chatgpt-read-aloud-controls:prefs', ${JSON.stringify(JSON.stringify({ speed: 1, volume: 1, muted: false, continuous: true, followAlong: false }))}); true`);
+      // Reply 2's end is just past the view, and reply 3 near enough to be in the page
+      const view = await t.script('window.innerHeight');
+      await t.script(virtualPage([['v1', 60], ['v2', view - 235], ['v3', 60, 'always'], ['v4', 5000]]));
+      await t.script('window.__toTop(); true');
+      await sleep(400);
+      const drawn = await t.script("[!!document.getElementById('read-v2'), !!document.getElementById('read-v3')]");
+      t.check(!drawn[0] && drawn[1], `reply 2's button is not drawn, reply 3's is (${drawn})`);
+      await t.click('#read-v1');
+      await t.until('reply 1 to play', (x) => playing(x));
+      await t.chrome.cdp.send('Target.createTarget', { url: 'about:blank' });
+      const hidden = await t.until('the page to be hidden', (x) => x.visibility === 'hidden', 3).catch(() => null);
+      if (!hidden) return { skip: 'this headless Chrome did not hide the page when another tab opened' };
+      await t.until('reply 1 to end', (x) => x.events.some((e) => e.type === 'ended'), 8);
+      await sleep(2500);
+      let s = await t.snap();
+      t.check(s.gpt.clicks.v2 === 0 && s.gpt.clicks.v3 === 0, `nothing is read out of order while hidden (${JSON.stringify(s.gpt.clicks)})`);
+      await t.chrome.cdp.send('Target.activateTarget', { targetId: t.chrome.targetId });
+      await t.until('the page to be shown again', (x) => x.visibility === 'visible', 5);
+      s = await t.until('reply 2 to play once the page is back', (x) => x.gpt.clicks.v2 === 1 && x.audio?.rid === 'ra-2' && playing(x), 12);
+      t.check(s.gpt.clicks.v3 === 0, 'reply 3 has not been read yet');
     },
   },
   {
@@ -1505,6 +1558,8 @@ async function main() {
           if (!result.ok) lines.push('      Second attempt:', describeFailure(result));
         }
         console.log(lines.join('\n'));
+        // Shown on the run's page in GitHub Actions: a pass, but worth a look
+        if (process.env.GITHUB_ACTIONS && firstFailure && result.ok) console.log(`::warning::${scenario.name} passed only on the retry`);
       }
     }),
   );
@@ -1518,8 +1573,11 @@ async function main() {
     `\n${passed} passed, ${failed} failed, ${skipped} skipped` +
       `${retried ? `, ${retried} passed only on the retry` : ''} in ${((Date.now() - started) / 1000).toFixed(0)} s`,
   );
-  console.log(failed ? 'PLAYBACK LANE: FAIL' : 'PLAYBACK LANE: PASS');
-  return failed ? 1 : 0;
+  // In CI nothing may be skipped: the hidden-page scenarios are the only
+  // stand-in for listening with the screen off (RT-134)
+  const bad = failed > 0 || (!!process.env.CI && skipped > 0);
+  console.log(bad ? 'PLAYBACK LANE: FAIL' : 'PLAYBACK LANE: PASS');
+  return bad ? 1 : 0;
 }
 
 main().then(

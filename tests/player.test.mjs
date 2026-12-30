@@ -6352,7 +6352,7 @@ test('RT-104: the waiting reply is dropped by Autoplay off or a chat switch, and
   }
 });
 
-test('RT-104: a tab that is closed, or left paused for 30 s, does not keep the others waiting', async (t) => {
+test('RT-104/132: a closed tab lets a waiting reply start; a pause never does, and only holds the turn for 30 s', async (t) => {
   // closed (or crashed): the browser releases its lock; the tab says nothing
   let tabs = await twoTabs(t);
   let c2 = [];
@@ -6377,7 +6377,12 @@ test('RT-104: a tab that is closed, or left paused for 30 s, does not keep the o
   assert.deepEqual(c2, [], 'a short pause keeps the turn');
   assert.deepEqual(tabs.locks.holders(), ['1:shared']);
   await tick(1500);
-  assert.deepEqual(c2, ['read:b'], 'after 30 s paused the other tab reads');
+  assert.deepEqual(tabs.locks.holders(), [], 'after 30 s paused the turn is free');
+  await tick(5000);
+  assert.deepEqual(c2, [], 'but the pause does not make the other tab speak');
+  await generateReply(tabs.second, 'c', { clicks: c2 }); // asked for since
+  await tick(1300);
+  assert.deepEqual(c2, ['read:c'], 'a later reply is read as usual');
   await tabs.second.loadClip('ra-5', undefined, { fromClick: false });
   // The first tab plays on (the user's own action): it plays, and takes the
   // lock back only once the other tab has finished
@@ -6748,34 +6753,6 @@ test('resume: the place is forgotten on Close, a different reply, a completed cl
   app.window.history.pushState({}, '', '/c/test'); // and back: still forgotten
   await tick(1200);
   assert.equal(places(app).length, 2, 'coming back does not restore it');
-});
-
-test('resume: when Autoplay reads a queued new reply at the failure, the place is not carried over to it', async (t) => {
-  const app = await loadTimed();
-  t.after(app.close);
-  const clicks = [];
-  const reply = addReplyWithId(app, 'a', { clicks });
-  reply.trigger.click();
-  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-1', { fromClick: true });
-  const audio = app.addAudio('ra-1');
-  audio.dataset.streaming = 'true';
-  await app.send('SYNTHESIZE_REQUEST_STREAMING', 'ra-1');
-  app.$('.continuous-button').click(); // Autoplay on
-  await tick(1600);
-  await generateReply(app, 'b', { clicks });
-  await tick(1300);
-  assert.deepEqual(clicks, ['read:a'], 'queued while the clip plays');
-  setBuffered(audio, 40);
-  audio.currentTime = 40;
-  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { reason: 'error', buffered: true });
-  await tick(50);
-  assert.deepEqual(clicks, ['read:a', 'read:b'], 'the queued reply is read at the failure');
-  assert.deepEqual(places(app), [{ requestId: 'ra-1', time: 35 }], 'the place was for reply a');
-  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-2', { fromClick: false, resumed: false });
-  assert.deepEqual(places(app).at(-1), { requestId: 'ra-1', time: undefined }, 'and is taken back when another reply starts');
-  // A failure of the new reply while it loads leaves no place either
-  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-2', { reason: 'error' });
-  assert.equal(places(app).length, 2);
 });
 
 test('resume: from "The audio stopped arriving", Try again keeps the place although ChatGPT\u2019s Stop closes the player on the way', async (t) => {
@@ -7411,4 +7388,275 @@ test('previous / next reply: works while a reply is loading, and a double press 
   await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-2', { fromClick: true });
   assert.equal(await app.command('next-reply'), true);
   assert.deepEqual(clicks, ['read:a', 'read:b', 'read:c']);
+});
+
+// ---- 1.12.0: failures keep their place in the queue, and tabs stay quiet ----
+
+// Reply a streams with Autoplay on, b is queued behind it, and a's download
+// breaks at 40 s with nothing more to play
+async function failedWithQueue(app, clicks) {
+  const reply = addReplyWithId(app, 'a', { clicks });
+  reply.trigger.click();
+  const audio = await streamClip(app);
+  await tick(1600);
+  await generateReply(app, 'b', { clicks });
+  await tick(1300);
+  setBuffered(audio, 40);
+  audio.currentTime = 40;
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { reason: 'error', buffered: true });
+  await tick(50);
+  return reply;
+}
+
+test('RT-126: a queued reply waits behind a failure that Try again can fix, and is read after the retried clip', async (t) => {
+  const app = await loadTimed({ storage: PREFS_ON });
+  t.after(app.close);
+  const clicks = [];
+  await failedWithQueue(app, clicks);
+  await tick(10_000);
+  assert.deepEqual(clicks, ['read:a'], 'nothing starts by itself');
+  assert.ok(visible(app, RETRY), 'the error and Try again stay');
+  assert.deepEqual(places(app).at(-1), { requestId: 'ra-1', time: 35 }, 'and so does the place');
+  app.$(RETRY).click();
+  await tick(200);
+  assert.deepEqual(clicks, ['read:a', 'read:a']);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-2', { fromClick: true, resumed: true });
+  const again = app.addAudio('ra-2');
+  await app.send('SYNTHESIZE_REQUEST_COMPLETED', 'ra-2');
+  await end(app, again);
+  await tick(1100);
+  assert.deepEqual(clicks, ['read:a', 'read:a', 'read:b']);
+});
+
+test('RT-126: when Try again starts nothing, the queued reply is read then', async (t) => {
+  const app = await loadTimed({ storage: PREFS_ON });
+  t.after(app.close);
+  const clicks = [];
+  await failedWithQueue(app, clicks);
+  app.$(RETRY).click();
+  await tick(ADVANCE_TIMEOUT - 500);
+  assert.deepEqual(clicks, ['read:a', 'read:a']);
+  await tick(1000);
+  assert.deepEqual(clicks, ['read:a', 'read:a', 'read:b']);
+});
+
+test('RT-126: a reply that finishes after the failure waits behind it too; Close drops it', async (t) => {
+  const app = await loadTimed({ storage: PREFS_ON });
+  t.after(app.close);
+  const clicks = [];
+  const reply = addReplyWithId(app, 'a', { clicks });
+  await failedClip(app, reply);
+  await tick(1600);
+  clicks.length = 0;
+  await generateReply(app, 'b', { clicks });
+  await tick(5000);
+  assert.deepEqual(clicks, []);
+  assert.ok(visible(app, RETRY));
+  app.$('.close-button').click();
+  await tick(5000);
+  assert.deepEqual(clicks, []);
+});
+
+test('the play/pause shortcut presses Try again while a failure offers it, and is not claimed otherwise', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const reply = addReplyWithId(app, 'm1');
+  await failedClip(app, reply);
+  reply.clicks.length = 0;
+  assert.equal(await app.command('forward'), 'no reply', 'other shortcuts have nothing to act on');
+  assert.equal(await app.command('play-pause'), true);
+  assert.equal(await app.command('play-pause'), true, 'a second press while it is under way does no harm');
+  await tick(300);
+  assert.deepEqual(reply.clicks, ['read:m1']);
+  await app.send('SYNTHESIZE_REQUEST_INTERCEPTED', 'ra-9', { fromClick: true });
+  app.$('.close-button').click();
+  assert.equal(await app.command('play-pause'), 'no reply', 'closed');
+});
+
+test('RT-130: a clip whose audio stopped arriving gives up its turn after 30 s', async (t) => {
+  const { first, second, locks } = await twoTabs(t);
+  const c2 = [];
+  const reply = addReplyWithId(first, 'a');
+  reply.trigger.click();
+  const audio = await streamClip(first);
+  setBuffered(audio, 12);
+  audio.currentTime = 12;
+  await tick(1600);
+  await generateReply(second, 'b', { clicks: c2 });
+  await tick(1300);
+  fire(first, audio, 'waiting');
+  await tick(21_000);
+  assert.ok(visible(first, NOTICE_RETRY), 'the audio stopped arriving');
+  assert.deepEqual(locks.holders(), ['1:shared']);
+  assert.deepEqual(c2, []);
+  await tick(31_000);
+  assert.deepEqual(c2, ['read:b']);
+});
+
+test('RT-132: a reply asked for after the pause is read once the paused tab gives up its turn', async (t) => {
+  const { first, second } = await twoTabs(t);
+  const c2 = [];
+  const { audio } = await userListens(first, []);
+  audio.pause();
+  await tick(5000);
+  await generateReply(second, 'b', { clicks: c2 });
+  await tick(1300);
+  assert.deepEqual(c2, []);
+  await tick(26_000);
+  assert.deepEqual(c2, ['read:b']);
+});
+
+test('RT-131: two replies that finish while another tab plays are both read, in order', async (t) => {
+  const { first, second } = await twoTabs(t);
+  const c2 = [];
+  const { audio } = await userListens(first, []);
+  await generateReply(second, 'b', { clicks: c2 });
+  await tick(1300);
+  await generateReply(second, 'c', { clicks: c2 });
+  await tick(1300);
+  await end(first, audio);
+  await tick(1100);
+  assert.deepEqual(c2, ['read:b']);
+  await end(second, await second.loadClip('ra-7'));
+  await tick(1100);
+  assert.deepEqual(c2, ['read:b', 'read:c']);
+  await end(second, await second.loadClip('ra-8'));
+  await tick(3000);
+  assert.deepEqual(c2, ['read:b', 'read:c'], 'each once');
+});
+
+test('RT-131: a queued reply the user reads themselves is not read again', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const { audio } = await playingWithoutSource(app, clicks);
+  const b = await generateReply(app, 'b', { clicks });
+  await tick(1300);
+  audio.pause();
+  b.trigger.click();
+  await end(app, await app.loadClip('ra-3'));
+  await tick(3000);
+  assert.deepEqual(clicks, ['read:a', 'read:b']);
+});
+
+test('RT-127: the place is known from the moment the download breaks, and follows the audio still playing', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const reply = addReplyWithId(app, 'm1');
+  reply.trigger.click();
+  const audio = await streamClip(app);
+  setBuffered(audio, 180);
+  audio.currentTime = 40;
+  await app.send('SYNTHESIZE_REQUEST_FAILED', 'ra-1', { reason: 'error', buffered: true });
+  assert.deepEqual(places(app), [{ requestId: 'ra-1', time: 35 }]);
+  assert.ok(!app.shown('.error-message'), 'it plays on');
+  await tick(3000);
+  assert.equal(places(app).length, 1, 'not repeated while nothing moves');
+  audio.currentTime = 100;
+  await tick(300);
+  assert.deepEqual(places(app).at(-1), { requestId: 'ra-1', time: 95 });
+});
+
+test('RT-135: a clip that plays again takes the error off the player', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const { audio } = await userListens(app, clicks, 'a');
+  addReplyWithId(app, 'next', { clicks }); // its button starts nothing
+  await end(app, audio);
+  await tick(ADVANCE_TIMEOUT + 100);
+  assert.ok(app.shown('.error-message'));
+  Object.defineProperty(audio, 'ended', { configurable: true, value: false });
+  assert.equal(await app.command('play-pause'), true);
+  fire(app, audio, 'playing');
+  assert.ok(!app.shown('.error-message'));
+  await tick(6000);
+  assert.ok(!isHidden(app));
+});
+
+test('the play/pause shortcut never presses Try again for an error that does not offer it', async (t) => {
+  const app = await loadPlayer();
+  t.after(app.close);
+  const a = addReplyWithId(app, 'a');
+  a.trigger.click();
+  await app.loadClip('ra-1');
+  app.$('.close-button').click();
+  a.clicks.length = 0;
+  await app.send('REPLAY_UNAVAILABLE', 'ra-2'); // a click on another reply, whose clip was dropped
+  assert.ok(app.shown('.error-message'));
+  assert.equal(await app.command('play-pause'), 'no reply');
+  await tick(300);
+  assert.deepEqual(a.clicks, []);
+});
+
+// Reply a, read to its end while the page is hidden, in a scroller whose view
+// (600 px) its end is below: ChatGPT has not drawn what follows
+async function endedWhileHidden(app, clicks, { before } = {}) {
+  const doc = app.window.document;
+  const box = doc.createElement('div');
+  box.style.overflowY = 'auto';
+  for (const [name, value] of [['scrollHeight', 5000], ['clientHeight', 600]]) Object.defineProperty(box, name, { value });
+  box.getBoundingClientRect = () => ({ top: 0, bottom: 600, height: 600 });
+  const place = (reply, bottom) => {
+    box.append(reply.turn);
+    for (const el of [reply.turn, ...reply.turn.querySelectorAll('*')]) el.getBoundingClientRect = () => ({ top: bottom - 100, bottom, height: 100 });
+    return reply;
+  };
+  app.player().before(box);
+  const { reply, audio } = await userListens(app, clicks, 'a');
+  place(reply, 700);
+  before?.({ box, place });
+  let hidden = true;
+  Object.defineProperty(doc, 'hidden', { configurable: true, get: () => hidden });
+  await end(app, audio);
+  return { box, place, show: () => { hidden = false; } };
+}
+const userPrompt = (app) => {
+  const prompt = app.window.document.createElement('div');
+  prompt.setAttribute('data-message-author-role', 'user');
+  return prompt;
+};
+
+test('Autoplay in a hidden page waits for a reply that is not drawn, and goes on when the page is back', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  const { place, show } = await endedWhileHidden(app, clicks);
+  await tick(10_000);
+  assert.ok(!isHidden(app), 'it has not closed');
+  assert.deepEqual(clicks, ['read:a']);
+  show();
+  place(addReplyWithId(app, 'b', { clicks }), 900);
+  await tick(1100);
+  assert.deepEqual(clicks, ['read:a', 'read:b']);
+});
+
+test('RT-132: a pause elsewhere does not start a tab that was waiting for its page to be shown', async (t) => {
+  const { first, second } = await twoTabs(t);
+  const c2 = [];
+  const { place, show } = await endedWhileHidden(second, c2);
+  const { audio } = await userListens(first, []);
+  show();
+  place(addReplyWithId(second, 'b', { clicks: c2 }), 900);
+  await tick(5000);
+  assert.deepEqual(c2, ['read:a'], 'the first tab is playing');
+  audio.pause();
+  await tick(40_000);
+  assert.deepEqual(c2, ['read:a']);
+  assert.ok(isHidden(second), 'it gives up');
+});
+
+test('Autoplay in a hidden page goes straight on when the undrawn message is only a part of the next reply', async (t) => {
+  const app = await loadTimed();
+  t.after(app.close);
+  const clicks = [];
+  await endedWhileHidden(app, clicks, {
+    before: ({ box, place }) => {
+      box.append(userPrompt(app));
+      place(addReplyWithId(app, 'b-thinking', { withButton: false }), 900);
+      place(addReplyWithId(app, 'b', { clicks }), 1000);
+    },
+  });
+  await tick(1500);
+  assert.deepEqual(clicks, ['read:a', 'read:b']);
 });

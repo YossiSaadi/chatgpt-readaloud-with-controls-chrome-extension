@@ -307,7 +307,8 @@ const PREVIEW_HIGHLIGHT = 'chatgpt-ra-preview';
 // ChatGPT remounts the node (RT-73).
 const MESSAGE_ID_ATTRS = ['data-chatgpt-selection-message-id', 'data-dil-message-id', 'data-message-id'] as const;
 const MESSAGE_ID_SELECTOR = MESSAGE_ID_ATTRS.map((attr) => `[${attr}]`).join(',');
-const USER_MESSAGE_SELECTOR = '[data-message-author-role="user"]';
+// (the second is ChatGPT's layout as seen live 2026-12-30)
+const USER_MESSAGE_SELECTOR = '[data-message-author-role="user"], [data-user-message-bubble]';
 // How far up from a Read aloud button the message id is searched (must match
 // src/interceptor.ts)
 const MESSAGE_ID_SEARCH_DEPTH = 4;
@@ -1096,6 +1097,7 @@ const LOADING_CHECK_MS = 250;
 // Try again (pressing ChatGPT's own Read aloud for the reply that failed):
 // how often it looks at the page while it works,
 const RETRY_STEP_MS = 100;
+const PLACE_STEP_S = 5; // a broken download playing out: how often its place is noted
 // how long ChatGPT's control may take to offer Read aloud again after its own
 // Stop was pressed (a read-aloud whose audio stopped arriving),
 const RETRY_STOP_WAIT_MS = 3000;
@@ -1423,6 +1425,7 @@ class ChatGPTReadAloudController {
     deadline: number;
     timer: number;
   } | null = null;
+  private placedAt = 0; // the playhead when rememberPlace last looked
   private jumpedUntil = 0; // scroll events until then are our own jump to a reply
   private replyPressedAt = 0; // Previous / Next pressed, and no request seen since
   private focusToken = 0;
@@ -1554,7 +1557,12 @@ class ChatGPTReadAloudController {
   // read when that clip ends, never by cutting the current audio), or one is
   // playing in another tab (RT-104). Cleared on user Close/Escape, ChatGPT
   // Stop, a chat switch, or Autoplay off (clearQueue).
-  private queuedReplyId: string | null = null;
+  // Oldest first, with when each finished
+  private queuedReplies: { id: string; at: number }[] = [];
+  // Autoplay waiting for the page to be shown (waitForPage), and whether another
+  // tab said meanwhile that it was left paused
+  private pageTimer: number | null = null;
+  private pauseHeard = false;
   // Set after an auto-start click; fires if no synthesize request follows, so a
   // click that did nothing can't wedge the chain (autoAdvancing stuck).
   private advanceTimer: number | null = null;
@@ -1592,7 +1600,7 @@ class ChatGPTReadAloudController {
   // one that failed, then the one that resumes it. The interceptor is told
   // (RESUME_PLACE) and starts that reply's next read-aloud there. Kept in
   // memory only, never stored. Null: start at 0:00, as always.
-  private resumePlace: { messageId: string; page: string; time: number; requestId: string } | null = null;
+  private resumePlace: { messageId: string; page: string; time: number; requestId: string; told: string } | null = null;
   // The clip being attached was started at the place: say so once it plays
   private resumedToSay = false;
   // The highest request number seen starting. A clip with a higher one began
@@ -1606,6 +1614,8 @@ class ChatGPTReadAloudController {
     stopped: boolean; // ChatGPT's own Stop was pressed first
     deadline: number;
     timer: number;
+    // Scrolling to have ChatGPT draw the control (lookForRetried)
+    look?: { scroller: Element; origin: number; hops: number; nextAt: number; deadline: number };
   } | null = null;
   // A Try again that started nothing is not offered again for that failure
   private retryGaveUp = false;
@@ -1753,6 +1763,11 @@ class ChatGPTReadAloudController {
           else if (message?.command === 'previous-reply') this.goToReply(-1);
           else if (message?.command === 'next-reply') this.goToReply(1);
           reply(true);
+        } else if (message?.command === 'play-pause' && this.heldByFailure()) {
+          // A failure is on show with nothing to play: the only way on for
+          // someone listening with the screen off (RT-126)
+          this.tryAgain();
+          reply(true);
         }
         return;
       }
@@ -1892,7 +1907,10 @@ class ChatGPTReadAloudController {
             this.recordReadAloudSignature(this.currentSource);
             // A reply being read (by the user or Autoplay) must never be
             // auto-started again by the new-reply watch.
-            if (this.currentSource.messageId) this.seenReplies.add(this.currentSource.messageId.value);
+            if (this.currentSource.messageId) {
+              this.seenReplies.add(this.currentSource.messageId.value);
+              this.unqueue(this.currentSource.messageId.value);
+            }
           }
           this.showPlayerDisabled();
           break;
@@ -1983,6 +2001,7 @@ class ChatGPTReadAloudController {
             // as if the reply had been read through.
             this.cutShortError = this.failureCopy(message.reason, true, message.details);
             this.showCutShortLength();
+            this.rememberPlace(); // Read aloud pressed by hand from here on resumes too (RT-127)
             this.checkCutShort(); // nothing left to play already: show it now
           } else if (streaming) {
             // The stream broke off with nothing to play: the interceptor
@@ -2556,6 +2575,94 @@ class ChatGPTReadAloudController {
     });
   }
 
+  // The next reply cannot be looked for now, and pressing whatever button is
+  // drawn could skip it: the page is hidden, or ChatGPT is writing further
+  // down. (The reply being written is not meant: the queue reads that one.)
+  private nextReplyOutOfReach(): boolean {
+    if (!loadPrefs().continuous) return false;
+    const beside = this.lookBeside(1);
+    if (!beside || (beside.button && !beside.buttonless)) return false;
+    // One reply can be several messages (thinking, tools), with the button under
+    // the last: an undrawn message with no prompt before the button is a part of
+    // that same reply, so pressing it skips nothing
+    if (beside.button && beside.buttonless && !this.promptBetween(beside.buttonless, beside.button)) return false;
+    if (this.chatGptGenerating()) {
+      const last = [...document.querySelectorAll(MESSAGE_ID_SELECTOR)].filter((element) => !inHiddenPart(element)).pop();
+      return !!beside.buttonless && beside.buttonless !== last;
+    }
+    return document.hidden && this.mayHaveReply(1);
+  }
+
+  private promptBetween(before: Element, after: Element): boolean {
+    return [...document.querySelectorAll(USER_MESSAGE_SELECTOR)].some(
+      (prompt) =>
+        !!(before.compareDocumentPosition(prompt) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+        !!(after.compareDocumentPosition(prompt) & Node.DOCUMENT_POSITION_PRECEDING),
+    );
+  }
+
+  // Autoplay goes on (goOn) once the next reply can be looked for, unless the
+  // clip was closed or played again meanwhile. Other tabs may read until then,
+  // and this one does not start over them: it takes the lock first. When it was
+  // another tab's clip being paused that freed the lock, it closes instead (a
+  // pause must not make another tab speak, RT-132).
+  private waitForPage(stillEnded: () => boolean, goOn: () => void): void {
+    this.freeAutoReadLock();
+    this.openTabsChannel();
+    this.stopWaitingForPage();
+    this.pauseHeard = false;
+    let otherPlayed = false;
+    let asking = false;
+    const timer = window.setInterval(() => {
+      if (asking) return;
+      if (!stillEnded()) return this.stopWaitingForPage();
+      if (this.nextReplyOutOfReach()) return;
+      asking = true;
+      void this.takeAutoReadLock().then((free) => {
+        asking = false;
+        if (this.pageTimer !== timer) return this.freeAutoReadLock();
+        if (!free) {
+          if (!otherPlayed) this.pauseHeard = false; // only a pause since then counts
+          otherPlayed = true;
+          return;
+        }
+        this.stopWaitingForPage();
+        if (!stillEnded()) return;
+        if (otherPlayed && this.pauseHeard) this.stopAudio(true, true);
+        else goOn();
+      });
+    }, 1000);
+    this.pageTimer = timer;
+  }
+
+  private stopWaitingForPage(): void {
+    if (this.pageTimer !== null) clearInterval(this.pageTimer);
+    this.pageTimer = null;
+  }
+
+  // Hold the lock for the clip about to start. False when another tab has it.
+  private takeAutoReadLock(): Promise<boolean> {
+    const locks = (navigator as unknown as { locks?: AutoReadLockManager }).locks;
+    if (!locks?.request || this.releaseAutoReadLock) return Promise.resolve(true);
+    return new Promise((answer) => {
+      let held = false;
+      locks
+        .request(AUTOREAD_LOCK, { ifAvailable: true }, (lock) => {
+          answer(!!lock);
+          if (!lock) return undefined;
+          held = true;
+          this.autoReadPausedSince = 0;
+          return new Promise<void>((resolve) => {
+            this.releaseAutoReadLock = resolve;
+          });
+        })
+        .then(() => {
+          if (held) this.tellTabsFree();
+        })
+        .catch(() => answer(true)); // lock errors: behave as if no lock API
+    });
+  }
+
   // Clicks the next reply after the one that started this clip (same label, next
   // in document order): the ended chain's "keep reading". Returns whether one
   // was clicked.
@@ -2592,7 +2699,7 @@ class ChatGPTReadAloudController {
     const nextId = messageIdOf(replyForButton(next));
     if (nextId) {
       this.seenReplies.add(nextId.value);
-      if (this.queuedReplyId === nextId.value) this.queuedReplyId = null;
+      this.unqueue(nextId.value);
     }
     this.startReadAloudOn(next, this.currentSource?.menuItemLabel); // scrolls it into view: the reply being read should be visible
   }
@@ -2679,7 +2786,7 @@ class ChatGPTReadAloudController {
     this.cancelRetry();
     this.replyPressedAt = Date.now();
     const id = messageIdOf(replyForButton(button))?.value;
-    if (id && this.queuedReplyId === id) this.queuedReplyId = null; // read now, not again later
+    if (id) this.unqueue(id); // read now, not again later
     this.bringIntoView(button);
     button.click();
     if (menuItemLabel) this.clickMenuItem(menuItemLabel);
@@ -3254,29 +3361,34 @@ class ChatGPTReadAloudController {
     // Never cut the current clip: the reply waits in the queue. A clip of this
     // tab's own reads it when it ends (the ended chain); with none, it is read
     // now, unless another tab is playing (RT-104).
-    this.queuedReplyId = candidate.id;
+    this.queuedReplies.push({ id: candidate.id, at: Date.now() });
     if (this.busyWithClip()) return;
     debugLog('[ChatGPT Read Aloud Controller]: Autoplay reading a new reply', candidate.id);
     this.startQueuedWhenFree();
   }
 
-  // Start the queued reply (a brand-new reply that could not be read at once).
-  // Returns whether one was started.
+  // Start the oldest queued reply (a brand-new reply that could not be read at
+  // once) whose button is there to press. Returns whether one was started.
   private startQueuedReply(scroll = true): boolean {
-    const id = this.queuedReplyId;
-    this.clearQueue();
-    if (!id) return false;
-    const button = this.readAloudButtonFor(id);
-    if (!button) return false;
-    this.startReadAloudOn(button, this.readAloudSignature?.menuItemLabel, scroll);
-    return true;
+    this.stopWaitingForTabs();
+    for (let next = this.queuedReplies.shift(); next; next = this.queuedReplies.shift()) {
+      const button = this.readAloudButtonFor(next.id);
+      if (!button) continue;
+      this.startReadAloudOn(button, this.readAloudSignature?.menuItemLabel, scroll);
+      return true;
+    }
+    return false;
+  }
+
+  private unqueue(id: string): void {
+    this.queuedReplies = this.queuedReplies.filter((queued) => queued.id !== id);
   }
 
   // The queue is cleared only by Close or Escape, ChatGPT's Stop, a chat
   // switch, Autoplay being turned off, or the queued reply being started
   // (RT-103). An automatic ending never clears it: see continueAfterEnding.
   private clearQueue(): void {
-    this.queuedReplyId = null;
+    this.queuedReplies = [];
     this.stopWaitingForTabs();
   }
 
@@ -3296,7 +3408,7 @@ class ChatGPTReadAloudController {
     if (readThrough) return this.playNextReply() || this.startQueuedReply();
     // (while a clip is on its way after all, e.g. Try again is pressing Read
     // aloud, the queued reply keeps waiting for that clip)
-    if (!this.queuedReplyId || this.busyWithClip()) return false;
+    if (!this.queuedReplies.length || this.busyWithClip() || this.heldByFailure()) return false;
     if (this.startedAfterFailure) {
       this.startedAfterFailure = false;
       this.clearQueue();
@@ -3307,8 +3419,17 @@ class ChatGPTReadAloudController {
     return false;
   }
 
+  // A failure that Try again can fix is on show: the queued replies wait behind
+  // it (owner 2026-12-30, RT-126). Starting one would take the error, Try again
+  // and the listener's place away, most likely into the same broken connection.
+  // They are read after the retried clip, or once Try again gives up.
+  private heldByFailure(): boolean {
+    return this.currentState.hasError && this.errorRetryShort !== null && this.retryOffered();
+  }
+
   // An automatic ending that was a failure: nothing is playing here any more,
-  // so other tabs may read (RT-112), and a reply queued here gets its turn.
+  // so other tabs may read (RT-112), and a reply queued here gets its turn
+  // (unless it waits for Try again: heldByFailure).
   private afterFailure(): void {
     this.autoAdvancing = false;
     this.freeAutoReadLock();
@@ -3321,7 +3442,7 @@ class ChatGPTReadAloudController {
   // browser blocks playback without a gesture it fails quietly (the play button
   // still works) — the intended hands-free behaviour. No scroll (M3).
   private startQueuedWhenFree(): void {
-    if (!this.queuedReplyId || this.busyWithClip() || !loadPrefs().continuous) {
+    if (!this.queuedReplies.length || this.busyWithClip() || this.heldByFailure() || !loadPrefs().continuous) {
       // Nothing to read, or a clip of this tab's own will read it when it ends
       this.stopWaitingForTabs();
       return;
@@ -3354,7 +3475,7 @@ class ChatGPTReadAloudController {
         }
         // Grant is async: a clip may have started here meanwhile (the user's
         // click), or the queue was cleared. Then there is nothing to hold.
-        if (!this.queuedReplyId || this.busyWithClip() || this.releaseAutoReadLock || !start()) return undefined;
+        if (!this.queuedReplies.length || this.busyWithClip() || this.heldByFailure() || this.releaseAutoReadLock || !start()) return undefined;
         held = true;
         this.autoReadPausedSince = 0;
         // Hold the lock until the clip we started (and its chain) stops — or it
@@ -3369,7 +3490,7 @@ class ChatGPTReadAloudController {
       .catch(() => {
         // lock errors: behave as if no lock API
         this.autoReadLockAsked = false;
-        if (!answered && this.queuedReplyId && !this.busyWithClip()) start();
+        if (!answered && this.queuedReplies.length && !this.busyWithClip() && !this.heldByFailure()) start();
       });
   }
 
@@ -3426,14 +3547,21 @@ class ChatGPTReadAloudController {
   }
 
   // Opened only by a tab that waits or has held the lock, so nothing is set up
-  // while Autoplay is off. Whatever arrives on it only makes a waiting tab ask
-  // for the lock again; its content is never read.
+  // while Autoplay is off. Two messages: 'free' (a tab stopped playing) makes a
+  // waiting tab ask for the lock again. { pausedAt } (a tab gives up its turn
+  // because its clip was paused, and when) makes it forget the replies it had
+  // waiting by then: a pause must not make another tab speak (RT-132). A page
+  // script could forge either; it could only cause one of those two things.
   private openTabsChannel(): BroadcastChannel | null {
     if (this.tabsChannel || typeof BroadcastChannel === 'undefined') return this.tabsChannel;
     try {
       this.tabsChannel = new BroadcastChannel(TABS_CHANNEL);
-      this.tabsChannel.addEventListener('message', () => {
-        if (this.otherTabTimer !== null) this.startQueuedWhenFree();
+      this.tabsChannel.addEventListener('message', (event) => {
+        const pausedAt = event.data?.pausedAt;
+        if (typeof pausedAt === 'number') this.pauseHeard = true;
+        if (this.otherTabTimer === null) return;
+        if (typeof pausedAt === 'number') this.queuedReplies = this.queuedReplies.filter(({ at }) => at > pausedAt);
+        this.startQueuedWhenFree();
       });
     } catch {
       // unavailable: the waiting tab's own timer is enough
@@ -3443,18 +3571,23 @@ class ChatGPTReadAloudController {
 
   // This tab's lock has been released (the lock manager confirmed it)
   private tellTabsFree(): void {
+    this.tellTabs('free');
+  }
+
+  private tellTabs(message: 'free' | { pausedAt: number }): void {
     try {
-      this.openTabsChannel()?.postMessage('free');
+      this.openTabsChannel()?.postMessage(message);
     } catch {
       // closed or unavailable: waiting tabs ask again on their own
     }
   }
 
-  // While we hold the lock, release it if the clip has sat paused (or gone) for
-  // over 30 s, so one tab left paused can't block the rest. Released, it is
-  // taken again once the clip plays on.
+  // While we hold the lock, release it if the clip has sat paused (or gone, or
+  // with no more audio arriving, RT-130) for over 30 s, so one tab can't block
+  // the rest. Released, it is taken again once the clip plays on.
   private checkAutoReadLockIdle(): void {
-    const playing = !!this.audioPlayer && !this.audioPlayer.paused && !this.audioPlayer.ended;
+    const audio = this.audioPlayer;
+    const playing = !!audio && !audio.paused && !audio.ended && this.notice !== 'stalled';
     if (!this.releaseAutoReadLock) {
       if (playing && Date.now() - this.lastPlayingLockTry >= PLAYING_LOCK_RETRY_MS) this.holdPlayingLock();
       return;
@@ -3465,7 +3598,10 @@ class ChatGPTReadAloudController {
     }
     const now = Date.now();
     if (!this.autoReadPausedSince) this.autoReadPausedSince = now;
-    else if (now - this.autoReadPausedSince > AUTOREAD_PAUSE_RELEASE_MS) this.freeAutoReadLock();
+    else if (now - this.autoReadPausedSince > AUTOREAD_PAUSE_RELEASE_MS) {
+      if (audio?.paused && !audio.ended) this.tellTabs({ pausedAt: this.autoReadPausedSince });
+      this.freeAutoReadLock();
+    }
   }
 
   private forgetReadAloudSignature(): void {
@@ -3582,6 +3718,7 @@ class ChatGPTReadAloudController {
     const kept = this.resumePlace;
     if (!requestId) return;
     const position = audio ? audio.currentTime : NaN;
+    this.placedAt = position;
     let time: number | null = null;
     if (kept && kept.requestId === requestId && (!audio || Math.abs(position - kept.time) < 0.25)) {
       // A resumed clip that failed again before it played anything: the
@@ -3593,7 +3730,8 @@ class ChatGPTReadAloudController {
     // Only for a reply that can be told apart, in the chat on screen
     const messageId = source?.messageId && !source.ambiguous && source.page === location.pathname ? source.messageId.value : null;
     if (time === null || !messageId) return this.forgetResumePlace(requestId);
-    this.resumePlace = { messageId, page: location.pathname, time, requestId };
+    if (kept?.told === requestId && kept.time === time) return;
+    this.resumePlace = { messageId, page: location.pathname, time, requestId, told: requestId };
     window.postMessage({ source: MESSAGE_SOURCE, type: 'RESUME_PLACE', requestId, time }, window.location.origin);
   }
 
@@ -3727,7 +3865,50 @@ class ChatGPTReadAloudController {
   }
 
   private retryOffered(): boolean {
-    return !this.retryGaveUp && (this.retry !== null || this.retryControl() !== null);
+    return !this.retryGaveUp && (this.retry !== null || this.retryControl() !== null || this.retryScroller() !== null);
+  }
+
+  // ChatGPT draws a reply's buttons only near the view (see lookBeside), so in
+  // a long reply the control is often not in the page when a download breaks.
+  // What to scroll to have it drawn, or null when that cannot help: the reply's
+  // end is on screen, or the page is hidden and draws nothing. Only after a
+  // failure: before one, ChatGPT may show Stop there, which a redrawn button
+  // gives no way to recognise.
+  private retryScroller(): Element | null {
+    const source = this.currentSource;
+    if (!this.currentState.hasError || document.hidden) return null;
+    if (!source?.messageId || source.ambiguous || source.page !== location.pathname) return null;
+    const holder = findReplyById(source.messageId);
+    if (holder) return this.endOutOfView(holder) ? this.scrollContainerFor(holder) : null;
+    const shown = [...document.querySelectorAll(MESSAGE_ID_SELECTOR)].find((element) => !inHiddenPart(element));
+    return shown ? this.scrollContainerFor(shown) : null;
+  }
+
+  // Try again, one step of scrolling to the reply's end, or looking for the
+  // reply around where the page was. Returns false when there is nothing (more)
+  // to try; the page is then back where it was.
+  private lookForRetried(retry: NonNullable<typeof this.retry>, now: number): boolean {
+    const scroller = retry.look?.scroller ?? this.retryScroller();
+    if (!scroller) return false;
+    retry.look ??= { scroller, origin: scroller.scrollTop, hops: 0, nextAt: 0, deadline: now + REPLY_SEARCH_MS };
+    const look = retry.look;
+    if (now > look.deadline || !scroller.isConnected || document.hidden) {
+      if (scroller.isConnected) this.jumpTo(scroller, look.origin);
+      return false;
+    }
+    if (now < look.nextAt) return true;
+    look.nextAt = now + RETURN_HOP_MS;
+    const holder = this.currentSource?.messageId ? findReplyById(this.currentSource.messageId) : null;
+    const height = scroller.clientHeight;
+    if (holder) {
+      const below = holder.getBoundingClientRect().bottom - scroller.getBoundingClientRect().top;
+      this.jumpTo(scroller, scroller.scrollTop + below - height * 0.6);
+      return true;
+    }
+    look.hops++;
+    const step = Math.ceil(look.hops / 2) * (look.hops % 2 ? -1 : 1);
+    this.jumpTo(scroller, look.origin + step * height * RETURN_HOP_VIEWS);
+    return true;
   }
 
   // The Try again button was pressed (in the error, or beside "The audio
@@ -3735,7 +3916,7 @@ class ChatGPTReadAloudController {
   // double click, while it is under way does nothing.
   private tryAgain(): void {
     if (this.retry || this.retryGaveUp) return;
-    if (!this.retryControl()) {
+    if (!this.retryOffered()) {
       this.renderRetry(); // the reply left the page since the button was drawn
       return;
     }
@@ -3766,6 +3947,7 @@ class ChatGPTReadAloudController {
     const now = Date.now();
     if (retry.phase === 'start') {
       const control = this.retryControl();
+      if (!control && !retry.stopped && this.lookForRetried(retry, now)) return;
       if (!control || (control.stop && retry.stopped)) {
         // After ChatGPT's Stop, its Read aloud should come back; otherwise
         // the control is gone
@@ -3827,6 +4009,7 @@ class ChatGPTReadAloudController {
       return;
     }
     this.renderRetry();
+    this.continueAfterEnding(false); // a reply that waited behind the failure
   }
 
   // Draw the Try again buttons to match the page: shown with the short
@@ -3972,6 +4155,7 @@ class ChatGPTReadAloudController {
 
     this.checkCutShort();
     if (this.audioPlayer !== audio) return; // it had played out: the error is up
+    if (this.cutShortError !== null && Math.abs(audio.currentTime - this.placedAt) >= PLACE_STEP_S) this.rememberPlace();
     const starved =
       this.starvedSince > 0 &&
       !audio.paused &&
@@ -4203,6 +4387,7 @@ class ChatGPTReadAloudController {
       'playing',
       () => {
         if (this.audioPlayer !== boundAudio) return;
+        if (this.currentState.hasError) this.clearError(); // it can play after all: give the controls back (RT-135)
         this.starvedSince = 0;
         this.updateBuffering();
       },
@@ -4259,9 +4444,13 @@ class ChatGPTReadAloudController {
             else this.stopAudio(true, true);
           }, 1000);
         };
-        if (this.searchNextReply(boundAudio, (started) => (started ? watchAdvance() : closeSoon()))) return;
-        if (this.continueAfterEnding(true)) return watchAdvance();
-        closeSoon();
+        const goOn = (): void => {
+          if (this.searchNextReply(boundAudio, (started) => (started ? watchAdvance() : closeSoon()))) return;
+          if (this.nextReplyOutOfReach()) return this.waitForPage(stillEnded, goOn);
+          if (this.continueAfterEnding(true)) return watchAdvance();
+          closeSoon();
+        };
+        goOn();
       },
       { passive: true },
     );
@@ -5543,6 +5732,14 @@ class ChatGPTReadAloudController {
     this.errorRetryShort = retryShort;
     this.errorDetails = details;
     this.showCopied(false);
+    this.updatePlayerContent();
+  }
+
+  private clearError(): void {
+    this.currentState.hasError = false;
+    this.currentState.errorMessage = '';
+    this.errorRetryShort = null;
+    this.errorDetails = '';
     this.updatePlayerContent();
   }
 
@@ -8126,7 +8323,11 @@ class ChatGPTReadAloudController {
     // The user closing the player also calls off a Try again. An automatic
     // close does not: pressing ChatGPT's own Stop is a step of Try again, and
     // it closes the player on its way to starting the reply again.
-    if (!auto) this.cancelRetry();
+    if (!auto) {
+      const look = this.retry?.look;
+      if (look?.scroller.isConnected) this.jumpTo(look.scroller, look.origin); // it had scrolled the page
+      this.cancelRetry();
+    }
     // Closed (or ended, or stopped by ChatGPT's own Stop): nothing to resume.
     // Not while Try again is at work: it keeps the place across its Stop.
     if (!this.retry) this.forgetResumePlace();

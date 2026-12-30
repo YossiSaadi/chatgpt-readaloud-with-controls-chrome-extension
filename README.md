@@ -162,7 +162,7 @@ _Not affiliated with or endorsed by OpenAI. ChatGPT is a trademark of OpenAI._
 
 - Turn on the Autoplay switch in the player and it keeps reading: when a clip ends, the next reply on the page starts by itself
 - It also reads brand-new replies — send a prompt and, once ChatGPT finishes generating the reply (including the very first reply of a new chat), the extension starts reading it automatically (a new reply that arrives while a clip is still playing simply waits its turn, so your current audio is never cut off)
-- With ChatGPT open in more than one tab, only one tab reads at a time: a new reply waits while another tab is playing and is read when that audio ends. A reply you click yourself plays at once
+- With ChatGPT open in more than one tab, only one tab reads at a time: a new reply waits while another tab is playing and is read when that audio ends (not when you pause it). A reply you click yourself plays at once
 - It reads a reply only when it actually saw ChatGPT generate it in the conversation you're in — so it never re-reads a reply that was already on the page, a reply that loads when you switch chats, or one you reach with the branch arrows
 - Clicks ChatGPT's own Read aloud — never a Copy or feedback button — and works if Read aloud is under the "More actions" menu
 - Off by default; your choice is remembered
@@ -392,7 +392,7 @@ The audio comes from ChatGPT's own read-aloud request; the extension plays it an
 | This clip couldn't be played. / This clip is no longer in memory. | The saved clip can't be played any more | Reload the page, then Read aloud |
 | Couldn't start the next reply. Autoplay stopped. | Autoplay pressed the next reply's Read aloud and nothing started | Press Read aloud on that reply |
 
-**Try again** presses ChatGPT's own Read aloud button for the same reply — the same as doing it by hand. It is offered only while that reply's button is on the page; otherwise the message says "Try Read aloud again", and you can scroll to the reply and press it.
+**Try again** presses ChatGPT's own Read aloud button for the same reply — the same as doing it by hand. If ChatGPT has taken that button off the page (it does in long chats), the player scrolls to it first. When that can't work, for example in a background tab, the message says "Try Read aloud again", and you can scroll to the reply and press it.
 
 **It picks up near where it stopped** — when a read-aloud failed or stalled partway, the next one for the same reply (Try again, or pressing Read aloud on it yourself) starts a few seconds before the point you had reached, at the start of a sentence or phrase when one is known. Until the new download gets there the player shows "Buffering…" and plays nothing from the beginning. To hear it from the start instead, press <kbd>Home</kbd> on the progress bar, or close the player and press Read aloud again; the −10 s button steps back as usual. The place is kept only in the tab's memory, and is forgotten when the clip finishes, when you close the player, start another reply or switch chats. If the new audio turns out shorter than that point, it plays from its start.
 
@@ -406,7 +406,18 @@ That line holds only fixed words and numbers — the stage, the HTTP status, the
 
 ## 📝 **Changelog**
 
-### v1.11.0 (Latest)
+### v1.12.0 (Latest)
+
+- **A failure keeps its place**: when a read-aloud fails and Try again can fix it, the message, Try again and your place stay. With Autoplay on, a new reply waits behind it, and is read after the retried reply (or when Try again starts nothing). Closing the player drops it.
+- The play/pause shortcut presses Try again while such a message is on show, for listening without looking at the screen.
+- **Try again in long replies**: ChatGPT keeps a reply's buttons in the page only near the view, so Try again was often missing in a long reply. It is now offered there too, and scrolls to the button first. This needs the ChatGPT tab to be visible.
+- Autoplay with several tabs: pausing one tab no longer makes a reply waiting in another start by itself. A reply you ask for after pausing is still read. A tab whose audio stopped arriving no longer holds the others up.
+- Autoplay in a background tab no longer risks reading past a long reply whose buttons ChatGPT has not drawn: it waits, and goes on when you come back to the tab.
+- Autoplay reads all the replies that finished while it was waiting, oldest first, instead of only the newest, and doesn't repeat one you have read yourself.
+- Pressing Read aloud yourself while a broken download is still playing out picks up near where you are, not at 0:00.
+- An error left on the player goes away when the clip plays again, and a clip closed while loading keeps exact times when replayed.
+
+### v1.11.0
 
 - **Skip length**: choose 5, 10, 15 or 30 seconds in the speed menu. The buttons, shortcuts, arrow keys and media skip keys all use it, and it is remembered. It stays at 10 seconds unless you change it.
 - **Previous / Next reply**: two new buttons start the reply before or after the one being read. They press ChatGPT's own Read aloud button; the extension still sends nothing itself. They work while a reply is still loading, too, and scroll to a reply that ChatGPT has taken off the page.
